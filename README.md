@@ -1,15 +1,18 @@
 # PRISM
 
-**P**ointer-**R**esolved **I**n-**S**troke **M**enus — an HCI research prototype for contextual
-gesture shortcuts with live feedforward guidance.
+**Context-Aware Gesture Shortcuts** — an HCI research prototype where a single stroke means
+different things depending on what is under the cursor when the stroke begins.
+
+CSE 518, Foundations of Human-Computer Interaction, Stony Brook University.
 
 A gesture is a short direction stroke (e.g. right-drag). The command vocabulary is resolved from
 the element under the pointer, and guidance is drawn *during* the stroke, so a novice can discover
 a command and an expert can execute the same stroke without waiting for it.
 
-Status: **Phase 1 — Requirements & User Research.** No recognition engine, testbed, or extension
-code exists yet; this repository currently holds the requirements baseline, research memos, the
-study protocol, and the scaffold below.
+Status: **Phase 1 complete (2026-09-19).** No recognition engine, testbed, or extension code exists
+yet — this repository holds the requirements baseline, research memos, the trigger-pilot result, the
+study protocol, and the scaffold below. Phase 2 (tokenizer, per-context trie, trigger controller)
+is next; see `PRISM-HANDOFF.md` for the phase record and `docs/PLAN.md` for the schedule.
 
 ## Requirements
 
@@ -44,10 +47,10 @@ npm run verify
 ```
 package.json  README.md   npm scripts only; "dependencies" stays empty
 docs/                     PLAN.md, SRS.md, VRM.md — baselined, read-only
-docs/pipeline/            CONTEXT.md, TASKS.md — lead-owned
+docs/pipeline/            CONTEXT, TASKS, FINDINGS, PILOT-RESULTS, DECISIONS — lead-owned
 docs/memos/               Phase 1 research and decision memos
 docs/protocol/            study protocol, consent text, recruiting plan
-tools/                    dev-only utilities (e.g. check-syntax.mjs)
+tools/                    dev-only utilities (check-syntax.mjs, trigger-pilot/)
 tests/                    node:test files, *.test.js
 src/engine/ src/testbed/  Phase 2+ / Phase 3+ — not created yet
 ```
@@ -62,4 +65,7 @@ src/engine/ src/testbed/  Phase 2+ / Phase 3+ — not created yet
 
 ## License
 
-Unlicensed coursework prototype. All rights reserved.
+MIT — see [LICENSE](LICENSE).
+
+No participant data is ever committed to this repository (SRS NFR-07); `.gitignore` blocks `data/`
+and `*.local.json`.
