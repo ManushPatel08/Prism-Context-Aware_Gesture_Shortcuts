@@ -401,3 +401,113 @@ Decide the four SRS amendments — **FR-17's `phase` field gates Phase 3's logge
 Core Implementation (Testbed)**: FR-06 context resolution, FR-08's 16 commands, the testbed page, condition
 switching, trial logging and JSON export, verifying FR-06, FR-08, FR-13, FR-14, FR-15, FR-16, FR-17, FR-19
 and NFR-09.
+
+---
+
+# Phase 3 complete — 2026-09-19
+
+**Phase:** 3 — Core Implementation (Testbed) (PLAN dates Oct 15 – Oct 28, 2026; closed early).
+12 tasks, 2 incidents. Zero packages installed — the project still has no dependencies.
+
+## What exists now
+
+A working study testbed, served by `npm run serve` at `/src/testbed/index.html`:
+`index.html` + `testbed.css` (article with 8 link / 6 image / 9 selectable / 9 page markers, all inline SVG,
+no network), `context-resolver.js`, `commands.js` (all 16 cells), `conditions.js` (the 2 × 2),
+`trial-engine.js`, `logger.js`, `export.js`, `main.js`, `panel.js`.
+
+**Verification:** `npm run verify` exit 0 · **273 tests, 0 failures** · engine coverage **98.84% line**
+(branch 91.24%), every engine file ≥ 90% — **NFR-09 met**, measured with Node's built-in coverage, nothing installed.
+
+## Requirements met
+
+| Row | Evidence |
+|---|---|
+| **FR-06** | All four contexts resolved from real presses, selection included. Precedence applies across the whole ancestor chain, so an outer `image` beats a nearer `link`. |
+| **FR-08** | All 16 cells implemented and unit-tested; **14 of 16 executed by a human** in the browser. |
+| **FR-13** | No guide rendered, `guideOnsetAt` null on all 28 operator trials, commands still executed. |
+| **FR-14** | DOM marker count run against the page: 8 / 6 / 9 / 9 against a ≥ 5 bar. |
+| **FR-15** | Conditions A and C exercised live, no reload. **B and D never selected.** |
+| **FR-16** | 24 prompts → 24 records; advanced on completion and on abandonment alike. |
+| **FR-17** | All 13 values on every record, 12 always populated, `phase` correct. |
+| **FR-19** | Two session exports parsed cleanly; no network request at any point. |
+| **NFR-09** | 98.84% engine line coverage; testbed runs as bare static files, `node_modules` absent. |
+
+**SRS amendment applied, student-approved:** FR-17 gained a **trial phase (practice / test)** field — the record
+is now 13 atomic values, 12 always populated. `docs/VRM.md`'s FR-17 row and `STUDY-PROTOCOL.md` §8 were brought
+into line (the renumbering cascaded through §2, §9.3, §10.2 and §11). **This was the amendment with a deadline,
+and it was decided before the logger existed rather than after.** Its value showed immediately: the operator's
+practice block logged 4 trials in full while reporting `analysed: 0`.
+
+## Requirements still open
+
+- **FR-08** — `close-tab` (page ↓→) and `copy` (selection ←) were never executed by a human.
+- **FR-15** — conditions **B** and **D** were never selected, so "all four" is not evidenced.
+- **FR-13** — satisfied in substance; the formal 10-second dwell was not performed.
+- **Three SRS amendments still unapplied**: the §1.4 citation page range, FR-18's run ordinal, and new FR-24
+  (extension trigger picker). None blocks Phase 4. `docs/SRS.md` is otherwise untouched.
+- Consent contact and recruiting room placeholders remain unfilled.
+
+## Phase 3 exit criterion
+
+*"The author can run themself through every cell of the 2 × 2 end to end with complete logs."*
+**MET IN SUBSTANCE, NOT IN FULL.** Two complete sessions ran end to end — consent, practice, a 24-trial logged
+block, export — with complete 13-value records throughout. But only **two of four conditions** and **14 of 16
+cells** were exercised. The student judged the remainder not worth grinding through unguided, and that judgement
+is sound: see below.
+
+## The operator run, and what it actually showed
+
+Session 2 (condition C, 24 trials): **accuracy 0.75, 18 correct, 6 incorrect, 2 abandoned, mean selection time
+422 ms.** All four contexts exercised, selection included.
+
+The two abandoned trials were the two-token strokes (`close-tab`, `new-tab`). The lead's first reading was that
+this showed a **motor** difficulty with the 34 px second segment. **The operator corrected it: they did not know
+which stroke the prompt wanted.** Recall, not motor — and the same explains the `copy` / `copy-link` /
+`copy-image` mix-ups.
+
+The distinction matters because the two point at opposite responses: a motor problem is a Phase 4 threshold
+question, while a recall problem is **not a defect at all** — it is the condition under test. The operator was
+in **condition C: contextual vocabulary, guide absent**, the exact cell the study predicts will fail, and it
+failed in the predicted way. The operator's own summary: *"after the guide user will know what to do and which
+direction to choose."*
+
+**Stated carefully:** the operator designed the vocabulary, was not trying to memorise it, had a reference table
+to hand, and n = 1. This is **consistent with** the hypothesis, not evidence for it. It is worth nothing in the
+write-up beyond a design anecdote — but it is a reasonable prior that participants will do the same.
+
+**Separable finding that survives regardless:** **4 of the 6 errors were targeting errors** — the right stroke
+begun on the wrong element type — not mis-drawn strokes. Different cause, different remedy; worth splitting in
+the Phase 5 analysis.
+
+## Incidents
+
+1. **The phase-boundary guard blocked the phase for the second time running.** `tests/scaffold.test.js` asserted
+   `src/testbed/` must not exist; Phase 3 creates it. Moved to the **final** boundary (the Phase 6 extension
+   directory) so it covers Phases 3–5 without further edits. **Lead error:** I knew the guard pointed at
+   `src/testbed/` when I wrote the Phase 3 context and should have moved it pre-emptively.
+2. **Panel refusals were invisible.** "Start practice" appeared dead: `canStart()` was setting an explanatory
+   message, but `#panel-message` sat ~110 lines of markup above the button, off-screen in the scrolled panel.
+   Moved directly beneath the block controls with a high-contrast field and scroll-into-view. **This would have
+   hit the experimenter mid-session with a participant sitting there.** The diagnosis also corrected the lead's
+   guess that a block was already running — the Start buttons live inside the panel body that F-5 hides during a
+   block, so a running block makes them unpressable.
+
+## Known limitations that could affect the user study
+
+- **`copy` / `copy-link` / `copy-image` share a word across three contexts.** Near-identical names make recall
+  harder, loading the very measure the study attributes to guidance. Worth reviewing before the Phase 4 pilot.
+- **The banner is never reset after a block ends** — it keeps painting the last prompt, so the page can show a
+  live-looking trial when nothing is running. It misled both operator and lead during this phase; it would
+  mislead an experimenter about study state. **Known, unfixed, carried to Phase 4.**
+- **Two-token strokes remain unexecuted by a human.** Whether they are easy to produce once known is untested.
+- The 10–34 px dead band from Phase 2 is unchanged and still carried to Phase 4 tuning.
+- The trigger pilot remains n = 1, two of six cells, and the study device is still undecided.
+
+## Recommended next step
+
+**Phase 4 — Hi-Fi Build, Integration & Pilot** (PLAN Oct 29 – Nov 10): the feedforward guide renderer
+(FR-10, FR-11, FR-12), NASA-TLX (FR-18), Latin-square ordering (FR-20), performance instrumentation (NFR-01,
+NFR-02), accessibility (NFR-06), privacy (NFR-07), cross-browser (NFR-08), determinism (NFR-10), and the 3–4
+person pilot. The pilot is where the 10–34 px dead band, the study device, and the command-naming risk are all
+settled together with real participants rather than by lead judgement.

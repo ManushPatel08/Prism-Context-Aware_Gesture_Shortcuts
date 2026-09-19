@@ -73,10 +73,21 @@ test('Phase 1 scaffold files and folders exist', () => {
   }
 });
 
-test('Phase 3 testbed does not exist yet (Phase 2 builds src/engine/ only)', () => {
-  assert.equal(
-    existsSync(resolve(PROJECT_ROOT, 'src', 'testbed')),
-    false,
-    'src/testbed/ is Phase 3 work — Phase 2 builds src/engine/ at the earliest',
-  );
+// Phase-boundary guard. It exists to stop work running ahead of the plan: the
+// directory named below belongs to a later phase, so if it appears early, a task
+// has built past its boundary. MAINTENANCE RULE — this guard is meant to be moved
+// forward, not deleted: when the phase it names actually begins, retarget it at the
+// next unbuilt boundary. It has already been moved twice (`src/` -> `src/testbed/`
+// -> the extension demonstrator). The extension demonstrator is the LAST build
+// boundary in the plan (PLAN §Phase 6; SRS §3.5, FR-21…FR-23), so this placement
+// covers Phases 3, 4 and 5 with no further edits. Both candidate paths are guarded
+// because the extension's location is not fixed by any document yet.
+test('the extension demonstrator does not exist yet (PLAN Phase 6, SRS §3.5)', () => {
+  for (const relativePath of ['src/extension', 'extension']) {
+    assert.equal(
+      existsSync(resolve(PROJECT_ROOT, relativePath)),
+      false,
+      `${relativePath}/ is Phase 6 work (FR-21…FR-23) — Phase 5 builds nothing new`,
+    );
+  }
 });

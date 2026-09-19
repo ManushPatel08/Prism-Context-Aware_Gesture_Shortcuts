@@ -115,8 +115,13 @@ requires the acceptance suite to pass on both mouse and trackpad. These are diff
 Final device choice rides on the T6 pilot outcome.
 
 **Q2 — FR-17 field count. RESOLVED, no SRS change.** FR-17 enumerates 10 items, but the tenth ("timestamps
-for capture start, guide onset, button release") expands to three values. That is **12 atomic values, of which
-11 are always populated** and guide onset is conditional. T4's reading is correct and the AC is self-consistent.
+for capture start, guide onset, button release") expands to three values. That was **12 atomic values, of which
+11 are always populated**, guide onset conditional. T4's reading was correct and the AC was self-consistent.
+
+> **SUPERSEDED 2026-09-19 by the student-approved Q5 amendment.** Adding the trial-phase field makes it
+> **13 atomic values, of which 12 are always populated**; guide onset remains the only conditional one.
+> `docs/SRS.md` FR-17 and the VRM FR-17 row were amended to match (task P3-T8). Anything still quoting
+> 12/11 — or 11 always-populated — is stale and should be corrected on sight.
 
 **Q3 — Empty token sequence on an abandoned trial. RESOLVED as interpretation.** FR-17's "non-empty" means
 *the field is present and carries a defined value*. An abandoned trial logs an explicit empty array `[]` for

@@ -1,0 +1,514 @@
+/*
+ * PRISM testbed page — content styling and reserved chrome regions (P3-T1).
+ *
+ * Covers SRS FR-14 (target inventory), SRS §2.3 (viewport >= 1280 x 720),
+ * SRS §5.1 (testbed page) and docs/design/LOFI-LAYOUT.md §1.1 (screen
+ * composition), §3 (prompt banner band) and §5 / NFR-06 (accessibility).
+ *
+ * Zero dependencies. No @import, no web fonts, no remote images, no network
+ * requests of any kind (SRS §5.4, NFR-09). Every colour below is a literal.
+ *
+ * Contrast ratios are stated against the surface each colour is used on and
+ * all body text clears WCAG 2.2 AA (4.5:1); non-text lines and the focus ring
+ * clear 3:1.
+ *
+ * This file styles regions only. The prompt banner and experimenter panel are
+ * reserved here as empty, non-interactive slots; their contents and behaviour
+ * are later Phase 3 tasks.
+ */
+
+:root {
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --ink: #14181f;         /* 15.3:1 on --surface, 14.0:1 on --pad */
+  --ink-muted: #48505c;   /*  8.0:1 on --surface,  7.3:1 on --pad */
+  --accent: #1a4fd6;      /*  7.0:1 on --surface */
+  --line: #c6ccd6;        /*  non-text separator */
+  --rule: #8d96a3;        /*  3.1:1 on --surface, used for figure frames */
+  --pad: #eef1f6;         /*  chrome band background */
+  --focus: #0b3fb8;       /*  8.6:1 on --surface, focus ring */
+  --quote: #e8eef6;
+
+  /* LOFI-LAYOUT §1.1: 56 px banner band, 320 px panel docked right. */
+  --banner-h: 56px;
+  --panel-w: 320px;
+  --sheet-h: 56px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  /* Fragment links must not land underneath the fixed banner band. */
+  scroll-padding-top: calc(var(--banner-h) + 16px);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, -apple-system, Georgia, serif;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+/* ---------------------------------------------------------------- focus */
+
+a:focus-visible,
+.skip-link:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -56px;
+  z-index: 40;
+  padding: 8px 14px;
+  background: var(--surface);
+  color: var(--focus);
+  border: 2px solid var(--focus);
+  border-radius: 4px;
+  font-size: 15px;
+  text-decoration: underline;
+  transition: none;
+}
+
+.skip-link:focus {
+  top: 8px;
+}
+
+/* ------------------------------------------- reserved chrome: the banner */
+
+/*
+ * LOFI-LAYOUT §1.1 and §3: fixed band at the top of the viewport, 56 px,
+ * spanning the content column and stopping at the panel. Cursor-independent,
+ * outside the content box, so a stroke origin can never land in it. It carries
+ * no context marker for that reason. Reserved only in this task: no live
+ * region, no state, no script.
+ */
+.prompt-banner {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  left: 0;
+  right: var(--panel-w);
+  min-height: var(--banner-h);
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 6px 24px;
+  background: var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+
+.prompt-banner .slot-tag {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.prompt-banner .slot-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.prompt-command {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.15;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.prompt-meta {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--ink-muted);
+}
+
+/* -------------------------------------------- reserved chrome: the panel */
+
+/*
+ * LOFI-LAYOUT §1.1: operator-facing panel, 320 px, docked to the right edge
+ * for the full height. Never follows the cursor. Outside the content box and
+ * unmarked, like the banner. Its controls (condition selector, participant and
+ * ordering indices, trial controls, export) and the collapse toggle are later
+ * tasks; nothing focusable is placed here yet so no dead controls enter the
+ * tab order.
+ */
+.experimenter-panel {
+  position: fixed;
+  z-index: 35;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--panel-w);
+  padding: 20px;
+  background: var(--pad);
+  border-left: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.experimenter-panel h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.reserved-slot {
+  margin-top: 12px;
+  padding: 14px;
+  border: 2px dashed var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.reserved-slot p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.reserved-slot p:last-child {
+  margin-bottom: 0;
+}
+
+/* ------------------------------------------------------- the content box */
+
+/*
+ * The content box is the only region carrying context markers, so every stroke
+ * origin falls inside it (LOFI-LAYOUT §1.1). It fills the whole column left of
+ * the panel and below the banner; the prose column is centred inside it.
+ */
+.content-box {
+  margin: var(--banner-h) var(--panel-w) 0 0;
+  min-height: calc(100vh - var(--banner-h));
+  padding: 32px 24px 96px;
+  background: var(--surface);
+}
+
+.article {
+  max-width: 68ch;
+  margin: 0 auto;
+}
+
+.masthead {
+  margin: 0 0 28px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.article h1 {
+  margin: 0 0 12px;
+  font-size: 34px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.standfirst {
+  margin: 0 0 16px;
+  font-size: 19px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+.byline {
+  margin: 0 0 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+.article h2 {
+  margin: 40px 0 12px;
+  font-size: 23px;
+  line-height: 1.25;
+}
+
+.article p {
+  margin: 0 0 18px;
+}
+
+.article section:first-of-type h2 {
+  margin-top: 24px;
+}
+
+/* ------------------------------------------------------------ prose links */
+
+.article a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+
+.article a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ---------------------------------------------------------------- figures */
+
+.figure {
+  margin: 28px 0;
+}
+
+.figure-art {
+  display: block;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+
+.figure-art.is-spot {
+  max-width: 190px;
+}
+
+.figure figcaption {
+  margin-top: 8px;
+  max-width: 560px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.figure-link {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.figure-link .figure-art {
+  border-color: var(--accent);
+}
+
+.figure.is-spot {
+  float: right;
+  width: 190px;
+  margin: 4px 0 16px 24px;
+}
+
+/* ------------------------------------------------------------ pull quote */
+
+.pull-quote {
+  margin: 28px 0;
+  padding: 16px 20px;
+  border-left: 5px solid var(--accent);
+  background: var(--quote);
+  border-radius: 0 6px 6px 0;
+}
+
+.pull-quote p {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.5;
+}
+
+.pull-quote cite {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  font-style: normal;
+  color: var(--ink-muted);
+}
+
+/* -------------------------------------------------- related-reading card */
+
+/*
+ * A whole card that is one link, with a sentence of prose inside it. This is
+ * the "selectable passage inside a link" FR-06 precedence has to resolve
+ * against (selection > image > link > page, SRS A-7). `draggable="false"` is
+ * set in the markup so a left-drag selects the sentence instead of starting a
+ * native link drag.
+ */
+.related-card {
+  display: block;
+  margin: 32px 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--accent);
+  border-radius: 6px;
+  background: var(--pad);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.related-card:hover {
+  background: var(--quote);
+}
+
+.related-kicker {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.related-title {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.related-blurb {
+  display: block;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------- notes, glossary */
+
+.back-matter {
+  margin-top: 48px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.note-list {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.note-list li {
+  margin-bottom: 12px;
+}
+
+.glossary {
+  margin: 0;
+  font-size: 16px;
+}
+
+.glossary dt {
+  margin-top: 16px;
+  font-weight: 700;
+}
+
+.glossary dd {
+  margin: 4px 0 0;
+}
+
+.colophon {
+  margin: 36px 0 0;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+
+/* ------------------------------------------------------------ narrow view */
+
+/*
+ * LOFI-LAYOUT §1.2: below the study viewport the banner goes full width and
+ * stacks to a 72 px band, the content box takes the full width, and the panel
+ * becomes a bottom sheet. The study itself always runs on the desktop layout;
+ * this exists so the testbed is inspectable at 375 px (NFR-06 point 7).
+ */
+@media (max-width: 1023px) {
+  :root {
+    --panel-w: 0px;
+    --banner-h: 72px;
+  }
+
+  .prompt-banner {
+    right: 0;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 16px;
+  }
+
+  .prompt-banner .slot-body {
+    width: 100%;
+  }
+
+  .prompt-command {
+    font-size: 18px;
+  }
+
+  .prompt-meta {
+    flex-wrap: wrap;
+  }
+
+  .content-box {
+    margin-right: 0;
+    padding: 24px 16px calc(var(--sheet-h) + 48px);
+  }
+
+  .article h1 {
+    font-size: 28px;
+  }
+
+  .standfirst {
+    font-size: 17px;
+  }
+
+  .experimenter-panel {
+    top: auto;
+    left: 0;
+    width: auto;
+    height: var(--sheet-h);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    overflow: hidden;
+  }
+
+  .experimenter-panel h2 {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .experimenter-panel .reserved-slot {
+    margin: 0 0 0 12px;
+    padding: 4px 10px;
+    border-width: 1px;
+  }
+
+  .experimenter-panel .reserved-slot p {
+    font-size: 12px;
+  }
+
+  .experimenter-panel .reserved-slot p + p {
+    display: none;
+  }
+
+  .figure.is-spot {
+    float: none;
+    width: 190px;
+    margin: 0 0 20px;
+  }
+}

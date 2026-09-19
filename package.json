@@ -11,6 +11,7 @@
   "scripts": {
     "check": "node tools/check-syntax.mjs",
     "test": "node --test \"tests/**/*.test.js\"",
+    "coverage": "node --experimental-test-coverage --test-coverage-include=\"src/engine/**\" --test \"tests/**/*.test.js\"",
     "verify": "npm run check && npm test",
     "serve": "node tools/serve.mjs"
   },

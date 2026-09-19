@@ -1,0 +1,1269 @@
+<!DOCTYPE html>
+<!--
+  PRISM study testbed — content page (task P3-T1), wired up (task P3-T6).
+
+  Requirements: SRS FR-14 (target inventory), SRS §2.3 (viewport at least
+  1280 x 720), SRS §5.1 (testbed page), FR-15, FR-16, FR-19, FR-20;
+  docs/design/LOFI-LAYOUT.md §1.1 (screen composition), §3 (prompt banner),
+  §4 (experimenter panel) and §5 (NFR-06 notes); DECISIONS F-1, F-2, F-5, F-6.
+
+  The article content and its context markers are exactly as P3-T1 left them.
+  What P3-T6 added is the chrome those markers were always for: the consent
+  gate (NFR-07), the live prompt banner (FR-16), the experimenter panel (FR-15,
+  FR-19, FR-20) and one module script, `main.js`, which is the only behaviour
+  on the page. Everything the panel does is implemented in src/testbed/*.js.
+
+  TWO THINGS THIS UI NEVER DOES:
+    · it never shows correctness, in any form, at any point (DECISIONS F-1);
+    · it carries no per-trial control — no void, discard, skip, re-prompt or
+      "next trial" button (DECISIONS F-2). Trials advance by themselves.
+
+  NO NETWORK. Every figure is inline SVG; there is no img, no iframe, no font
+  link, no remote script, no CDN and no remote asset. The only subresources are
+  the same-directory `testbed.css` and `main.js`. The page renders identically
+  with the machine disconnected (SRS §5.4, NFR-09). Links are in-page fragment
+  links to the notes and glossary at the foot of the article, so following one
+  never leaves the page or touches the network; the commands that would open a
+  public page (define, search this, open image in a tab) are built with
+  `openRealPages: false`, so they announce the URL instead of opening it.
+
+  =====================================================================
+  CONTEXT MARKERS
+  =====================================================================
+  Two data attributes, both machine readable, both queryable from the DOM:
+
+    data-prism-context="link"   a link target
+    data-prism-context="image"  an image target
+    data-prism-context="page"   a body-text region (and the content box)
+
+      This attribute is the surface FR-06's resolver walks up from the press
+      target. Its value set is exactly the static half of the FR-06 context
+      vocabulary. Nesting is deliberate: an image inside a link carries the
+      image marker on the inner element, so the ancestor walk meets the higher
+      precedence context first (selection > image > link > page, SRS A-7).
+
+    data-prism-selectable="true"  a passage designated as a selectable-text
+      target for the study
+
+      Selection is NOT a static property of the DOM: a press inside one of
+      these passages resolves to the `selection` context only while a live
+      selection covers the press point, and to the passage's ancestor context
+      otherwise. So it is a separate marker rather than a fourth value of
+      data-prism-context, and the resolver is never asked to read a selection
+      out of an attribute.
+
+  =====================================================================
+  FR-14 VERIFICATION QUERY
+  =====================================================================
+  Serve the project (npm run serve), open
+  http://localhost:8080/src/testbed/index.html, and paste this into the
+  DevTools console. It is the whole of FR-14's check.
+
+    ({
+      links:      document.querySelectorAll('[data-prism-context="link"]').length,
+      images:     document.querySelectorAll('[data-prism-context="image"]').length,
+      selectable: document.querySelectorAll('[data-prism-selectable="true"]').length,
+      bodyText:   document.querySelectorAll('[data-prism-context="page"]').length
+    })
+
+  Pass condition: links >= 5, images >= 5, selectable >= 5, bodyText >= 1.
+  This page ships 8, 6, 9 and 9.
+
+  Two of those targets exist specifically so FR-06's precedence rules have
+  something real to resolve against:
+    · the regional map figure is an image inside a link  (image beats link)
+    · the related reading card is a link that contains a selectable passage
+      (selection beats link)
+
+  The page title is the article's own title, not a PRISM string, because the
+  browser tab is visible to the participant.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The quiet arithmetic of a seed library</title>
+    <link rel="stylesheet" href="testbed.css" />
+    <!--
+      P3-T6 chrome styling. `testbed.css` belongs to P3-T1 and styles the
+      article and the two reserved regions; these rules style only what P3-T6
+      added inside them — the consent gate, the panel's controls and the
+      collapse state. Same literal palette, no imported stylesheet, no web
+      font, no remote anything. Text pairs used below: #14181f on #ffffff is 15.3:1, #14181f on
+      #eef1f6 is 14.0:1, #48505c on #eef1f6 is 7.3:1, #ffffff on #0b3fb8 is
+      8.6:1, #ffffff on #8a1c1c is 8.3:1 and #8a1c1c on #fbeaea (the refusal
+      field added by P3-T10) is 7.9:1 — all clear WCAG 2.2 AA.
+    -->
+    <style>
+      [hidden] {
+        display: none !important;
+      }
+
+      /* ------------------------------------------- consent gate (NFR-07) */
+
+      .consent-gate {
+        position: fixed;
+        inset: 0;
+        z-index: 60;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(20, 24, 31, 0.92);
+        overflow-y: auto;
+      }
+
+      .consent-card {
+        width: 100%;
+        max-width: 560px;
+        padding: 24px;
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+      }
+
+      .consent-card h2 {
+        margin: 0 0 12px;
+        font-size: 22px;
+      }
+
+      .consent-card p {
+        margin: 0 0 14px;
+        font-size: 16px;
+        line-height: 1.55;
+      }
+
+      .consent-field {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+      }
+
+      .consent-field input {
+        width: 20px;
+        height: 20px;
+        margin: 2px 0 0;
+        flex: 0 0 auto;
+      }
+
+      .consent-status,
+      .panel-status {
+        margin: 0 0 6px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--ink-muted);
+      }
+
+      .consent-status[data-state='error'],
+      #export-status[data-state='error'] {
+        color: #8a1c1c; /* 6.5:1 on --surface, 6.0:1 on --pad */
+        font-weight: 600;
+      }
+
+      /* --------------------------------------- prompt banner (LOFI §3) */
+
+      .prompt-banner[data-prism-banner='block-end'] .prompt-command {
+        color: var(--accent);
+      }
+
+      #prompt-practice:empty {
+        display: none;
+      }
+
+      #prompt-practice {
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: var(--ink);
+      }
+
+      /* ------------------------------------ experimenter panel (LOFI §4) */
+
+      .panel-header {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .panel-body {
+        margin-top: 12px;
+      }
+
+      .panel-section {
+        margin: 0 0 14px;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface);
+      }
+
+      .panel-fieldset {
+        min-width: 0;
+      }
+
+      .panel-section__heading {
+        margin: 0 0 10px;
+        padding: 0;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--ink-muted);
+      }
+
+      .panel-field {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
+
+      .panel-field label {
+        flex: 1 1 auto;
+        color: var(--ink);
+      }
+
+      .panel-input,
+      .panel-output {
+        flex: 0 0 96px;
+        min-width: 0;
+        padding: 5px 8px;
+        border: 1px solid var(--rule);
+        border-radius: 4px;
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        font-size: 14px;
+      }
+
+      .panel-output {
+        border-style: dashed;
+        background: var(--pad);
+        text-align: right;
+      }
+
+      #block-order {
+        flex: 0 0 auto;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+      }
+
+      .panel-input:disabled {
+        background: var(--pad);
+        color: var(--ink-muted);
+      }
+
+      .panel-radio {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-bottom: 6px;
+        font-size: 14px;
+      }
+
+      .panel-radio input {
+        width: 18px;
+        height: 18px;
+        flex: 0 0 auto;
+      }
+
+      .panel-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 10px 0 0;
+      }
+
+      .panel-button,
+      .panel-toggle {
+        padding: 7px 12px;
+        border: 1px solid var(--focus);
+        border-radius: 4px;
+        background: var(--focus);
+        color: #ffffff;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .panel-button.is-secondary,
+      .panel-toggle {
+        background: var(--surface);
+        color: var(--focus);
+      }
+
+      .panel-button:disabled {
+        border-color: var(--rule);
+        background: var(--pad);
+        color: var(--ink-muted);
+        cursor: not-allowed;
+      }
+
+      .panel-note {
+        margin: 8px 0 0;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--ink-muted);
+      }
+
+      .panel-message,
+      .panel-confirm,
+      .recovery-confirm {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border: 2px solid var(--accent);
+        border-radius: 6px;
+        background: var(--quote);
+        font-size: 13px;
+        line-height: 1.5;
+        color: var(--ink);
+      }
+
+      /*
+       * P3-T10. The message region sits directly beneath the block buttons
+       * (see the markup), so it needs a top margin rather than a bottom one.
+       * A refusal must also read as a refusal at a glance: bold 14 px #8a1c1c
+       * on a #fbeaea field (7.9:1 — AA at any size) behind an 8 px bar, not a
+       * grey aside the operator scrolls past with a participant sitting there.
+       */
+      .panel-message {
+        margin: 10px 0 0;
+        font-size: 14px;
+      }
+
+      .panel-message[data-kind='error'] {
+        border-color: #8a1c1c;
+        border-left-width: 8px;
+        background: #fbeaea;
+        color: #8a1c1c; /* 7.9:1 on #fbeaea */
+        font-weight: 700;
+      }
+
+      .panel-confirm p,
+      .recovery-confirm p {
+        margin: 0 0 8px;
+      }
+
+      /* Visible focus for every control this page adds (NFR-06). */
+      .experimenter-panel :is(button, input, select):focus-visible,
+      .consent-gate :is(button, input):focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+        border-radius: 3px;
+      }
+
+      /* ----------------------------------------- narrow view (LOFI §1.2) */
+
+      @media (max-width: 1023px) {
+        /*
+         * The bottom sheet is 56 px tall while collapsed and grows to hold its
+         * controls when the operator expands it between blocks.
+         */
+        .experimenter-panel {
+          flex-direction: column;
+          align-items: stretch;
+          height: auto;
+          max-height: 72vh;
+          padding: 8px 16px 16px;
+          overflow-y: auto;
+        }
+
+        .experimenter-panel[data-panel-state='collapsed'] {
+          flex-direction: row;
+          align-items: center;
+          height: var(--sheet-h);
+          padding: 0 16px;
+          overflow: hidden;
+        }
+
+        .panel-header {
+          width: 100%;
+        }
+
+        .panel-field {
+          flex-wrap: wrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#testbed-content">Skip to the article</a>
+
+    <!--
+      CONSENT GATE (NFR-07, SRS §5.1). Nothing runs and nothing is logged until
+      an explicit affirmative action is recorded: `logger.js` refuses to write a
+      trial without a consent record, and `trial-engine.js` refuses to start a
+      session without one. The gate covers the whole viewport so the content box
+      cannot be reached first.
+    -->
+    <div
+      class="consent-gate"
+      id="consent-gate"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="consent-heading"
+      aria-describedby="consent-text"
+    >
+      <div class="consent-card">
+        <h2 id="consent-heading">Consent</h2>
+        <p id="consent-text">
+          This testbed records nothing at all until consent has been given and
+          recorded here. The record holds a participant <em>index</em> and no
+          personal data of any kind &mdash; no name, no email, no address.
+        </p>
+        <p class="consent-field">
+          <input type="checkbox" id="consent-affirm" autofocus />
+          <label for="consent-affirm">
+            The participant has read the information sheet and given informed
+            consent on the paper consent form.
+          </label>
+        </p>
+        <p>
+          <button type="button" class="panel-button" id="consent-start">
+            Start session
+          </button>
+        </p>
+        <p class="consent-status" id="consent-status" role="status" aria-live="polite" data-state="idle">
+          Waiting for consent.
+        </p>
+      </div>
+    </div>
+
+    <!--
+      TRIAL PROMPT BANNER (LOFI-LAYOUT §1.1, §3; FR-16).
+      Fixed top band, 56 px, spanning the content column and stopping at the
+      panel. It sits outside the content box and carries no context marker, so
+      a stroke origin can never land in it. One prompt at a time, naming the
+      command and the target context in all four conditions. No trial counter
+      for the participant, and no correctness — ever (F-1). `data-prism-banner`
+      carries the §3 state: idle / prompt / block-end.
+    -->
+    <header class="prompt-banner" id="prompt-banner" data-prism-banner="idle">
+      <p class="slot-tag">Prompt</p>
+      <div class="slot-body" aria-live="polite">
+        <p class="prompt-command" id="prompt-command">Waiting for the experimenter</p>
+        <p class="prompt-meta">
+          <span id="prompt-context">start on: &mdash;</span>
+          <span id="prompt-practice"></span>
+        </p>
+      </div>
+    </header>
+
+    <!--
+      EXPERIMENTER PANEL (LOFI-LAYOUT §1.1, §4; FR-15, FR-19, FR-20). Docked to
+      the right edge, 320 px, full height; a bottom sheet below 1024 px.
+      Cursor-independent, outside the content box and unmarked, so a stroke
+      origin can never fall inside it.
+
+      COLLAPSE RULE (DECISIONS F-5, second ruling). The panel is collapsed from
+      a block's first trial to its last — practice and logged alike — leaving
+      only this header bar. There is no expansion between trials: between trials
+      is inside a block. It expands between blocks, and in a protocol §9
+      recovery, which is what the confirmation below is for. The operator has no
+      required action inside a block, so nothing waits on it.
+
+      NO PER-TRIAL CONTROL (F-2) and NO CORRECTNESS (F-1). Neither exists here,
+      and neither is reachable from anywhere else in the testbed.
+    -->
+    <aside
+      class="experimenter-panel"
+      id="experimenter-panel"
+      aria-labelledby="panel-heading"
+      data-panel-state="expanded"
+    >
+      <div class="panel-header">
+        <h2 id="panel-heading">Experimenter panel</h2>
+        <button
+          type="button"
+          class="panel-toggle"
+          id="panel-toggle"
+          aria-expanded="true"
+          aria-controls="panel-body"
+        >
+          Collapse experimenter panel
+        </button>
+      </div>
+
+      <!--
+        Sits outside the collapsible body so it can be read while the panel is
+        collapsed: this is the only way the panel opens mid-block (F-5).
+      -->
+      <div class="recovery-confirm" id="recovery-confirm" hidden>
+        <p>
+          A block is running. The panel stays collapsed for the whole of it
+          (F-5). Expand it only for a protocol §9 recovery &mdash; that path
+          re-runs the affected block from its first trial, so what is exposed
+          cannot contaminate a trial that still counts.
+        </p>
+        <p class="panel-buttons">
+          <button type="button" class="panel-button" id="recovery-expand">
+            Expand for a §9 recovery
+          </button>
+          <button type="button" class="panel-button is-secondary" id="recovery-cancel">
+            Keep it collapsed
+          </button>
+        </p>
+      </div>
+
+      <div class="panel-body" id="panel-body">
+        <section class="panel-section" aria-labelledby="panel-session-heading">
+          <h3 class="panel-section__heading" id="panel-session-heading">Session</h3>
+
+          <p class="panel-field">
+            <label for="participant-index">Participant index</label>
+            <input
+              class="panel-input"
+              type="number"
+              id="participant-index"
+              name="participant-index"
+              min="1"
+              max="16"
+              step="1"
+              inputmode="numeric"
+              autocomplete="off"
+            />
+          </p>
+
+          <p class="panel-field">
+            <label for="participant-id">Participant ID</label>
+            <output class="panel-output" id="participant-id" for="participant-index">&mdash;</output>
+          </p>
+
+          <p class="panel-field">
+            <label for="ordering-index">Ordering index</label>
+            <select class="panel-input" id="ordering-index" name="ordering-index">
+              <option value="">&mdash;</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+            </select>
+          </p>
+
+          <p class="panel-field">
+            <label for="block-order">Block order</label>
+            <output class="panel-output" id="block-order" for="ordering-index">&mdash;</output>
+          </p>
+
+          <p class="panel-note">
+            Participant index 1&ndash;16; the ID is the opaque code
+            <code>P-nn</code> derived from it, and no other identifier is ever
+            stored (NFR-07). The ordering index 1&ndash;4 auto-fills from the
+            participant index by protocol §5.1 and may be overridden. The block
+            order is read-only and is always a row of the §5 Williams square;
+            brackets mark the block now running.
+          </p>
+        </section>
+
+        <fieldset class="panel-section panel-fieldset">
+          <legend class="panel-section__heading">Condition (FR-15)</legend>
+
+          <div class="panel-radio">
+            <input type="radio" id="condition-a" name="prism-condition" value="A" checked />
+            <label for="condition-a" id="condition-a-label">A &nbsp;fixed &middot; guide off</label>
+          </div>
+          <div class="panel-radio">
+            <input type="radio" id="condition-b" name="prism-condition" value="B" />
+            <label for="condition-b" id="condition-b-label">B &nbsp;fixed &middot; guide on</label>
+          </div>
+          <div class="panel-radio">
+            <input type="radio" id="condition-c" name="prism-condition" value="C" />
+            <label for="condition-c" id="condition-c-label">C &nbsp;contextual &middot; guide off</label>
+          </div>
+          <div class="panel-radio">
+            <input type="radio" id="condition-d" name="prism-condition" value="D" />
+            <label for="condition-d" id="condition-d-label">D &nbsp;contextual &middot; guide on</label>
+          </div>
+
+          <div class="panel-confirm" id="condition-confirm" hidden>
+            <p id="condition-confirm-text"></p>
+            <p class="panel-buttons">
+              <button type="button" class="panel-button" id="condition-confirm-apply">
+                End the block and switch
+              </button>
+              <button type="button" class="panel-button is-secondary" id="condition-confirm-cancel">
+                Cancel
+              </button>
+            </p>
+          </div>
+
+          <p class="panel-note">
+            Applies to every later trial, with no page reload. Switching
+            mid-block is the protocol §9.2 recovery path, not a plain click: it
+            invalidates the block in progress, so it is confirmed first and the
+            block is re-run from its first trial.
+          </p>
+        </fieldset>
+
+        <section class="panel-section" aria-labelledby="panel-block-heading">
+          <h3 class="panel-section__heading" id="panel-block-heading">Block</h3>
+
+          <p class="panel-field">
+            <label for="practice-count">Practice trials</label>
+            <input
+              class="panel-input"
+              type="number"
+              id="practice-count"
+              name="practice-count"
+              min="2"
+              max="8"
+              step="1"
+              value="4"
+              inputmode="numeric"
+              autocomplete="off"
+            />
+          </p>
+
+          <p class="panel-buttons">
+            <button type="button" class="panel-button" id="start-practice">Start practice (4)</button>
+            <button type="button" class="panel-button" id="start-block">Start logged block (24)</button>
+            <button type="button" class="panel-button is-secondary" id="end-block">End block</button>
+          </p>
+
+          <!--
+            THE PANEL'S MESSAGE REGION (P3-T10, LOFI §4). It lives here,
+            immediately under the three block buttons, because this is where
+            the refusals happen: "Start practice" with no consent, no
+            participant index, no ordering index or a block already running
+            explains itself **at the button that was pressed**. It used to sit
+            at the top of the panel body, a hundred lines of markup above these
+            buttons and off-screen in the scrolled 320 px panel — so a refused
+            start looked like a dead button to an experimenter mid-session.
+
+            It is still `#panel-message`, the single sink every
+            `panel.setMessage()` call writes to (the four `canStart()`
+            refusals, the prompt-build failure, "No block is running", the
+            identity error, the §9 recovery note), and it keeps
+            `role="status"` + `aria-live="polite"`, so a refusal is announced
+            as well as shown (NFR-06). It is hidden while empty.
+          -->
+          <p
+            class="panel-message"
+            id="panel-message"
+            role="status"
+            aria-live="polite"
+            data-kind="none"
+            hidden
+          ></p>
+
+          <p class="panel-note">
+            Practice is an integer 2&ndash;8, default 4; protocol §4 sanctions
+            cutting it to 2 after block 1, and this one value also sets the
+            banner's <code>PRACTICE n / N</code> denominator. The logged count is
+            fixed at 24 (§3.1) and is not editable. Trials advance by themselves
+            on execution or abandonment (FR-16): there is no "next trial" button
+            and no per-trial control of any kind (F-2).
+          </p>
+        </section>
+
+        <section class="panel-section" aria-labelledby="panel-status-heading">
+          <h3 class="panel-section__heading" id="panel-status-heading">Status (read-only)</h3>
+          <p class="panel-status" id="status-block">no block running</p>
+          <p class="panel-status" id="status-trial">trial 1</p>
+          <p class="panel-status" id="status-engine">engine idle</p>
+          <p class="panel-note">
+            Trial numbering is continuous and never reset (§3.4), so a re-run
+            block stays distinguishable. Correctness is never displayed &mdash;
+            not here, not in the banner, not during a block, not between trials,
+            not after a block ends, not at session end (F-1).
+          </p>
+        </section>
+
+        <section class="panel-section" aria-labelledby="panel-export-heading">
+          <h3 class="panel-section__heading" id="panel-export-heading">Export (FR-19)</h3>
+          <p class="panel-buttons">
+            <button type="button" class="panel-button" id="export-button">Export session JSON</button>
+          </p>
+          <p class="panel-status" id="export-counts">
+            0 trials &middot; 0 questionnaire records would be written
+          </p>
+          <p
+            class="panel-status"
+            id="export-status"
+            role="status"
+            aria-live="polite"
+            data-state="idle"
+          >
+            Idle &mdash; nothing written yet.
+          </p>
+          <p class="panel-note">
+            One JSON file, written locally through a blob URL &mdash; never
+            uploaded. Export is never disabled and never waits for session end,
+            so an interrupted session can still be saved (§9.1).
+          </p>
+        </section>
+      </div>
+    </aside>
+
+    <!--
+      THE CONTENT BOX. The only region carrying context markers, so every
+      stroke origin falls inside it (LOFI-LAYOUT §1.1). It is itself a
+      body-text region, and is the outermost `page` marker the resolver's
+      ancestor walk can reach.
+    -->
+    <main class="content-box" id="testbed-content" data-prism-context="page">
+      <article class="article">
+        <p class="masthead">Fieldnotes Quarterly &middot; Working Collections</p>
+
+        <h1>The quiet arithmetic of a seed library</h1>
+
+        <p class="standfirst" data-prism-selectable="true">
+          A seed library is mostly paper. The envelopes matter, but what keeps a
+          collection alive is the counting: who grew what, in which year, and how
+          many of those seeds still wake up when they are asked to.
+        </p>
+
+        <p class="byline">By Ruth Anselm &middot; Photographs by the collection &middot; 14 March</p>
+
+        <section data-prism-context="page">
+          <h2>A cupboard with a catalogue</h2>
+
+          <figure class="figure is-spot">
+            <svg
+              class="figure-art is-spot"
+              data-prism-context="image"
+              viewBox="0 0 200 200"
+              role="img"
+              aria-label="Line drawing of a pressed leaf with a central midrib and five pairs of side veins."
+            >
+              <rect width="200" height="200" fill="#ffffff" />
+              <path
+                d="M100 18 C152 62 168 122 100 182 C32 122 48 62 100 18 Z"
+                fill="#d7e6cb"
+                stroke="#33502f"
+                stroke-width="3"
+              />
+              <path d="M100 26 L100 176" stroke="#33502f" stroke-width="3" fill="none" />
+              <path d="M100 58 C82 62 70 74 62 92" stroke="#33502f" stroke-width="2" fill="none" />
+              <path d="M100 58 C118 62 130 74 138 92" stroke="#33502f" stroke-width="2" fill="none" />
+              <path d="M100 88 C84 92 74 102 68 118" stroke="#33502f" stroke-width="2" fill="none" />
+              <path d="M100 88 C116 92 126 102 132 118" stroke="#33502f" stroke-width="2" fill="none" />
+              <path d="M100 118 C88 122 82 130 78 142" stroke="#33502f" stroke-width="2" fill="none" />
+              <path d="M100 118 C112 122 118 130 122 142" stroke="#33502f" stroke-width="2" fill="none" />
+            </svg>
+            <figcaption>A herbarium sheet made by a volunteer, used to confirm a variety by leaf shape.</figcaption>
+          </figure>
+
+          <p>
+            The collection occupies one wall of a former schoolroom: forty shallow
+            drawers, a dehumidifier that clicks on twice a day, and a ledger that
+            has outlived three of the people who kept it. Visitors expect
+            something colder and more technical. What they find is a cupboard, a
+            kettle, and a volunteer with a pencil.
+          </p>
+
+          <p>
+            Each drawer holds envelopes, and each envelope holds one
+            <a href="#glossary-accession" data-prism-context="link">accession</a>:
+            seed of a single variety, harvested from a single garden in a single
+            season. Two envelopes of the same bean from two gardens are two
+            accessions, not one, because the thing being kept is not simply the
+            bean. It is the bean together with everything known about where it has
+            been growing and for how long.
+          </p>
+
+          <p data-prism-selectable="true">
+            That distinction sounds pedantic until a variety starts to behave
+            oddly. A population that has spent nine seasons in a damp valley
+            garden is no longer quite the population that arrived there, and the
+            only way anyone can notice the drift is if the two histories were
+            never merged in the record.
+          </p>
+        </section>
+
+        <section data-prism-context="page">
+          <h2>What is actually in the envelope</h2>
+
+          <p>
+            A seed is a plant that has been paused. Inside a coat that is
+            sometimes thinner than tissue and sometimes tough enough to resist a
+            thumbnail, there is a small, complete embryo and a store of food set
+            aside to start it. Nothing in there is growing. Everything in there is
+            waiting, and the waiting is not free: the embryo respires, slowly, and
+            spends down its own reserves while it sits in the drawer.
+          </p>
+
+          <figure class="figure">
+            <svg
+              class="figure-art"
+              data-prism-context="image"
+              viewBox="0 0 480 240"
+              role="img"
+              aria-label="Cut-away diagram of a bean seed labelled with three parts: the seed coat, the food store and the embryo."
+            >
+              <rect width="480" height="240" fill="#ffffff" />
+              <ellipse cx="160" cy="120" rx="120" ry="84" fill="#efe6d6" stroke="#5a4a33" stroke-width="2" />
+              <ellipse cx="160" cy="120" rx="100" ry="64" fill="#f8f2e5" stroke="#8a7a5e" stroke-width="1.5" />
+              <path
+                d="M108 118 C112 84 152 76 180 96 C202 112 196 146 168 154 C136 163 105 150 108 118 Z"
+                fill="#a9c694"
+                stroke="#33502f"
+                stroke-width="2"
+              />
+              <path d="M124 130 C146 120 166 122 184 134" stroke="#33502f" stroke-width="2" fill="none" />
+              <path d="M318 66 L262 84" stroke="#48505c" stroke-width="1.5" />
+              <path d="M318 122 L252 120" stroke="#48505c" stroke-width="1.5" />
+              <path d="M318 178 L188 150" stroke="#48505c" stroke-width="1.5" />
+              <circle cx="262" cy="84" r="3.5" fill="#48505c" />
+              <circle cx="252" cy="120" r="3.5" fill="#48505c" />
+              <circle cx="188" cy="150" r="3.5" fill="#48505c" />
+              <g fill="#14181f" font-family="Segoe UI, system-ui, sans-serif" font-size="16">
+                <text x="326" y="71">seed coat</text>
+                <text x="326" y="127">food store</text>
+                <text x="326" y="183">embryo</text>
+              </g>
+            </svg>
+            <figcaption>
+              Figure 1. The three parts a cataloguer is asked about. Only the third
+              one has to survive.
+            </figcaption>
+          </figure>
+
+          <p>
+            The coat does more than wrap. It regulates how quickly water gets in,
+            and in some families it enforces a delay of its own, so that a seed
+            shed in autumn does not germinate during a mild fortnight in
+            December.<a href="#note-1" data-prism-context="link">[1]</a> Scratch
+            that coat, or let it soften over a winter on cold ground, and the
+            delay lifts.
+          </p>
+
+          <p data-prism-selectable="true">
+            This is why storage advice so often sounds contradictory. Cool and dry
+            suits almost everything in the drawers, but a handful of species want
+            to be cold and damp instead, and the collection keeps those in a
+            separate box with a label that tells you not to treat it like the
+            others.
+          </p>
+        </section>
+
+        <section data-prism-context="page">
+          <h2>Viability, and how it is counted</h2>
+
+          <p>
+            Nobody can tell by looking. A seed that is plump, evenly coloured and
+            entirely dead looks very like a seed that will be a plant in nine
+            days. So the collection tests, on a schedule, and writes the number
+            down.
+          </p>
+
+          <p>
+            The method is unglamorous: a hundred seeds, or fifty if the accession
+            is small, laid on damp paper in a covered
+            tray.<a href="#note-2" data-prism-context="link">[2]</a> Count what has
+            sprouted after the interval the species is entitled to, divide, and
+            record the percentage against the harvest year. Repeat every third
+            season. The number falls, and the shape of the fall is the whole
+            argument for keeping records at all.
+          </p>
+
+          <figure class="figure">
+            <svg
+              class="figure-art"
+              data-prism-context="image"
+              viewBox="0 0 480 270"
+              role="img"
+              aria-label="Bar chart of germination rate by harvest year: 2019 ninety-two per cent, 2020 seventy-eight, 2021 ninety-six, 2022 sixty-four, 2023 eighty-five."
+            >
+              <rect width="480" height="270" fill="#ffffff" />
+              <g stroke="#c6ccd6" stroke-width="1">
+                <line x1="62" y1="30" x2="452" y2="30" />
+                <line x1="62" y1="75" x2="452" y2="75" />
+                <line x1="62" y1="120" x2="452" y2="120" />
+                <line x1="62" y1="165" x2="452" y2="165" />
+              </g>
+              <g fill="#4f7a52" stroke="#2f4030" stroke-width="1.5">
+                <rect x="84" y="44" width="46" height="166" />
+                <rect x="156" y="70" width="46" height="140" />
+                <rect x="228" y="37" width="46" height="173" />
+                <rect x="300" y="95" width="46" height="115" />
+                <rect x="372" y="57" width="46" height="153" />
+              </g>
+              <g stroke="#48505c" stroke-width="2">
+                <line x1="62" y1="210" x2="452" y2="210" />
+                <line x1="62" y1="24" x2="62" y2="210" />
+              </g>
+              <g fill="#48505c" font-family="Segoe UI, system-ui, sans-serif" font-size="13" text-anchor="end">
+                <text x="54" y="35">100</text>
+                <text x="54" y="80">75</text>
+                <text x="54" y="125">50</text>
+                <text x="54" y="170">25</text>
+                <text x="54" y="215">0</text>
+              </g>
+              <g fill="#14181f" font-family="Segoe UI, system-ui, sans-serif" font-size="14" text-anchor="middle">
+                <text x="107" y="232">2019</text>
+                <text x="179" y="232">2020</text>
+                <text x="251" y="232">2021</text>
+                <text x="323" y="232">2022</text>
+                <text x="395" y="232">2023</text>
+              </g>
+              <g fill="#14181f" font-family="Segoe UI, system-ui, sans-serif" font-size="13" text-anchor="middle">
+                <text x="107" y="38">92</text>
+                <text x="179" y="64">78</text>
+                <text x="251" y="31">96</text>
+                <text x="323" y="89">64</text>
+                <text x="395" y="51">85</text>
+              </g>
+              <text
+                x="257"
+                y="258"
+                fill="#48505c"
+                font-family="Segoe UI, system-ui, sans-serif"
+                font-size="13"
+                text-anchor="middle"
+              >
+                germination rate by harvest year, per cent
+              </text>
+            </svg>
+            <figcaption>
+              Figure 2. One accession, five harvests. The weak year is not a
+              storage failure; it was a wet August.
+            </figcaption>
+          </figure>
+
+          <blockquote class="pull-quote">
+            <p data-prism-selectable="true">
+              We do not keep seed. We keep the ability to grow the thing again,
+              and that is a quantity, so it has to be measured.
+            </p>
+            <cite>A volunteer cataloguer, in the schoolroom</cite>
+          </blockquote>
+
+          <p>
+            When a figure drops below the threshold the collection has set for
+            itself, the accession is not discarded. It is grown out: sown in
+            quantity, tended, and harvested back into a fresh envelope with a new
+            year on it. The old envelope is emptied and the ledger line continues,
+            which is why a single accession can be older than every seed currently
+            filed under it.
+          </p>
+        </section>
+
+        <section data-prism-context="page">
+          <h2>A network, not a vault</h2>
+
+          <p>
+            The vault image is the wrong one. A vault is a place where things go
+            to be safe from people, and a seed collection that nobody grows is a
+            collection quietly dying at a measurable rate. Regional hubs exist to
+            keep material circulating: each holds a working set, sends duplicates
+            to its neighbours, and takes in whatever a member garden has surplus
+            of at the end of a season.
+          </p>
+
+          <!--
+            LINKED IMAGE. The image marker is on the svg, inside an anchor that
+            carries the link marker, so FR-06's ancestor walk meets `image`
+            first and A-7's precedence resolves the press to the image, not the
+            link. The link's accessible name comes from the svg's aria-label.
+          -->
+          <figure class="figure">
+            <a class="figure-link" href="#glossary-hub" data-prism-context="link">
+              <svg
+                class="figure-art"
+                data-prism-context="image"
+                viewBox="0 0 480 300"
+                role="img"
+                aria-label="Sketch map of a coastline with six seed hubs marked and joined by a dashed circuit: Fenwick, Aldbury, Kerrow, Stanhoe, Millbrook and Gyle."
+              >
+                <rect width="480" height="300" fill="#dce8ef" />
+                <path
+                  d="M0 300 L0 152 L44 122 L94 134 L134 98 L192 106 L242 72 L302 86 L358 56 L420 80 L480 46 L480 300 Z"
+                  fill="#e9efdf"
+                  stroke="#5c6b52"
+                  stroke-width="2"
+                />
+                <polyline
+                  points="60,204 150,170 300,152 420,130 372,216 228,234 60,204"
+                  fill="none"
+                  stroke="#1a4fd6"
+                  stroke-width="2"
+                  stroke-dasharray="7 6"
+                />
+                <g fill="#1a4fd6" stroke="#ffffff" stroke-width="2">
+                  <circle cx="60" cy="204" r="7" />
+                  <circle cx="150" cy="170" r="7" />
+                  <circle cx="228" cy="234" r="7" />
+                  <circle cx="300" cy="152" r="7" />
+                  <circle cx="372" cy="216" r="7" />
+                  <circle cx="420" cy="130" r="7" />
+                </g>
+                <g fill="#14181f" font-family="Segoe UI, system-ui, sans-serif" font-size="15">
+                  <text x="72" y="209">Fenwick</text>
+                  <text x="162" y="175">Aldbury</text>
+                  <text x="240" y="239">Kerrow</text>
+                  <text x="312" y="157">Stanhoe</text>
+                  <text x="384" y="221">Millbrook</text>
+                  <text x="396" y="118">Gyle</text>
+                </g>
+                <rect x="18" y="258" width="164" height="28" fill="#ffffff" stroke="#8d96a3" stroke-width="1" />
+                <circle cx="36" cy="272" r="6" fill="#1a4fd6" stroke="#ffffff" stroke-width="2" />
+                <text x="50" y="277" fill="#14181f" font-family="Segoe UI, system-ui, sans-serif" font-size="14">
+                  regional seed hub
+                </text>
+              </svg>
+            </a>
+            <figcaption>
+              Figure 3. The circuit as it stood at the last count. Gyle joined two
+              seasons ago and still holds the smallest working set.
+            </figcaption>
+          </figure>
+
+          <p data-prism-selectable="true">
+            Duplication is the only real insurance. A hub that loses a freezer, a
+            roof or a treasurer loses nothing permanently as long as three of its
+            neighbours are holding the same accessions under the same numbers, and
+            that last clause is where most of the administrative effort goes.
+          </p>
+
+          <p>
+            The hubs are deliberately unequal. Two of them are institutional, with
+            proper cold storage and a paid member of staff; the rest are a spare
+            room, a borrowed chest freezer and somebody's meticulous spreadsheet.
+            The circuit works because the small ones grow out far more often than
+            the large ones can.
+          </p>
+        </section>
+
+        <section data-prism-context="page">
+          <h2>The year the collection keeps</h2>
+
+          <p>
+            Seed saving runs on a slower calendar than gardening does. A grower
+            who wants beans picks pods young; a grower who wants seed leaves the
+            same pods on the plant until they rattle, which costs a month of
+            harvest and most of the row.
+          </p>
+
+          <figure class="figure">
+            <svg
+              class="figure-art"
+              data-prism-context="image"
+              viewBox="0 0 480 180"
+              role="img"
+              aria-label="Timeline of a seed saving season in four stages: sowing in March, flowering in June, harvest in August, drying in October."
+            >
+              <rect width="480" height="180" fill="#ffffff" />
+              <g font-family="Segoe UI, system-ui, sans-serif" font-size="14" fill="#48505c" text-anchor="middle">
+                <text x="75" y="48">March</text>
+                <text x="185" y="48">June</text>
+                <text x="295" y="48">August</text>
+                <text x="405" y="48">October</text>
+              </g>
+              <g stroke="#48505c" stroke-width="1.5">
+                <line x1="75" y1="56" x2="75" y2="68" />
+                <line x1="185" y1="56" x2="185" y2="68" />
+                <line x1="295" y1="56" x2="295" y2="68" />
+                <line x1="405" y1="56" x2="405" y2="68" />
+              </g>
+              <g stroke="#2f4030" stroke-width="1.5">
+                <rect x="20" y="68" width="110" height="44" fill="#cfe0c2" />
+                <rect x="130" y="68" width="110" height="44" fill="#e5efd9" />
+                <rect x="240" y="68" width="110" height="44" fill="#cfe0c2" />
+                <rect x="350" y="68" width="110" height="44" fill="#e5efd9" />
+              </g>
+              <g font-family="Segoe UI, system-ui, sans-serif" font-size="15" fill="#14181f" text-anchor="middle">
+                <text x="75" y="96">sowing</text>
+                <text x="185" y="96">flowering</text>
+                <text x="295" y="96">harvest</text>
+                <text x="405" y="96">drying</text>
+              </g>
+              <g font-family="Segoe UI, system-ui, sans-serif" font-size="13" fill="#48505c" text-anchor="middle">
+                <text x="75" y="136">isolate the row</text>
+                <text x="185" y="136">rogue off-types</text>
+                <text x="295" y="136">leave pods to rattle</text>
+                <text x="405" y="136">weigh and file</text>
+              </g>
+            </svg>
+            <figcaption>
+              Figure 4. The four stages a grower is asked to note. Only the second
+              one is easy to forget.
+            </figcaption>
+          </figure>
+
+          <p data-prism-selectable="true">
+            The stage that matters most is the one in the middle. Flowering is
+            when a variety can quietly stop being itself, either by crossing with
+            a neighbour it was never meant to meet or by carrying forward an
+            off-type nobody pulled out in time.
+          </p>
+
+          <p>
+            After harvest, the seed has to lose water before it can be filed, and
+            it has to lose it slowly. Fast drying in a warm room can damage the
+            embryo outright; a fortnight on a mesh tray in a cool draught will not.
+            Species whose seed refuses to start even when it is perfectly sound are
+            said to be in
+            <a href="#glossary-dormancy" data-prism-context="link">dormancy</a>,
+            and the collection keeps a short list of them so that a poor test
+            result is not mistaken for a dead accession.
+          </p>
+        </section>
+
+        <section data-prism-context="page">
+          <h2>Writing it down</h2>
+
+          <p>
+            Every envelope carries the same six fields, in the same order, in
+            pencil. Pen bleeds when a drawer gets damp, and the collection has
+            already lost one year of labels to a leaking window.
+          </p>
+
+          <figure class="figure">
+            <svg
+              class="figure-art"
+              data-prism-context="image"
+              viewBox="0 0 480 250"
+              role="img"
+              aria-label="Illustration of a seed envelope label with six ruled fields: species, variety, grower, harvested, germination and accession number."
+            >
+              <rect width="480" height="250" fill="#ffffff" />
+              <rect x="34" y="24" width="412" height="200" rx="6" fill="#fdf9ef" stroke="#8a7a5e" stroke-width="2" />
+              <path d="M34 30 L240 96 L446 30" fill="none" stroke="#c9b894" stroke-width="2" />
+              <rect x="352" y="40" width="72" height="50" fill="#ffffff" stroke="#c9b894" stroke-width="2" />
+              <text
+                x="388"
+                y="70"
+                fill="#8a7a5e"
+                font-family="Segoe UI, system-ui, sans-serif"
+                font-size="12"
+                text-anchor="middle"
+              >
+                stamp
+              </text>
+              <g font-family="Segoe UI, system-ui, sans-serif" font-size="14" fill="#14181f">
+                <text x="56" y="124">species</text>
+                <text x="56" y="152">variety</text>
+                <text x="56" y="180">grower</text>
+                <text x="250" y="124">harvested</text>
+                <text x="250" y="152">germination</text>
+                <text x="250" y="180">accession</text>
+              </g>
+              <g stroke="#c9b894" stroke-width="1.5">
+                <line x1="128" y1="128" x2="228" y2="128" />
+                <line x1="128" y1="156" x2="228" y2="156" />
+                <line x1="128" y1="184" x2="228" y2="184" />
+                <line x1="340" y1="128" x2="424" y2="128" />
+                <line x1="340" y1="156" x2="424" y2="156" />
+                <line x1="340" y1="184" x2="424" y2="184" />
+              </g>
+              <text
+                x="240"
+                y="212"
+                fill="#8a7a5e"
+                font-family="Segoe UI, system-ui, sans-serif"
+                font-size="12"
+                text-anchor="middle"
+              >
+                pencil only
+              </text>
+            </svg>
+            <figcaption>Figure 5. The label, which is also the catalogue entry.</figcaption>
+          </figure>
+
+          <p>
+            The sixth field is the
+            <a href="#glossary-accession" data-prism-context="link">accession number</a>,
+            and it is the only one that must never be reused. Numbers are cheap
+            and ambiguity is not: a retired number that reappears on a different
+            bean six years later will eventually cost somebody a whole growing
+            season.
+          </p>
+
+          <p>
+            None of this needs a database, though the collection now has one. It
+            needs the same six fields written the same way by everybody who opens
+            a drawer, which turns out to be the harder half of the problem.
+          </p>
+        </section>
+
+        <!--
+          SELECTABLE PASSAGE INSIDE A LINK. The whole card is one anchor
+          carrying the link marker; the blurb inside it is a designated
+          selectable passage. A press there resolves to `selection` when the
+          sentence is selected and to `link` when it is not, which is the
+          second half of A-7's precedence pair. draggable="false" so a
+          left-drag selects the sentence instead of dragging the link.
+        -->
+        <a class="related-card" href="#further-reading" data-prism-context="link" draggable="false">
+          <span class="related-kicker">Related reading</span>
+          <span class="related-title">Keeping a parish orchard in the record</span>
+          <span class="related-blurb" data-prism-selectable="true">
+            Every grafted tree in the parish orchard carries a label, a planting
+            date and a note about the rootstock it was joined to, and the notebook
+            that holds them is now in its fourth volume.
+          </span>
+        </a>
+
+        <section class="back-matter" data-prism-context="page" id="notes">
+          <h2>Notes</h2>
+          <ol class="note-list">
+            <li id="note-1">
+              The delay is a property of the coat rather than of the embryo, which
+              is why abrading or chilling the coat lifts it. See
+              <a href="#glossary-dormancy" data-prism-context="link">dormancy</a>
+              in the glossary.
+            </li>
+            <li id="note-2">
+              Counts are taken twice, at the species' first and final intervals, so
+              that a slow starter is not recorded as a failure.
+            </li>
+            <li id="further-reading">
+              Further reading is held in the schoolroom and lent on the same terms
+              as the seed.
+            </li>
+          </ol>
+        </section>
+
+        <section class="back-matter" data-prism-context="page" id="glossary">
+          <h2>Glossary</h2>
+          <dl class="glossary">
+            <dt id="glossary-accession">Accession</dt>
+            <dd data-prism-selectable="true">
+              One batch of seed of one variety, from one garden, in one season,
+              held under a number that is never reused. Two gardens growing the
+              same bean produce two accessions.
+            </dd>
+
+            <dt id="glossary-hub">Regional hub</dt>
+            <dd>
+              A member collection that holds a working set, sends duplicates to its
+              neighbours and takes in surplus at the end of a season.
+            </dd>
+
+            <dt id="glossary-dormancy">Dormancy</dt>
+            <dd data-prism-selectable="true">
+              A sound seed's refusal to start until some condition is met, such as
+              a spell of cold or an abraded coat. Dormant is not dead, and a test
+              that ignores the difference will retire a perfectly good accession.
+            </dd>
+
+            <dt id="glossary-growout">Grow-out</dt>
+            <dd>
+              Sowing an accession in quantity to harvest fresh seed back into the
+              collection when its germination rate has fallen too far.
+            </dd>
+          </dl>
+
+          <p class="colophon">
+            Fieldnotes Quarterly is written and set by its contributors. Corrections
+            go in the ledger, in pencil.
+          </p>
+        </section>
+      </article>
+    </main>
+
+    <!--
+      The only script on the page, and a local ES module: it imports the engine,
+      the resolver, the commands, the conditions, the trial engine, the logger,
+      the export and the panel, and wires them to the handles above. ES modules
+      do not load over file:// — serve the page with `npm run serve` and open
+      http://localhost:8080/src/testbed/index.html (DECISIONS, P2-T5 ruling).
+    -->
+    <script type="module" src="main.js"></script>
+  </body>
+</html>
