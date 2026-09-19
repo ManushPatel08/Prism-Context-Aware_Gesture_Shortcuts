@@ -19,3 +19,6 @@ desktop.ini
 # Local study data — never commit participant data (NFR-07)
 data/
 *.local.json
+
+# Local agent/pipeline definitions — kept on disk, not versioned
+.claude/
