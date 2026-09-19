@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PRISM trigger pilot harness</title>
+    <link rel="stylesheet" href="pilot.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="page-header">
+      <h1>PRISM trigger pilot harness</h1>
+      <p class="lede">
+        Phase 1 throwaway instrument (SRS &sect;2.4 constraint 2, A-1). Run one
+        10-trial block per trigger mode, on mouse and on trackpad, then export the
+        measured trials. Everything stays in this page &mdash; no server, no network.
+      </p>
+    </header>
+
+    <main id="main">
+      <section class="card" aria-labelledby="setup-heading">
+        <h2 id="setup-heading">1. Setup</h2>
+        <form id="setup-form">
+          <fieldset>
+            <legend>Input device used for this block</legend>
+            <div class="choice">
+              <input type="radio" id="device-mouse" name="device" value="mouse" />
+              <label for="device-mouse">Mouse</label>
+            </div>
+            <div class="choice">
+              <input type="radio" id="device-trackpad" name="device" value="trackpad" />
+              <label for="device-trackpad">Trackpad</label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Trigger mode</legend>
+            <div class="choice">
+              <input type="radio" id="mode-right-drag" name="mode" value="right-drag" />
+              <label for="mode-right-drag">
+                Right-drag
+                <span class="hint">Hold the right button, then move 10 px or more.</span>
+              </label>
+            </div>
+            <div class="choice">
+              <input type="radio" id="mode-alt-drag" name="mode" value="alt-drag" />
+              <label for="mode-alt-drag">
+                Alt + drag
+                <span class="hint">Hold Alt, press the left button, then move 10 px or more.</span>
+              </label>
+            </div>
+            <div class="choice">
+              <input type="radio" id="mode-long-press-drag" name="mode" value="long-press-drag" />
+              <label for="mode-long-press-drag">
+                Long-press, then drag
+                <span class="hint">Hold the left button still for 400 ms, then move.</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="button-row">
+            <button type="submit" class="primary" id="start-block">Start 10-trial block</button>
+          </div>
+          <p class="status" id="setup-status" role="status"></p>
+        </form>
+        <p class="help">
+          Only the selected mode arms capture. Any other press is logged as a stray
+          press and does not consume a trial.
+        </p>
+      </section>
+
+      <section class="card" id="block-card" aria-labelledby="block-heading" hidden>
+        <h2 id="block-heading">2. Block</h2>
+        <p class="block-meta" id="block-meta"></p>
+        <p class="prompt" id="prompt" aria-live="polite"></p>
+
+        <div id="pad" class="pad" tabindex="0" role="group" aria-labelledby="pad-title" aria-describedby="pad-help">
+          <span class="pad-title" id="pad-title">Gesture area</span>
+          <span class="pad-state" id="pad-state">Idle</span>
+        </div>
+
+        <p class="help" id="pad-help">
+          Perform the trigger inside the gesture area, stroke in the prompted
+          direction (34 px or more), then release. Press Escape to cancel an attempt.
+          Use the buttons below if a trial cannot be performed with the pointer.
+        </p>
+        <p class="status" id="trial-status" role="status"></p>
+
+        <div class="button-row">
+          <button type="button" id="skip-trial">Skip this trial</button>
+          <button type="button" id="redo-trial">Redo last trial</button>
+          <button type="button" id="abort-block">Abort block</button>
+        </div>
+
+        <div class="table-wrap">
+        <table class="data-table">
+          <caption>Trials recorded in this block</caption>
+          <thead>
+            <tr>
+              <th scope="col">#</th>
+              <th scope="col">Prompt</th>
+              <th scope="col">Armed</th>
+              <th scope="col">Press&rarr;arm (ms)</th>
+              <th scope="col">Native menu</th>
+              <th scope="col">Stroke</th>
+              <th scope="col">Duration (ms)</th>
+            </tr>
+          </thead>
+          <tbody id="trial-rows"></tbody>
+        </table>
+        </div>
+      </section>
+
+      <section class="card" id="results-card" aria-labelledby="results-heading" hidden>
+        <h2 id="results-heading">3. Results</h2>
+        <div id="summary-area"></div>
+
+        <h3>Comfort notes</h3>
+        <p class="help">Free text, one note per mode. Included in the export.</p>
+        <div class="note-field">
+          <label for="note-right-drag">Comfort note &mdash; right-drag</label>
+          <textarea id="note-right-drag" data-mode="right-drag" rows="3"></textarea>
+        </div>
+        <div class="note-field">
+          <label for="note-alt-drag">Comfort note &mdash; Alt + drag</label>
+          <textarea id="note-alt-drag" data-mode="alt-drag" rows="3"></textarea>
+        </div>
+        <div class="note-field">
+          <label for="note-long-press-drag">Comfort note &mdash; long-press, then drag</label>
+          <textarea id="note-long-press-drag" data-mode="long-press-drag" rows="3"></textarea>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary" id="export-json">Export JSON</button>
+        </div>
+        <p class="status" id="export-status" role="status"></p>
+
+        <details id="export-fallback">
+          <summary>Copy the JSON instead</summary>
+          <label for="export-text">Exported JSON</label>
+          <textarea id="export-text" rows="10" readonly></textarea>
+        </details>
+      </section>
+    </main>
+
+    <script src="pilot.js" defer></script>
+  </body>
+</html>

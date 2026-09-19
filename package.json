@@ -1,0 +1,17 @@
+{
+  "name": "prism",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PRISM — contextual gesture shortcuts with live feedforward guidance (HCI research prototype).",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node tools/check-syntax.mjs",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "verify": "npm run check && npm test"
+  },
+  "dependencies": {}
+}

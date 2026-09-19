@@ -1,0 +1,304 @@
+# Prism — Project Handoff
+
+Paste this whole file into a new chat to bring it fully up to speed.
+
+---
+
+## 1. Identity
+
+| | |
+|---|---|
+| **Title** | Prism: Context-Aware Gesture Shortcuts |
+| **Course** | CSE 518, Foundations of Human-Computer Interaction, Stony Brook University |
+| **Instructor** | Prof. Xiaojun Bi |
+| **Student** | Manush Patel |
+| **Duration** | ~10 weeks, solo |
+| **Constraints** | Web only. Laptop browser primary. Free-tier infrastructure. No hardware. |
+
+---
+
+## 2. What Prism is
+
+A browser gesture system where **a single stroke means different things depending on what is under the cursor when the stroke begins.**
+
+The same downward stroke:
+- on **body text** → scroll to bottom
+- on a **link** → open in background tab
+- on an **image** → save image
+- on **selected text** → define
+
+Four strokes cover sixteen commands without asking anyone to learn sixteen shapes.
+
+This is unusable from memory — nobody holds four vocabularies that swap silently under the pointer. So Prism pairs it with **feedforward guidance**: when a stroke begins, the interface renders every command still reachable from the current position and prunes those paths live as the stroke advances.
+
+### The vocabularies (as prototyped)
+
+| Stroke | Page | Link | Image | Selection |
+|---|---|---|---|---|
+| ↓ down | Scroll to bottom | Open in background tab | Save image | Define |
+| ↑ up | Scroll to top | Open in new window | Open image in tab | Search this |
+| ← left | Back | Copy link | Copy image | Copy |
+| → right | Forward | Bookmark link | — | — |
+| ↓ then → | Close tab | — | — | — |
+| ↑ then → | New tab | — | — | — |
+
+---
+
+## 3. THE FRAMING — do not let this slip
+
+**Weak framing (reject):** "Feedforward guidance helps people learn gestures."
+Circular and obvious. You invent the gestures, then solve forgetting them.
+
+**Strong framing (use this):** "**Feedforward guidance is what makes context-dependent vocabularies possible at all.**"
+The vocabulary changes under the cursor whether the user likes it or not. Without a guide they cannot know it changed. The guide is not a training wheel — it is the enabling mechanism.
+
+Predicted result is an **interaction effect, not a main effect.**
+
+---
+
+## 4. Study design
+
+2 × 2 within-subjects, **N = 16**, single session, ~35 minutes.
+
+| | No guide | Guide |
+|---|---|---|
+| **Fixed** vocabulary | works | marginal gain |
+| **Contextual** vocabulary | **fails** ← the finding | works |
+
+**Measures:** command accuracy, selection time, error rate, NASA-TLX workload.
+
+Single session by design — no retention arc, therefore **no dropout risk**. This was a deliberate choice over an earlier 3-session retention design.
+
+---
+
+## 5. Technical architecture
+
+### Direction trie — NOT the $1 recognizer
+
+Gestures are encoded as **direction sequences over a 4-symbol alphabet** (U, D, L, R), stored per-context in a **trie**.
+
+- Prefix matching = walking the trie
+- Feedforward = rendering the current node's remaining branches
+- Branching display is **exact, not approximate**
+
+### Why not $1
+
+$1 resamples the whole stroke, rotates by the indicative angle (centroid → first point), scales to a reference square, and translates to origin. **Every one of those requires the complete stroke.** You cannot run $1 on a half-drawn gesture, so it cannot drive live guidance. Mention this in the writeup as the road not taken — it is a genuine algorithmic point, and the source documentation does not address partial strokes.
+
+### Implementation notes
+
+- `PointerEvent.getCoalescedEvents()` for full-rate path capture — pointer events are throttled to display refresh and fast strokes skip targets without it
+- Context resolved at `pointerdown` by walking up from `event.target` looking for a context marker
+- `contextmenu` must be suppressed for right-drag — **but users still need real right-clicks**, so let the menu through if movement is under ~10px before release
+- Direction segmentation: emit a token when displacement from the last anchor exceeds ~34px, snap to nearest of 4 directions, don't emit duplicates of the previous token
+- Guide trigger: dwell-based (~250ms of holding still). Alternatives are immediate-then-fade, or confidence-triggered — pick one and justify it
+
+---
+
+## 6. Verified facts — safe to rely on
+
+**$1 Unistroke Recognizer** — VERIFIED at https://depts.washington.edu/acelab/proj/dollar/index.html
+Jacob O. Wobbrock, Andrew D. Wilson, Yang Li. *"Gestures without libraries, toolkits or training: A $1 recognizer for user interface prototypes."* UIST '07, pp. 159–168. Described as "an instance-based nearest-neighbor classifier with a 2-D Euclidean distance function, i.e., a geometric template matcher."
+Family: **$N** (multistroke), **$P** (point-cloud), **$Q** (142× faster, for low-powered mobiles/wearables), **$P+** (low vision).
+
+**Gesturefy and crxMouse do NOT show mid-stroke completions** — verified by direct search. Both use a "blind" execution model: a visual trail plus the *currently matched* command name. Gesturefy displays directional letters (L, DR) and names the action at that phase of the stroke. Neither previews branching alternatives.
+
+**But StrokeIt and StrokesPlus can** — native desktop tools, not browser extensions, can be configured to show real-time candidate matches. So the correct novelty claim is **"no browser extension does this,"** not "nobody has done this."
+
+**Marking menus** — Kurtenbach & Buxton, *"The limits of expert performance using hierarchic marking menus,"* INTERCHI '93, 482–487. The 8-breadth × 2-depth sub-10%-error figure is a **breadth-depth frontier, not a ceiling** (4×4 is equally inside it), and Zhao & Balakrishnan (UIST 2004) already exceeded it with simple marks — 93% vs 80%. Frame any use of this as re-measurement, never as discovery.
+
+**Platform reality** — Chrome on Android has **no extension support at all**. On iOS only Safari supports Web Extensions (iOS 15+), requiring Xcode and App Store distribution. Firefox Android supports extensions via custom collections. **Desktop is the real target.**
+
+---
+
+## 7. UNVERIFIED — must be checked before relying on
+
+1. **The OctoPocus citation.** Believed to be Bau & Mackay, *"OctoPocus: A Dynamic Guide for Learning Gesture-Based Command Sets,"* UIST 2008. **Never confirmed** — search budget ran out. Verify authors, venue, year in the ACM DL, **then read the results section** and check whether the learning-vs-dependence question is already answered there. This citation appears in the proposal PDF.
+
+2. **Whether anything already does contextual vocabulary switching.** The verified search covered mid-stroke completions only. Nobody has checked whether an existing extension swaps gesture vocabularies by cursor context. **This is the single check that could still undercut the project.**
+
+> **Filter to apply to any new claim:** read the source paper's results section first and confirm your "open question" isn't already in it. That test refuted 9 of 25 candidates in a prior research pass — every time, the supposed gap was the paper's own reported result.
+
+---
+
+## 8. Risks
+
+| Risk | Severity | Mitigation |
+|---|---|---|
+| **Trackpad trigger** — right-drag is a mouse idiom, and this is a trackpad project | **High** | Pilot right-drag vs Alt+drag vs long-press-then-drag in week 1, before writing recognition code |
+| Contextual switching already exists somewhere | High | Search it now (see §7.2) |
+| Context menu suppression annoys users | Medium | Movement threshold (~10px) before suppressing |
+| Gesture collision when users define their own | Medium | Detect similarity at creation time and warn. Also a research angle in itself |
+| Vocabulary ceiling — how many gestures actually stick | Medium | Measure rather than assume |
+| Dead pages (`chrome://`, Web Store, new tab page) | Low | Known limitation, state it in the writeup before a reviewer does |
+| Extension review delays | Low | Study runs in the testbed, not the extension — see §9 |
+
+---
+
+## 9. Schedule
+
+| Week | Work | Done when |
+|---|---|---|
+| 1 | Direction-trie engine + trigger handling | A stroke reliably fires commands at speed; trigger works on a trackpad |
+| 2 | Testbed page (links, images, text). All 4 conditions. Full logging | You can run yourself through every cell |
+| 3 | Feedforward renderer + contextual vocabulary switching | Guide blooms and prunes correctly per context |
+| 4 | Pilot with 3–4 people; fix thresholds | Protocol timing confirmed, logs clean |
+| 5–7 | Run the study, 16 participants | All cells complete |
+| 8 | Analysis | Repeated-measures ANOVA; interaction effect tested |
+| 9 | Chrome extension wrapper + user-defined gestures | The demo, not the research |
+| 10 | Write-up and present | |
+
+**Critical split:** the **study runs in a plain web-app testbed**; the **extension is the demo**. The research must never depend on the extension shipping.
+
+**Cut order if behind:** user-defined gestures → the extension → contextual image/text vocabularies (keep links).
+
+---
+
+## 10. Decisions already made — do not relitigate
+
+- **Direction trie over $1 + prefix matching.** Trie is ~1 week vs ~3, and gives exact branching. $1's invariance is incompatible with partial matching.
+- **Single-session contextual 2×2** over a 3-session retention study. Kills dropout risk.
+- **Fixed vocabulary in the study; user-defined gestures in the extension only.** The study needs controlled vocabularies to be interpretable.
+- **Desktop only.** Mobile is not viable — no Chrome Android extensions, and touch has no right-drag.
+- **No OS-level integration.** A web page is sandboxed to its own viewport. System-wide gestures would require a native app with elevated permissions. Out of scope, permanently.
+- **Prism was chosen over a steering-law project** ("Corridor") after direct comparison.
+
+---
+
+## 11. Honest weaknesses — know them before a reviewer names them
+
+- The question is directionally obvious unless framed as the **interaction effect** (§3)
+- The gap is narrow: no *browser* extension does this, but native tools approximate it
+- Theory is lineage rather than mechanism — marking menus and OctoPocus position the work, they don't generate the hypothesis
+- Mouse-gesture extensions have existed since roughly 2001 (Opera shipped them built in) and never went mainstream. Guidance may not be why
+- The contextual vocabulary is somewhat self-created — you introduce the design, then show it needs guidance
+
+---
+
+## 12. Assets that already exist
+
+**Working demo — contextual vocabularies, the core mechanic:**
+https://claude.ai/code/artifact/1af89893-6d13-4fc5-a641-f87b39fbc6a2
+
+**Working demo — OctoPocus-style guidance, three guidance levels:**
+https://claude.ai/code/artifact/21d97f6a-c19b-46c9-88ca-78276113d0e3
+
+**One-page proposal PDF** — title, abstract, intended contributions, keywords, grounding work. Byline reads "Manush Patel · Department of Computer Science, Stony Brook University." Source HTML available for re-rendering via headless Chrome.
+
+**Draft email to Prof. Bi** requesting the project change, with the one-pager as attachment.
+
+---
+
+## 13. Immediate next steps
+
+1. **Search whether any extension does contextual vocabulary switching** (§7.2). Highest-value check remaining.
+2. **Verify the OctoPocus citation** in the ACM DL and read its results section (§7.1).
+3. **Pilot the trackpad trigger** — three candidates, your own machine, before any recognition code.
+4. **Build the direction-trie engine and trigger handling.** If prefix matching and trigger detection work reliably by the end of week 1, the rest is downhill.
+
+---
+
+## 14. Notes for whoever picks this up
+
+The student wants a project that demos well and reads as real HCI — where the interaction technique is the contribution, not an app with a usability test bolted on. Prior rounds rejected: medical topics, data visualization, accessibility aimed at narrow populations, games, pure lab studies with no artifact to feel, and anything resembling a to-do app, note app, chat clone, e-commerce clone, weather app, portfolio site, expense tracker, habit tracker, quiz app, recipe finder, URL shortener, arcade clone, AI chatbot wrapper, social media clone, or fitness tracker.
+
+Verify prior art before proposing anything. Three separate ideas died in this project's history to unchecked prior-art assumptions — a phone-pointer idea, semantic Ctrl+F, and full-text history search were all already built.
+
+---
+
+# Phase 1 complete — 2026-09-19
+
+**Phase:** 1 — Requirements & User Research (PLAN dates Sep 17 – Sep 30, 2026; closed early).
+Run through the `/lead` pipeline: 7 tasks, 6 dispatched to builders, 2 incidents, both resolved.
+
+## Requirements met
+
+| Item | Evidence |
+|---|---|
+| **A-9** — prior-art search + OctoPocus re-verification | `docs/memos/prior-art.md`, sourced from `docs/pipeline/FINDINGS.md` |
+| **A-1** / **§2.4 constraint 2** — trigger piloted and chosen | `docs/memos/trigger-pilot.md`, data in `docs/pipeline/PILOT-RESULTS.md` |
+| **A-3, A-4, A-6, A-7** — study design operationalised | `docs/protocol/STUDY-PROTOCOL.md` |
+| **A-5** — consent, no IRB assumed, contingency stated | `docs/protocol/CONSENT.md`, `docs/protocol/RECRUITING.md` |
+| **FR-20** (design side) — Latin square keyed to participant index | `STUDY-PROTOCOL.md` §5.1 |
+| **NFR-07** (design side) — consent gate, index-only IDs, local-only | `CONSENT.md` |
+| **NFR-09** — zero-dependency scaffold | `package.json` (empty `dependencies`), `npm run verify` green |
+
+VRM rows verified this phase: **none by design** — PLAN assigns no VRM rows to Phase 1.
+Verification commands now exist: `npm run check`, `npm test`, `npm run verify` (all passing, zero packages installed).
+
+## The two open research risks — resolved, but the novelty claim narrowed
+
+**§7.2 materialised.** crxMouse's "Super Drag" already maps the same direction to different commands by content
+type — verified on its own Chrome Web Store listing (link `→` = open in new tab; text `→` = search in new tab).
+easyGestures N and Circle Mouse Gestures also vary command sets by link/image/selection and show every option
+before commit. **The claim "no browser extension varies commands by cursor context" is dead. Do not use it.**
+
+What survives: no browser extension pairs *multi-token stroke* vocabularies that swap by context with *live
+branching feedforward that prunes as the stroke advances*. crxMouse has context with zero guidance — an
+existence proof for exactly the unguided-contextual cell the study predicts fails. §3's interaction-effect
+framing holds and now has a real-world referent.
+
+**§7.1 discharged.** Bau & Mackay, *OctoPocus*, UIST '08, **pp. 37–46** — confirmed, page range added to the
+pending SRS fix. Exp 1 N=16, Exp 2 N=12. **Its results already answer the dependence question**: gestures
+trained with OctoPocus produced significantly fewer errors in *unaided* trials (4% vs 8%) and lower final
+error (27% vs 43%). "Does feedforward create dependence?" is closed and must never be posed as this project's
+question. It assumes one fixed command set throughout; its own future work is hierarchy, not context. Its
+250 ms novice-display delay matches FR-10.
+
+## Trigger decided
+
+**Right-drag.** Piloted on this machine (Windows 11 / Chrome), 2 of 6 cells: right-drag × mouse and
+right-drag × trackpad. Both 10/10 armed, 0 false arms, **0 accidental context menus**, median press-to-arm
+256 ms (mouse) and 274 ms (trackpad). Thresholds unchanged: 10 px / 34 px / 250 ms. FR-01 and FR-02 need no
+amendment. **Handoff §8's joint-highest risk — "right-drag is a mouse idiom, and this is a trackpad project" —
+is retired**, under an explicit n=1, single-operator, Windows/Chrome scope.
+
+## Requirements still open
+
+- **Three SRS amendments + one new FR, drafted and awaiting approval** in `docs/pipeline/DECISIONS.md`;
+  `docs/SRS.md` is untouched. (1) §1.4 ref 3 page range; (2) FR-17 gains a `phase` field so practice trials are
+  logged; (3) FR-18 gains a run ordinal so repeated blocks are distinguishable; (4) **new FR-24** — the
+  extension demonstrator shall let the user pick their trigger from the three candidates and persist it.
+  FR-24 is scoped to the extension only: a per-participant trigger in the study testbed would confound trigger
+  with condition and make NFR-03/NFR-04 uninterpretable.
+- The handoff's own §3/§6 framing text and the SRS have **not** been re-baselined against the prior-art finding.
+  PLAN §Phase 1 exit criterion 1 allows "framing adjusted and re-baselined"; the adjustment is written and
+  argued in the memo, but editing those documents needs the student's approval.
+- `CONSENT.md` contact placeholder and `RECRUITING.md` room placeholder are unfilled; both documents are
+  marked not-frozen.
+
+## Incidents
+
+1. **T5** — consent copy promised deletion on withdrawal while `STUDY-PROTOCOL.md` §9.4 said "delete nothing".
+   Ruled that they govern different things; fix task **T7** scoped retention to within-session trial data and
+   made deletion-on-withdrawal explicit, defaulting to deletion when a participant's intent is unclear.
+2. **T4** — surfaced 10 protocol/SRS tensions rather than deciding them (correct behaviour). Seven resolved in
+   `docs/pipeline/DECISIONS.md`; three became the amendment batch above.
+
+Two accepted deviations: `npm test` uses a glob (Node 24 rejects a bare directory); `tools/trigger-pilot/pilot.js`
+is a classic script because `type="module"` is blocked over `file://`.
+
+## Known limitations that could affect the user study
+
+- **The pilot is n=1, one operator, one machine, two of six cells.** Alt+drag and long-press-then-drag were
+  never piloted; they are set aside on stated non-measurement grounds, not because they lost a comparison.
+  Blocks 1 and 2 are not independent — block 2 followed block 1 on the same hands, so the trackpad's flat
+  ~270 ms profile reflects warm-up already spent, not a device advantage.
+- **FR-02 has an unmeasured failure direction.** The harness counted menus that appeared when they should have
+  been suppressed. It never counted a *deliberate* right-click whose menu was wrongly suppressed by pointer
+  drift past 10 px. Trackpad trial 6 armed in 7 ms — the pointer had already crossed the threshold at press
+  time — so drift-at-press is real on this hardware. **Phase 2's FR-02 verification must include deliberate
+  trackpad right-clicks, not only mouse ones.**
+- **Press-to-arm and guide dwell are the same order of magnitude** (256/274 ms vs FR-10's 250 ms). The guide
+  may bloom while a user is still arming. Flagged for Phase 4 tuning; no change made on this evidence.
+- A within-block learning effect was visible across ten trials (press-to-arm 313 → 96 ms). The medians above
+  are not steady-state figures, and the protocol's practice-trial count should account for it.
+- **OctoPocus Exp 2 already covers a 16-command, two-level mark set**, so the project can claim nothing from
+  vocabulary size or two-token strokes. Context is the only novel axis.
+
+## Recommended next step
+
+Approve or amend the four SRS items in `docs/pipeline/DECISIONS.md`, and decide whether to re-baseline the §3
+framing text against the prior-art finding. Then begin **Phase 2 — Lo-Fi Prototype & Design** (PLAN dates
+Oct 1 – Oct 14): direction tokenizer, per-context trie, trigger controller, unit tests and the stroke-replay
+harness, verifying FR-01…FR-05, FR-07, FR-09. Phase 2 is the first phase with VRM rows to pass.

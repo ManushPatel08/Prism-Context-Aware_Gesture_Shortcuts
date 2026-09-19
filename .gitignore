@@ -1,0 +1,21 @@
+# Dependencies — PRISM ships with zero runtime dependencies (SRS NFR-09).
+node_modules/
+package-lock.json
+
+# Logs and caches
+*.log
+npm-debug.log*
+.cache/
+coverage/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.idea/
+.vscode/
+
+# Local study data — never commit participant data (NFR-07)
+data/
+*.local.json
