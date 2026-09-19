@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PRISM engine check — FR-01, FR-02, FR-03</title>
+    <link rel="stylesheet" href="check.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="page-header">
+      <h1>PRISM engine check</h1>
+      <p class="lede">
+        Phase 2 verification instrument. It drives the <strong>real</strong>
+        <code>src/engine/</code> modules against real pointer events, so the three
+        requirements Node cannot test &mdash; FR-01, FR-02, FR-03 &mdash; are
+        evidenced by a human in a browser. This is not the testbed: nothing outside
+        <code>tools/engine-check/</code> imports it. No server calls, no network
+        requests, no dependencies.
+      </p>
+    </header>
+
+    <main id="main">
+      <div id="boot-banner" class="banner" role="alert" hidden>
+        <h2>Open this page over http://localhost, not file://</h2>
+        <p>
+          This page was opened from <code>file://</code>, so it cannot run.
+          <code>check.js</code> is an ES module that imports the real engine from
+          <code>../../src/engine/engine.js</code>, and every browser in scope refuses
+          module imports on a <code>file://</code> page &mdash; the origin is
+          <code>null</code>, so the import is blocked by CORS.
+        </p>
+        <p>
+          From the project root run <code>npm run serve</code>, then open the
+          <code>http://localhost:&hellip;</code> URL it prints &mdash; by default
+          <code>http://localhost:8080/tools/engine-check/index.html</code> &mdash; and
+          run the checks there. The server is Node built-ins only; nothing is installed.
+          Full steps are in <code>tools/engine-check/README.md</code>. Do not copy engine
+          code into this page to work around it.
+        </p>
+      </div>
+      <script>
+        // Classic (non-module) script on purpose: it still runs on a file:// page,
+        // where check.js does not. The banner is for that case only, so it stays
+        // hidden whenever the page is served over http.
+        if (window.location.protocol === 'file:') {
+          document.getElementById('boot-banner').hidden = false;
+        }
+      </script>
+
+      <section class="card" aria-labelledby="env-heading">
+        <h2 id="env-heading">1. Operator and environment</h2>
+        <p class="help">
+          Browser and operating system are session-wide and every verdict is stamped
+          with them; the checks stay locked until both are set. The
+          <strong>input device is chosen on each case instead</strong>, because a
+          single global choice silently labelled all six cases <code>mouse</code> in
+          operator run 1 &mdash; including the one case that only means anything on a
+          trackpad.
+        </p>
+
+        <form id="env-form" novalidate>
+          <div class="field">
+            <label for="env-browser">Browser</label>
+            <select id="env-browser" name="browser">
+              <option value="">Select a browser</option>
+              <option value="Chrome">Chrome</option>
+              <option value="Edge">Edge</option>
+              <option value="Firefox">Firefox</option>
+              <option value="Safari">Safari</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="env-os">Operating system</label>
+            <select id="env-os" name="os">
+              <option value="">Select an OS</option>
+              <option value="Windows 11">Windows 11</option>
+              <option value="Windows 10">Windows 10</option>
+              <option value="macOS">macOS</option>
+              <option value="Linux">Linux</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="env-operator">Operator initials <span class="hint">(optional)</span></label>
+            <input type="text" id="env-operator" name="operator" autocomplete="off" maxlength="12" />
+          </div>
+        </form>
+
+        <p class="status" id="env-status" role="status">Waiting for the engine to load.</p>
+
+        <h3>Detected by the browser</h3>
+        <dl class="kv" id="env-detected">
+          <div class="kv-row"><dt>User agent</dt><dd id="detected-ua">&mdash;</dd></div>
+          <div class="kv-row"><dt><code>getCoalescedEvents</code> (A-8)</dt><dd id="detected-coalesced">&mdash;</dd></div>
+          <div class="kv-row"><dt>Fine pointer</dt><dd id="detected-pointer">&mdash;</dd></div>
+          <div class="kv-row"><dt>Device pixel ratio</dt><dd id="detected-dpr">&mdash;</dd></div>
+          <div class="kv-row"><dt>Engine thresholds</dt><dd id="detected-thresholds">&mdash;</dd></div>
+        </dl>
+      </section>
+
+      <section class="card card-pad" aria-labelledby="pad-heading">
+        <h2 id="pad-heading">2. Gesture surface</h2>
+        <div
+          id="pad"
+          class="pad"
+          tabindex="0"
+          data-state="idle"
+          aria-label="Gesture surface. Perform right-button presses and drags inside this box."
+          aria-describedby="pad-help"
+        >
+          <p class="pad-title" id="pad-prompt">Waiting for a check to start</p>
+          <p class="pad-state" id="pad-state">idle</p>
+        </div>
+        <div class="button-row">
+          <button type="button" id="cancel-attempt" disabled>Cancel current attempt</button>
+        </div>
+        <details class="pad-details">
+          <summary>About this surface</summary>
+          <p id="pad-help" class="help">
+            All three checks use this one surface, which stays in view as you scroll.
+            The requirements under test are pointer-device requirements, so this surface
+            cannot be driven from the keyboard; it is focusable so that a keyboard user
+            can still reach and read its state. Every other control on this page is
+            fully keyboard-operable, and <kbd>Esc</kbd> cancels an attempt that is
+            waiting for a gesture.
+          </p>
+        </details>
+      </section>
+
+      <section class="card" aria-labelledby="fr01-heading">
+        <h2 id="fr01-heading">3. FR-01 &mdash; right-drag over 10 px starts capture</h2>
+        <p class="help">
+          VRM acceptance: a 30 px drag enters the capturing state; a 5 px drag does not.
+        </p>
+
+        <h3>Live engine state</h3>
+        <dl class="kv" id="live-state">
+          <div class="kv-row"><dt>Controller state</dt><dd id="live-controller-state">idle</dd></div>
+          <div class="kv-row"><dt>Max distance from press</dt><dd id="live-distance">&mdash;</dd></div>
+          <div class="kv-row"><dt>Gate crossed</dt><dd id="live-gate">no</dd></div>
+          <div class="kv-row"><dt>Path points (FR-03)</dt><dd id="live-points">0</dd></div>
+          <div class="kv-row"><dt>Tokens (FR-04)</dt><dd id="live-tokens">&mdash;</dd></div>
+          <div class="kv-row"><dt>Stroke context</dt><dd id="live-context">&mdash;</dd></div>
+          <div class="kv-row"><dt>Last release</dt><dd id="live-result">&mdash;</dd></div>
+          <div class="kv-row"><dt>Last contextmenu</dt><dd id="live-menu">&mdash;</dd></div>
+          <div class="kv-row"><dt>Evidence window</dt><dd id="live-scope">closed</dd></div>
+        </dl>
+
+        <ol class="cases">
+          <li class="case" id="case-fr01-arm">
+            <h3>Case A &mdash; a 30 px right-drag must arm</h3>
+            <p class="case-instruction">
+              Press and hold the <strong>right</strong> button inside the pad, move at
+              least <strong>30 px</strong>, then release.
+              <span class="hint">Pass = the controller reached <code>capturing</code>.</span>
+            </p>
+            <div class="field">
+              <label for="device-fr01-arm">Input device for this case</label>
+              <select id="device-fr01-arm" data-device-for="fr01-arm">
+                <option value="">Select the device used for this case</option>
+                <option value="mouse">Mouse</option>
+                <option value="trackpad">Trackpad</option>
+                <option value="other">Other pointing device</option>
+              </select>
+              <p class="hint">The verdict for case A is stamped with this device, and no other.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" class="primary" data-start="fr01-arm" disabled>Start case A</button>
+            </div>
+            <p class="status" id="status-fr01-arm" role="status">Not run.</p>
+            <p class="verdict status" id="verdict-fr01-arm" data-verdict="none" data-tone="idle">No verdict yet</p>
+          </li>
+
+          <li class="case" id="case-fr01-noarm">
+            <h3>Case B &mdash; a 5 px right-drag must not arm</h3>
+            <p class="case-instruction">
+              Press the <strong>right</strong> button inside the pad, move no more than
+              <strong>5 px</strong>, then release. Dismiss the native menu with
+              <kbd>Esc</kbd> afterwards.
+              <span class="hint">Pass = the controller never left <code>pending</code>.</span>
+            </p>
+            <div class="field">
+              <label for="device-fr01-noarm">Input device for this case</label>
+              <select id="device-fr01-noarm" data-device-for="fr01-noarm">
+                <option value="">Select the device used for this case</option>
+                <option value="mouse">Mouse</option>
+                <option value="trackpad">Trackpad</option>
+                <option value="other">Other pointing device</option>
+              </select>
+              <p class="hint">The verdict for case B is stamped with this device, and no other.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" class="primary" data-start="fr01-noarm" disabled>Start case B</button>
+            </div>
+            <p class="status" id="status-fr01-noarm" role="status">Not run.</p>
+            <p class="verdict status" id="verdict-fr01-noarm" data-verdict="none" data-tone="idle">No verdict yet</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="card" aria-labelledby="fr02-heading">
+        <h2 id="fr02-heading">4. FR-02 &mdash; the native context menu</h2>
+        <p class="help">
+          Node can only assert that <code>preventDefault()</code> was or was not called.
+          Whether a native menu <em>actually appears</em> is visible only here, so each
+          case below asks you to look at the screen and answer. The page records the
+          engine-side evidence (<code>defaultPrevented</code> observed after the gate ran,
+          and the distance at the gate) alongside your answer.
+        </p>
+        <p class="help">
+          Every context-menu event is filed against <strong>one press</strong> &mdash; the
+          window opens on that press and closes at the next press or at the verdict &mdash;
+          and is paired with the engine's own logged decision for that same event. Evidence
+          from an earlier case can no longer appear in a later record. If the page's summary
+          and the engine log disagree about a press, the record is stamped
+          <strong>INVALID &mdash; instrument disagreement</strong> instead of pass or fail.
+        </p>
+
+        <ol class="cases">
+          <li class="case" id="case-fr02-click">
+            <h3>Case C &mdash; a 10 px or shorter right-click must keep its menu</h3>
+            <p class="case-instruction">
+              Right-click inside the pad, moving no more than <strong>10 px</strong>.
+              <span class="hint">Pass = the native menu appears.</span>
+            </p>
+            <div class="field">
+              <label for="device-fr02-click">Input device for this case</label>
+              <select id="device-fr02-click" data-device-for="fr02-click">
+                <option value="">Select the device used for this case</option>
+                <option value="mouse">Mouse</option>
+                <option value="trackpad">Trackpad</option>
+                <option value="other">Other pointing device</option>
+              </select>
+              <p class="hint">The verdict for case C is stamped with this device, and no other.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" class="primary" data-start="fr02-click" disabled>Start case C</button>
+            </div>
+            <p class="status" id="status-fr02-click" role="status">Not run.</p>
+            <div class="button-row answer-row" id="answer-fr02-click" hidden>
+              <button type="button" data-answer="fr02-click" data-menu="yes">The native menu appeared</button>
+              <button type="button" data-answer="fr02-click" data-menu="no">No menu appeared</button>
+            </div>
+            <p class="verdict status" id="verdict-fr02-click" data-verdict="none" data-tone="idle">No verdict yet</p>
+          </li>
+
+          <li class="case" id="case-fr02-drag">
+            <h3>Case D &mdash; a 30 px right-drag must suppress its menu</h3>
+            <p class="case-instruction">
+              Right-drag at least <strong>30 px</strong> inside the pad, then release.
+              <span class="hint">Pass = no native menu appears.</span>
+            </p>
+            <div class="field">
+              <label for="device-fr02-drag">Input device for this case</label>
+              <select id="device-fr02-drag" data-device-for="fr02-drag">
+                <option value="">Select the device used for this case</option>
+                <option value="mouse">Mouse</option>
+                <option value="trackpad">Trackpad</option>
+                <option value="other">Other pointing device</option>
+              </select>
+              <p class="hint">The verdict for case D is stamped with this device, and no other.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" class="primary" data-start="fr02-drag" disabled>Start case D</button>
+            </div>
+            <p class="status" id="status-fr02-drag" role="status">Not run.</p>
+            <div class="button-row answer-row" id="answer-fr02-drag" hidden>
+              <button type="button" data-answer="fr02-drag" data-menu="yes">The native menu appeared</button>
+              <button type="button" data-answer="fr02-drag" data-menu="no">No menu appeared</button>
+            </div>
+            <p class="verdict status" id="verdict-fr02-drag" data-verdict="none" data-tone="idle">No verdict yet</p>
+          </li>
+
+          <li class="case" id="case-fr02-drift">
+            <h3>Case E &mdash; trackpad right-click drift, measured</h3>
+            <p class="case-instruction">
+              <strong>On the trackpad</strong>, right-click inside the pad
+              <strong>exactly as you normally would</strong>, at your normal speed, and
+              <strong>let the finger drift only as much as happens naturally</strong>.
+              <strong>Do not drag.</strong> Do not try to hold the finger still either:
+              the drift is the measurement. Then look at the screen, dismiss anything that
+              opened, and answer.
+            </p>
+            <p class="case-instruction">
+              <span class="hint">
+                The verdict follows the drift the page measured, not an opinion about the
+                trial:
+              </span>
+            </p>
+            <ul class="hint">
+              <li>
+                <strong>under 10 px</strong> &mdash; the menu is expected. It appeared =
+                PASS; it did not = a genuine FAIL worth investigating.
+              </li>
+              <li>
+                <strong>10&ndash;30 px</strong> &mdash; the hazard zone. Recorded as
+                <strong>HAZARD</strong> with the drift and whether a wanted menu was lost.
+                This is the finding the case exists to produce: not a pass, not a fail.
+              </li>
+              <li>
+                <strong>over 30 px</strong> &mdash; <strong>INVALID</strong>: that is a
+                gesture, not a drift, so suppressing the menu was correct and the trial
+                says nothing. Redo it, and it is excluded from the counts.
+              </li>
+            </ul>
+            <p class="case-instruction">
+              <span class="hint">
+                This is the inverse failure the Phase 1 harness could not measure
+                (PILOT-RESULTS: trackpad trial 6 armed in 7 ms, so drift-at-press is real
+                on this hardware). Run it at least three times. Report the numbers; a
+                threshold is tuned in the pilot with participants (SRS A-1), never from one
+                trial.
+              </span>
+            </p>
+            <div class="field">
+              <label for="device-fr02-drift">Input device for this case</label>
+              <select id="device-fr02-drift" data-device-for="fr02-drift">
+                <option value="">Select the device used for this case</option>
+                <option value="mouse">Mouse</option>
+                <option value="trackpad">Trackpad</option>
+                <option value="other">Other pointing device</option>
+              </select>
+              <p class="hint">
+                This case records on the <strong>trackpad</strong> only. On any other device it
+                refuses to record and says so, because it would measure nothing.
+              </p>
+            </div>
+            <div class="button-row">
+              <button type="button" class="primary" data-start="fr02-drift" disabled>Start case E</button>
+            </div>
+            <p class="status" id="status-fr02-drift" role="status">Not run.</p>
+            <div class="button-row answer-row" id="answer-fr02-drift" hidden>
+              <button type="button" data-answer="fr02-drift" data-menu="yes">The menu I wanted appeared</button>
+              <button type="button" data-answer="fr02-drift" data-menu="no">No menu appeared &mdash; I lost it</button>
+            </div>
+            <p class="verdict status" id="verdict-fr02-drift" data-verdict="none" data-tone="idle">No verdict yet</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="card" aria-labelledby="fr03-heading">
+        <h2 id="fr03-heading">5. FR-03 &mdash; every coalesced sample is logged</h2>
+        <p class="help">
+          VRM acceptance: the logged path-point count equals the browser-reported
+          coalesced-event count. An independent witness listener counts what the browser
+          hands out for the same pointer events; the engine's own count is read from its
+          log. A-8: where <code>getCoalescedEvents()</code> is missing or unusable, the
+          engine falls back to the raw event, and that fallback is counted and reported
+          here rather than hidden.
+        </p>
+
+        <ol class="cases">
+          <li class="case" id="case-fr03-stroke">
+            <h3>Case F &mdash; one captured stroke, counts compared</h3>
+            <p class="case-instruction">
+              Right-drag one stroke of at least <strong>100 px</strong> inside the pad,
+              <strong>moving quickly</strong> so the browser has something to coalesce,
+              then release.
+              <span class="hint">Pass = logged path points equal the browser-reported total.</span>
+            </p>
+            <div class="field">
+              <label for="device-fr03-stroke">Input device for this case</label>
+              <select id="device-fr03-stroke" data-device-for="fr03-stroke">
+                <option value="">Select the device used for this case</option>
+                <option value="mouse">Mouse</option>
+                <option value="trackpad">Trackpad</option>
+                <option value="other">Other pointing device</option>
+              </select>
+              <p class="hint">The verdict for case F is stamped with this device, and no other.</p>
+            </div>
+            <div class="button-row">
+              <button type="button" class="primary" data-start="fr03-stroke" disabled>Start case F</button>
+            </div>
+            <p class="status" id="status-fr03-stroke" role="status">Not run.</p>
+            <dl class="kv" id="fr03-counts">
+              <div class="kv-row"><dt><code>getCoalescedEvents</code> available (A-8)</dt><dd id="fr03-available">&mdash;</dd></div>
+              <div class="kv-row"><dt>Pointer events observed</dt><dd id="fr03-events">&mdash;</dd></div>
+              <div class="kv-row"><dt>Browser-reported coalesced samples</dt><dd id="fr03-coalesced">&mdash;</dd></div>
+              <div class="kv-row"><dt>Events with an empty coalesced list</dt><dd id="fr03-empty">&mdash;</dd></div>
+              <div class="kv-row"><dt>Events using the raw fallback (A-8)</dt><dd id="fr03-fallback">&mdash;</dd></div>
+              <div class="kv-row"><dt>Browser-reported total</dt><dd id="fr03-expected">&mdash;</dd></div>
+              <div class="kv-row"><dt>Engine logged path points</dt><dd id="fr03-logged">&mdash;</dd></div>
+              <div class="kv-row"><dt>Discrepancy</dt><dd id="fr03-delta">&mdash;</dd></div>
+            </dl>
+            <p class="verdict status" id="verdict-fr03-stroke" data-verdict="none" data-tone="idle">No verdict yet</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="card" aria-labelledby="results-heading">
+        <h2 id="results-heading">6. Results</h2>
+
+        <p class="help">
+          Pass and fail are scores. <strong>Hazard</strong> and <strong>invalid</strong> are
+          findings and are counted on their own lines: a run of hazards is not a clean pass,
+          and an invalid trial counts for nothing and has to be re-run.
+        </p>
+
+        <dl class="kv" id="results-summary">
+          <div class="kv-row"><dt>FR-01</dt><dd id="summary-fr01">not run</dd></div>
+          <div class="kv-row"><dt>FR-02</dt><dd id="summary-fr02">not run</dd></div>
+          <div class="kv-row"><dt>FR-03</dt><dd id="summary-fr03">not run</dd></div>
+          <div class="kv-row"><dt>Scored (pass / fail)</dt><dd id="summary-scored">0 pass, 0 fail (0 scored)</dd></div>
+          <div class="kv-row"><dt>Hazards (not scored)</dt><dd id="summary-hazard">none</dd></div>
+          <div class="kv-row"><dt>Invalid (excluded)</dt><dd id="summary-invalid">none</dd></div>
+          <div class="kv-row"><dt>Records kept</dt><dd id="summary-total">0</dd></div>
+        </dl>
+
+        <div class="table-wrap">
+          <table class="data-table" id="results-table">
+            <caption>Recorded verdicts, newest first</caption>
+            <thead>
+              <tr>
+                <th scope="col">#</th>
+                <th scope="col">Req</th>
+                <th scope="col">Case</th>
+                <th scope="col">Verdict</th>
+                <th scope="col">Observed</th>
+                <th scope="col">Browser / OS / device</th>
+                <th scope="col">Recorded at</th>
+              </tr>
+            </thead>
+            <tbody id="results-body">
+              <tr class="empty-row"><td colspan="7">No verdicts recorded yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="button-row">
+          <button type="button" class="primary" id="export-button" disabled>Export JSON</button>
+          <button type="button" id="clear-button" disabled>Clear results</button>
+        </div>
+        <p class="status" id="export-status" role="status"></p>
+
+        <details id="export-fallback">
+          <summary>Copy the JSON instead</summary>
+          <label for="export-text">Export payload</label>
+          <textarea id="export-text" rows="12" readonly spellcheck="false"></textarea>
+        </details>
+      </section>
+    </main>
+
+    <script type="module" src="check.js"></script>
+  </body>
+</html>

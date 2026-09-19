@@ -213,14 +213,14 @@ Everything inside the session is protocol §10.2 and is **not** repeated here. T
 
 ## 9. Open questions for the lead
 
-**None is resolved here.**
+**None is resolved here**; items the lead has since ruled on are marked RESOLVED and point at `docs/pipeline/DECISIONS.md`, and are kept in place for traceability.
 
 1. **Word-of-mouth recruiting.** Channel 4 is the cheapest source and the likeliest contamination path (X3). Allowed with the non-disclosure request attached, banned outright, or allowed only after the final participant in a given cohort has run? This is the same decision as CONSENT.md §7, Q2 and protocol §11, Q10.
 2. **Compensation.** This plan assumes none, because paying participants introduces an identity trail (§8). Confirm that no course credit or payment is offered, and that snacks-on-the-day are acceptable.
 3. **Room and announcement permission.** Who books [ROOM], and does the instructor need to approve the §2.1 wording before it is spoken in a lecture? Nothing is announced until both are settled.
 4. **The six-month window in X1.** Chosen as "long enough that the mapping has faded, short enough to be answerable from memory". Confirm or set another figure — it is a judgement call, not a derived one.
 5. **Slot code paired with participant index on the paper log.** It is the one linkage this plan keeps, and it is what makes a same-index replacement traceable. Confirm it is acceptable, or require the log to carry the index alone.
-6. **Session length quoted to participants.** §2.1 and the consent text both say "about thirty-five minutes" while protocol §4 totals 33.8; the 45-minute slot is scheduling, not session time. Confirm that participants should be told 35 and booked at 45 (protocol §11, Q8).
+6. **Session length quoted to participants. RESOLVED** (`docs/pipeline/DECISIONS.md` § "From T4", Q8; protocol §11, Q8) — the question this item asked is answered and nothing here changes. "~35 minutes" is a **soft planning figure** in PLAN §Phase 5 and the VRM narrative, not a numbered requirement, so protocol §4's 33.8 min satisfies it and participants are told "about thirty-five minutes" as §2.1 and the consent text already do; the **45-minute slot is scheduling** — session plus the 10-minute turnaround — exactly as §1 (slot length) and the §4 grid already book it. Nothing outstanding.
 
 ---
 

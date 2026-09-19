@@ -1,0 +1,18 @@
+{
+  "name": "armed-below-token-threshold",
+  "description": "A 20 px downward drag: past the 10 px arm gate but never past the 34 px token threshold. Capture arms, zero tokens are emitted, and the empty sequence is a prefix - so nothing executes (FR-05).",
+  "requirements": ["FR-01", "FR-04", "FR-05"],
+  "context": "page",
+  "samples": [
+    { "x": 200, "y": 200 },
+    { "x": 200, "y": 205 },
+    { "x": 200, "y": 210 },
+    { "x": 200, "y": 215 },
+    { "x": 200, "y": 220 }
+  ],
+  "expect": {
+    "tokens": [],
+    "command": null,
+    "status": "prefix"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "context-page-down",
+  "description": "VRM FR-07, first half. The stroke is byte-identical to context-link-down; only the context differs. In page, D resolves to scroll-to-bottom.",
+  "requirements": ["FR-07"],
+  "context": "page",
+  "samples": [
+    { "x": 320, "y": 180 },
+    { "x": 320, "y": 200 },
+    { "x": 320, "y": 220 },
+    { "x": 320, "y": 240 },
+    { "x": 320, "y": 260 },
+    { "x": 320, "y": 280 }
+  ],
+  "expect": {
+    "tokens": ["D"],
+    "command": "scroll-to-bottom",
+    "status": "exact"
+  }
+}

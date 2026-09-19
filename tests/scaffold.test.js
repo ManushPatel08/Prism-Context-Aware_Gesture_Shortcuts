@@ -73,10 +73,10 @@ test('Phase 1 scaffold files and folders exist', () => {
   }
 });
 
-test('no src/ code exists yet (Phase 1 builds no engine or testbed)', () => {
+test('Phase 3 testbed does not exist yet (Phase 2 builds src/engine/ only)', () => {
   assert.equal(
-    existsSync(resolve(PROJECT_ROOT, 'src')),
+    existsSync(resolve(PROJECT_ROOT, 'src', 'testbed')),
     false,
-    'src/ is created in Phase 2 at the earliest',
+    'src/testbed/ is Phase 3 work — Phase 2 builds src/engine/ at the earliest',
   );
 });

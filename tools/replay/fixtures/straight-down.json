@@ -1,0 +1,24 @@
+{
+  "name": "straight-down",
+  "description": "Clean 100 px downward drag, dense samples. VRM FR-04 first half: one D token, no duplicate from the later samples, and page D commits scroll-to-bottom on release (FR-09).",
+  "requirements": ["FR-01", "FR-04", "FR-09"],
+  "context": "page",
+  "samples": [
+    { "x": 400, "y": 200 },
+    { "x": 400, "y": 210 },
+    { "x": 400, "y": 220 },
+    { "x": 400, "y": 230 },
+    { "x": 400, "y": 240 },
+    { "x": 400, "y": 250 },
+    { "x": 400, "y": 260 },
+    { "x": 400, "y": 270 },
+    { "x": 400, "y": 280 },
+    { "x": 400, "y": 290 },
+    { "x": 400, "y": 300 }
+  ],
+  "expect": {
+    "tokens": ["D"],
+    "command": "scroll-to-bottom",
+    "status": "exact"
+  }
+}

@@ -302,3 +302,102 @@ Approve or amend the four SRS items in `docs/pipeline/DECISIONS.md`, and decide 
 framing text against the prior-art finding. Then begin **Phase 2 — Lo-Fi Prototype & Design** (PLAN dates
 Oct 1 – Oct 14): direction tokenizer, per-context trie, trigger controller, unit tests and the stroke-replay
 harness, verifying FR-01…FR-05, FR-07, FR-09. Phase 2 is the first phase with VRM rows to pass.
+
+---
+
+# Phase 2 complete — 2026-09-19
+
+**Phase:** 2 — Lo-Fi Prototype & Design (PLAN dates Oct 1 – Oct 14, 2026; closed early).
+19 tasks, 6 incidents, all resolved. Zero packages installed — the project still has no dependencies.
+
+## Requirements met — all 7 Phase 2 VRM rows pass
+
+| Row | How verified |
+|---|---|
+| **FR-01** right-drag > 10 px arms | Browser, operator run: 211 px armed, 3.4 px did not |
+| **FR-02** ≤ 10 px right-click keeps its menu | Browser, operator runs 1–2: 6.0 px kept the menu, 62 px suppressed it |
+| **FR-03** coalesced samples fully captured | Browser: **216 logged = 216 browser-reported**, `getCoalescedEvents` available (A-8) |
+| **FR-04** 34 px tokenization, 4-way snap, no duplicates | `npm test` — tokenizer suite |
+| **FR-05** unmatched release executes nothing | `npm test` + replay fixture `unmatched-right-left` |
+| **FR-07** per-context tries, matched against active context only | `npm test` + fixtures `context-page-down` / `context-link-down` |
+| **FR-09** command executes on release, not while held | `npm test` — engine suite |
+
+**Verification:** `npm run verify` exit 0 · **118 tests, 0 failures** · replay harness **9 fixtures, 0 diverged**,
+two runs byte-identical (NFR-10).
+
+## What exists now
+
+`src/engine/` — `tokenizer.js`, `trie.js`, `trigger-controller.js`, `engine.js`. The tokenizer and trie are
+pure and DOM-free so the replay harness drives them under Node; the controller takes its DOM surface by
+injection. `tools/replay/` (9 fixtures), `tools/engine-check/` (browser verification page), `tools/serve.mjs`
+(zero-dependency static server), `docs/design/` (lo-fi layout + walkthrough).
+
+## Requirements still open
+
+- **The four SRS amendments remain unapplied** — the student asked to see each before approving; the wording was
+  supplied and no decision has been given. `docs/SRS.md` is untouched. FR-17's `phase` field is the urgent one:
+  **Phase 3 builds the trial logger.**
+- **Study device undecided.** Protocol §11 Q1's device half is deliberately still open.
+- **FR-06 / the DOM half of FR-07** — Phase 3, as planned.
+- Consent contact and recruiting room placeholders still unfilled.
+
+## Phase 2 exit criteria
+
+1. **All Phase 2 VRM rows pass — MET.**
+2. **A stroke reliably fires commands at speed, on a trackpad — PARTIALLY MET.** The operator reports medium
+   strokes reliable and was not able to judge the extremes; no case isolated speed. Objective data is
+   reassuring within the range exercised (220 px in 629 ms with zero sample loss), but the deliberate
+   fast-stroke extreme was never run. **Do not record this as fully met.**
+3. **Lo-fi walkthrough completed without protocol contradictions — MET IN SUBSTANCE, NOT IN FORM.** Nobody
+   physically walked steps 0–12. A documentary cross-check of all 18 checklist items was done instead, by an
+   agent that wrote neither document, plus two behavioural questions answered by the student. All 18 rows now
+   read YES. A physical walk is still worth doing before Phase 4's pilot, when the testbed exists and can be
+   walked for real.
+
+## Incidents
+
+1. **Stale Phase-1 guard.** `tests/scaffold.test.js` asserted `src/` must not exist, failing every Phase 2
+   task. Moved forward to guard `src/testbed/` (Phase 3) rather than deleted, preserving the intent.
+2. **ES modules will not load over `file://`.** The browser check could not import the real engine. Ruled:
+   serve over localhost using Node built-ins only. NFR-09 intact; `npm run serve` added. **Phase 3's testbed
+   will need the same — this is now the standard way to open anything under `tools/` or `src/testbed/`.**
+3. **A builder left an orphaned test server running** — a `node -e` one-liner with no path-containment check,
+   bound to `0.0.0.0` rather than loopback, serving the project directory to the local network. Killed. It
+   also made the real `serve.mjs` briefly appear to have an arbitrary-file-read flaw; re-testing cleared it
+   (21/21 traversal forms return 403). A stray-process check is now part of round-end verification.
+4. **The browser check mis-attributed its own evidence.** Run 1 reported 7 pass / 4 fail; on inspection the
+   engine had passed everything it was actually asked. Contextmenu counters leaked between cases, and the
+   drift case was run on a mouse with 67–122 px "drift" — a gesture, not a drift. Fixed with per-press
+   evidence scoping, a disagreement override, drift classification, and a trackpad requirement. Run 2: 6/6.
+5. **Six design/protocol contradictions**, found by a documentary cross-check. The worst: `LOFI-LAYOUT.md`
+   printed the block order "C A D B" for ordering index 3 — **not a row of the Williams square at all**, where
+   the protocol gives C → D → B → A. It would have been copied into the Phase 3 testbed and silently broken
+   the counterbalancing. Also: a "Void current trial" control no protocol path permits; the experimenter panel
+   showing trial counts, condition and the remaining block order on the participant's own screen; and the
+   lo-fi spec still re-anchoring the guide per token against an existing ruling.
+6. **Two of those fixes did not land and were reported as done.** The panel-collapse fix contradicted itself
+   ("collapsed for the whole of every block", then "the operator expands it between trials"), and the
+   counterbalancing fix corrected the panel but left the walked trial on the old participant. Caught because
+   the re-check was assigned to an agent that had not written the fixes. Both were redone and re-verified.
+
+## Known limitations that could affect the user study
+
+- **The 10–34 px dead band.** The menu is suppressed at 10 px but a token needs 34 px, so a press in between
+  eats the user's context menu and can never produce a command. Across two operator sessions **9 of 32 presses
+  (28%) landed there**, none of which could have produced a token. Those were deliberate test gestures, not
+  natural clicking, so 28% is **not** an incidence rate — but the band is easy to land in and fails silently.
+  Options recorded for Phase 4 (raise the gate; require a token before suppressing; restore the menu on a
+  release that produced no token). **Not changed here:** A-1 puts threshold tuning in the pilot, not in a
+  lead's judgement mid-phase.
+- **Fast-stroke reliability is unmeasured**, as above.
+- **The pilot behind the trigger decision is still n=1, one machine, two of six cells.** Unchanged from Phase 1.
+- **The operator finds the mouse more comfortable than the trackpad.** Weak evidence — n=1, and the developer
+  rather than a participant — but it sits awkwardly with §8 framing this as "a trackpad project", and the study
+  device is still undecided. Worth settling with the Phase 4 pilot participants rather than alone.
+
+## Recommended next step
+
+Decide the four SRS amendments — **FR-17's `phase` field gates Phase 3's logger** — then begin **Phase 3 —
+Core Implementation (Testbed)**: FR-06 context resolution, FR-08's 16 commands, the testbed page, condition
+switching, trial logging and JSON export, verifying FR-06, FR-08, FR-13, FR-14, FR-15, FR-16, FR-17, FR-19
+and NFR-09.

@@ -1,3 +1,104 @@
+# Lead decisions
+
+## Phase 2
+
+**P2-T6 OQ-1 — does the guide re-anchor per token? RULING: NO.** SRS §5.1 is binding and unambiguous: the
+overlay is "rendered **at the stroke origin**" and shows "each reachable command's **remaining direction
+path**." The anchor is the point where `pointerdown` fired — **not** the tokenizer's anchor, which advances
+34 px at a time. Those are two different things and the lo-fi spec must not conflate them.
+
+The geometry works because the drawn polyline *is* the path the user physically traces: a `D,R` command is
+drawn from the origin as a down-then-right polyline, the user travels along it, and the remaining `R` segment
+continues from where their pointer already is. Re-anchoring per token would redraw the guide under a moving
+pointer mid-stroke, which is both a visual jolt and a contradiction of §5.1.
+
+**Caveat for Phase 4, not Phase 2:** the tokenizer accepts any stroke within the 4-way snap tolerance, so a
+sloppy real path drifts away from the ideal drawn polyline. Over a 2-token vocabulary (`D,R`, `U,R`) the
+divergence is bounded and acceptable. If the vocabulary ever deepens, revisit — do not "fix" it now.
+
+**Walkthrough cross-check (P2-T11) — rulings on all six findings + both human questions.**
+
+- **Q-1 (student's call, answered): the experimenter demonstrates one stroke.** The script stays free of
+  numbers. A demonstrated distance calibrates better than a stated one, and quoting "1 cm" risks anchoring
+  participants to the minimum so every stroke sits marginal against the 34 px threshold.
+- **Q-2 (student's call, answered): reword the abandonment line to neutral.** "That's not an error" is dropped.
+  Telling a participant an action is cost-free while scoring it incorrect (DECISIONS Q4, NFR-03) both misleads
+  them and hands them an escape hatch that depresses the very measure the main finding rests on. The new
+  wording states they may release without committing and the study moves on — neither encouraging nor
+  discouraging it. **Q4's scoring rule is unchanged.**
+- **F-1 — correctness must never be visible, not merely "while a block runs".** LOFI §4's qualifier is struck.
+  Participants sit at that screen through the in-testbed RTLX (§10.2 step 7); protocol §3.4 withholds
+  correctness from them throughout, so a post-block reveal would contradict it.
+- **F-2 — "Void current trial" is dropped.** No protocol path permits it: §9.3 forbids re-prompting ("the trial
+  stands as the participant's response") and §9 forbids discarding ("never deleted"). If the operator ever
+  needs it, it must mean *mark excluded*, which is a new FR-17 field and therefore an SRS change — it would
+  come back here first, not into the design.
+- **F-3 — LEAD RULING. Context is resolved identically in all four conditions, and FR-17 field 5 always records
+  the DOM-resolved context.** In the fixed conditions (A/B) that recorded context is *not* used for matching —
+  A-4's page vocabulary applies regardless — but it must still be recorded, because §8 field 5 is what verifies
+  the fixed conditions carried the same target-context balance as the contextual ones. Without it the 2 × 2 is
+  unbalanced and unverifiable. This is a protocol clarification, not an SRS change: FR-06 and FR-17 already say
+  what they need to.
+- **F-4 — the worked example uses a counterbalancing row that does not exist.** LOFI §4 prints "C A D B" for
+  ordering index 3; the Williams square's rows are A B D C, B C A D, C D B A, D A C B, and protocol §5.1 gives
+  index 3 as C → D → B → A. Fix by moving the example to **participant index 5 (ordering index 1 → A B D C)**,
+  where block 3 genuinely is condition D, so the trial being walked survives unchanged. This is the finding
+  that justified the cross-check: a fabricated ordering row would have been copied into the Phase 3 testbed.
+- **F-5 — the experimenter panel is collapsed while a block runs.** It is docked on the participant's own
+  screen (LOFI §1.1) and the session runs one machine, one tab, participant seated at it (§10.1–§10.2), so
+  "operator-facing" is intent, not fact. As drawn it shows the trial counter §3 deliberately removed from the
+  banner, plus the condition and the whole remaining block order that §6.1 discloses only block by block.
+- **F-6 — practice count becomes a panel value defaulting to 4.** Protocol §4's only sanctioned slack absorber
+  is cutting practice to 2 trials after block 1; the design hard-codes 4, leaving that lever with no control.
+- **Out of checklist scope but real: LOFI §2.1 still re-anchors the guide per token**, which the OQ-1 ruling
+  above overruled. The walkthrough's own steps 6 and 9 already match the ruling; the lo-fi spec does not.
+
+**F-5 second ruling — the panel stays collapsed for the entire block, full stop.** The first fix contradicted
+itself: "collapsed for the whole of every block" followed by "the operator expands it between trials to read
+status". Between trials is inside a block, so the leak returned at every trial boundary.
+
+The operator has **no required action inside a block** — FR-16 advances trials automatically on completion or
+abandonment, and LOFI §4 already states there is no "next trial" button. Between-trial status therefore serves
+the operator's curiosity, not the protocol. Ruling:
+
+- The panel is collapsed from the first trial of a block to the last, with **no expansion between trials**.
+- It is expanded **between blocks**, and when invoking a §9 recovery path — which re-runs the whole block
+  anyway (§9.2), so the exposure cannot contaminate trials that still count.
+- An **operator-only display remains the better setup** where the room allows it, and should be named as the
+  preferred arrangement rather than an afterthought.
+
+**F-4 second ruling — the fix must propagate to the walked trial itself.** `LOFI-LAYOUT.md`'s panel is now
+correct (P=5 → ordering 1 → A B D C, block 3 = D, trial 58), but `WALKTHROUGH.md` §1.2, §2 step 0 and §11 still
+walk P-07 at ordering index 3, where block 3 is **B**, not D. The walked trial must move to **P-05 / index 5 /
+ordering index 1**, which keeps condition D, block 3 and trial 58 exactly as written.
+
+**P2-T5 blocker — ES modules will not load over `file://`. RULING: serve over localhost. Zero install.**
+Browsers give `file://` pages a `null` origin and CORS-block module imports, so `tools/engine-check` cannot
+import the real `src/engine/` modules by double-click. The builder was right to escalate instead of copying
+engine code into the page — a verification instrument that tests a *copy* of the engine verifies nothing.
+
+The fix is a static server built from `node:http` alone: **no package, no install, NFR-09 intact.** This is
+not a workaround of the SRS, it is what the SRS already anticipates — NFR-09's own verification procedure says
+"serve testbed as bare static files and re-run the FR-08 checklist," and §2.3 lists static hosting as the
+deployment target. `file://` was only ever a development convenience, and it survives for the Phase 1
+trigger pilot, which is a classic script and still double-clickable.
+
+**Consequence for Phase 3, record it now:** the testbed is ES modules too, so it will need the same server.
+Do not rediscover this. `npm run serve` becomes the standard way to open anything under `tools/` or
+`src/testbed/`. Fix task **P2-T9** adds it.
+
+**P2-T8 follow-up — Q2/Q4 never back-annotated. Lead spec error, fold into P2-T7.** The P2-T8 assignment
+claimed `STUDY-PROTOCOL.md` §11 Q2/Q4/Q10 were already marked RESOLVED; in fact only Q10 was. Q2 and Q4 are
+genuinely resolved in this file but the protocol was never updated to say so, so a reader of the protocol alone
+sees open questions that are actually closed. The builder was right to leave them rather than exceed its file
+list. Back-annotate Q2 and Q4 during the Phase 2 integration pass.
+
+**P2-T6 C-12 — the protocol still carries the trigger placeholder.** Phase 1 DECISIONS Q1 deliberately left
+`STUDY-PROTOCOL.md` §6.1 saying "start the gesture trigger" until the pilot reported. It has reported:
+**right-drag**. Fix task **P2-T8** fills the placeholder in. This is the last open item from the Phase 1 batch.
+
+---
+
 # Lead decisions — Phase 1
 
 Rulings on the open questions raised by tasks. Lead-owned. Items marked **NEEDS USER APPROVAL** are

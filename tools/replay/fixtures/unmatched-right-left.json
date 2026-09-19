@@ -1,0 +1,36 @@
+{
+  "name": "unmatched-right-left",
+  "description": "VRM FR-05 procedure: draw R,L in the page context and release. R,L leaves the page trie, so no command executes and the engine is back in idle.",
+  "requirements": ["FR-04", "FR-05"],
+  "context": "page",
+  "samples": [
+    { "x": 400, "y": 300 },
+    { "x": 410, "y": 300 },
+    { "x": 420, "y": 300 },
+    { "x": 430, "y": 300 },
+    { "x": 440, "y": 300 },
+    { "x": 450, "y": 300 },
+    { "x": 460, "y": 300 },
+    { "x": 470, "y": 300 },
+    { "x": 480, "y": 300 },
+    { "x": 490, "y": 300 },
+    { "x": 500, "y": 300 },
+    { "x": 490, "y": 300 },
+    { "x": 480, "y": 300 },
+    { "x": 470, "y": 300 },
+    { "x": 460, "y": 300 },
+    { "x": 450, "y": 300 },
+    { "x": 440, "y": 300 },
+    { "x": 430, "y": 300 },
+    { "x": 420, "y": 300 },
+    { "x": 410, "y": 300 },
+    { "x": 400, "y": 300 },
+    { "x": 390, "y": 300 },
+    { "x": 380, "y": 300 }
+  ],
+  "expect": {
+    "tokens": ["R", "L"],
+    "command": null,
+    "status": "none"
+  }
+}

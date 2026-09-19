@@ -1,0 +1,19 @@
+{
+  "name": "context-link-down",
+  "description": "VRM FR-07, second half. Same samples as context-page-down, matched against the link trie instead: D resolves to open-in-background-tab.",
+  "requirements": ["FR-07"],
+  "context": "link",
+  "samples": [
+    { "x": 320, "y": 180 },
+    { "x": 320, "y": 200 },
+    { "x": 320, "y": 220 },
+    { "x": 320, "y": 240 },
+    { "x": 320, "y": 260 },
+    { "x": 320, "y": 280 }
+  ],
+  "expect": {
+    "tokens": ["D"],
+    "command": "open-in-background-tab",
+    "status": "exact"
+  }
+}

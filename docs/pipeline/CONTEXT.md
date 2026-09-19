@@ -1,50 +1,59 @@
 # PRISM — Pipeline Context
 
 ## Phase
-**Phase 1 — Requirements & User Research** (Wed Sep 17 – Tue Sep 30, 2026). Today: Sep 19, 2026.
-**Goal:** retire the two open research risks, settle the gesture trigger empirically, and baseline the requirements set — *before any recognition code is written*.
-**Exit criteria:** no prior system undercuts the novelty claim; trigger chosen with written rationale; SRS/VRM/PLAN baselined (already v1.0); study protocol draft complete.
+**Phase 2 — Lo-Fi Prototype & Design** (PLAN dates Wed Oct 1 – Tue Oct 14, 2026; started early, Sep 19).
+**Goal:** a working gesture engine — trigger handling, coalesced capture, direction tokenization, per-context
+trie matching, commit-on-release — verified by scripted tests, plus the lo-fi design of the guide and testbed.
+**Exit criteria:** a stroke reliably fires commands at speed on right-drag, on a trackpad; all Phase 2 VRM rows
+pass; lo-fi walkthrough completed without protocol contradictions.
+
+## Decided in Phase 1 — do not relitigate
+- **Trigger is right-drag.** Piloted 20/20 armed across mouse and trackpad, 0 false arms, 0 accidental menus.
+- **Thresholds:** context-menu gate **10 px**, token displacement **34 px**, guide dwell **250 ms**. Unchanged.
+- `docs/SRS.md`, `VRM.md`, `PLAN.md` are **read-only**. Four amendments are pending in `DECISIONS.md`; none
+  affects Phase 2. Never edit those three files.
 
 ## Stack (fixed by SRS §2.4)
-- Vanilla JavaScript **ES modules**. No framework, no bundler, **no build step**, **zero runtime dependencies**.
-- Static files served over HTTPS or opened locally. No backend, no DB, no analytics, no third-party scripts.
-- Tests: Node's built-in `node:test` + `node:assert` (Node v24.15.0 present). No test framework installed.
-- Browsers: current Chrome/Edge/Firefox on Windows 11 + macOS. Study runs on Chrome. Desktop only.
+- Vanilla JavaScript **ES modules**. No framework, no bundler, **no build step**, **zero dependencies**.
+- Tests: Node's built-in `node:test` + `node:assert` (Node v24.15.0). Nothing installed, ever.
+- Engine code must run **both** in Node (for the replay harness) and in a browser. Therefore: no DOM access
+  inside `tokenizer.js` or `trie.js` — they take plain data. DOM lives only in the trigger controller.
 
 ## Folder layout
 ```
-package.json / README.md   npm scripts only; "dependencies" MUST stay empty
-docs/                      PLAN.md SRS.md VRM.md  (READ-ONLY — never edit)
-docs/pipeline/             CONTEXT.md TASKS.md    (lead-owned)
-docs/memos/                Phase 1 research + decision memos
-docs/protocol/             study protocol, consent text, recruiting plan
-tools/                     dev-only utilities (syntax check, trigger-pilot harness)
-tests/                     node:test files, *.test.js
-src/engine/ src/testbed/   Phase 2+ / Phase 3+ — DO NOT create yet
+src/engine/       tokenizer.js, trie.js, trigger-controller.js, engine.js   ← Phase 2 builds these
+src/testbed/      Phase 3 — DO NOT create yet
+tools/replay/     scripted stroke-replay harness + fixtures
+tools/trigger-pilot/  Phase 1 instrument — finished, do not modify
+tests/            node:test files, *.test.js
+docs/design/      lo-fi layout specs and the paper walkthrough
+docs/pipeline/    CONTEXT.md TASKS.md DECISIONS.md (lead-owned) + *-phase1.md archives
 ```
 
 ## Conventions
-- ES modules everywhere (`.js` with `import`/`export`; `"type": "module"` in package.json).
-- 2-space indent, semicolons, `const` by default, camelCase; kebab-case filenames.
-- No `npm install` of anything. Any dependency needs lead approval first — report instead of installing.
-- Markdown docs only (no PDFs). Every memo starts with a title, date, and a one-line verdict.
-- **Build only what the assigned task lists.** Do not create engine, testbed, or guide code in Phase 1.
+- ES modules, named exports. 2-space indent, semicolons, `const` by default, camelCase, kebab-case filenames.
+- Pure functions where possible; the tokenizer and trie must be deterministic and side-effect free (NFR-10).
+- No `npm install`. Report instead of installing.
+- **Build only what the assigned task lists.** No guide renderer, no testbed page, no 16-command vocabulary
+  wiring — those are Phase 3/4.
 
 ## Verification commands
-- `npm run check` — syntax-checks every .js/.mjs in the repo (`node --check`); prints the file count.
-- `npm test` — runs `node --test "tests/**/*.test.js"` (glob, not a bare dir: Node 24 rejects `node --test tests/`).
-- `npm run verify` — runs check then test. **All three are live as of T1 (verified passing).**
+- `npm run check` — `node --check` on every .js/.mjs.
+- `npm test` — `node --test "tests/**/*.test.js"`.
+- `npm run verify` — check then test. **This is the gate every task must pass.**
 
-## Phase 1 requirement IDs
-VRM rows verified in Phase 1: **none** (PLAN §Phase 1). Phase 1 baselines requirements; verification starts in Phase 2.
-Governing items this phase must satisfy:
-- **A-1** — trigger pilot must confirm a workable trigger; 10 px / 34 px / 250 ms are tunable starting values.
-- **A-5** — campus recruiting, informed consent, no IRB assumed; extend consent flow if IRB is required.
-- **A-6** — NASA-TLX in unweighted RTLX form per block; SUS once at session end.
-- **A-9** — OctoPocus citation re-verified and contextual-switching prior-art search completed this phase.
-- **SRS §2.4 constraint 2** — trigger must work on a trackpad; piloted before recognition code.
-- **FR-20** (design only) — Latin-square block ordering by participant index; the protocol must specify it.
-- **NFR-07** (design only) — local-only data, no PII, consent gate before a session can start.
+## Phase 2 requirement IDs (VRM rows due this phase)
+- **FR-01** — right-drag > 10 px starts capture; a 5 px drag does not. *(browser)*
+- **FR-02** — native context menu survives a ≤ 10 px right-click, suppressed on a 30 px right-drag. *(browser, manual)*
+- **FR-03** — every `getCoalescedEvents()` sample is logged; logged count equals browser-reported count. *(browser)*
+- **FR-04** — token on > 34 px displacement, 4-way snap, no duplicate of the previous token. *(Node)*
+- **FR-05** — release on an unmatched sequence executes nothing and returns to idle. *(Node)*
+- **FR-07** — per-context tries; match only against the active context's trie. *(Node, context supplied explicitly)*
+- **FR-09** — command executes on release, not while held. *(Node)*
+
+**Known tension (lead ruling):** FR-07's VRM procedure ("D on body text, then D on a link") needs DOM context
+resolution, which is **FR-06 — Phase 3**. In Phase 2, FR-07 is verified at engine level with the context passed
+in explicitly. The DOM-derived half is re-verified in Phase 3 with FR-06. Do not build FR-06 now.
 
 ## Document paths
-`PRISM-HANDOFF.md` · `docs/PLAN.md` · `docs/SRS.md` · `docs/VRM.md` · `PrismProposal.pdf`
+`PRISM-HANDOFF.md` · `docs/PLAN.md` · `docs/SRS.md` · `docs/VRM.md` · `docs/pipeline/DECISIONS.md`

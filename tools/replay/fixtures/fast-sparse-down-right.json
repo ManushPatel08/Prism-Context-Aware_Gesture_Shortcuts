@@ -1,0 +1,17 @@
+{
+  "name": "fast-sparse-down-right",
+  "description": "A fast flick: 270 px of travel in four samples, the gaps a display-rate-throttled pointer stream leaves behind. One event carries the whole 0 -> 120 px jump, and D,R is still recognised.",
+  "requirements": ["FR-03", "FR-04", "FR-09"],
+  "context": "page",
+  "samples": [
+    { "x": 300, "y": 200, "t": 0 },
+    { "x": 300, "y": 320, "t": 16 },
+    { "x": 450, "y": 318, "t": 32 },
+    { "x": 470, "y": 320, "t": 48 }
+  ],
+  "expect": {
+    "tokens": ["D", "R"],
+    "command": "close-tab",
+    "status": "exact"
+  }
+}
