@@ -32,6 +32,10 @@
  *                                                       **still gets its menu**
  *   9. the return-to-origin cancel                    — 10 px, FR-01's own gate,
  *                                                       in every condition
+ *  10. which kind of bloom it was (FR-17 field 14)    — press-hold before capture
+ *                                                       armed, mid-stroke during
+ *                                                       it, null when no guide
+ *                                                       ever bloomed
  *
  * Everything runs under plain Node against a DOM shim: a document that counts
  * every `createElement`, elements that record children and inline styles, and
@@ -47,7 +51,7 @@ import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { STATE_IDLE, STATE_PENDING, createEngine } from '../src/engine/engine.js';
+import { STATE_CAPTURING, STATE_IDLE, STATE_PENDING, createEngine } from '../src/engine/engine.js';
 import { DEFAULT_MOVE_THRESHOLD_PX } from '../src/engine/trigger-controller.js';
 import { commandsForContext, createVocabularyTrie } from '../src/testbed/commands.js';
 import {
@@ -66,6 +70,9 @@ import {
   GUIDE_ARMED,
   GUIDE_GEOMETRY,
   GUIDE_IDLE,
+  GUIDE_TRIGGER_MID_STROKE,
+  GUIDE_TRIGGER_PRESS_HOLD,
+  GUIDE_TRIGGERS,
   GUIDE_VISIBLE,
   HIDE_ABANDONED,
   HIDE_RELEASE,
@@ -1158,4 +1165,135 @@ test('a cancel while the guide is open does not re-bloom a second layer (OQ-1)',
   assert.equal(doc.body.children.length, 1);
   assert.equal(layer.style.left, `${ORIGIN.x}px`);
   // Repainting its contents is the pruner's swap (FR-12's path, FR-24's trigger).
+});
+
+/* ------------------------------------------------------------------ *
+ * 12 — which kind of bloom it was (FR-17 field 14)
+ * ------------------------------------------------------------------ */
+
+/**
+ * The wired harness with the engine's own answer to "is capture armed?", the
+ * way `main.js` supplies it. The predicate is late-bound because the renderer
+ * is built before the engine it asks.
+ *
+ * @param {object} [overrides] further renderer options
+ * @returns {object} the harness
+ */
+function createTriggerHarness(overrides = {}) {
+  let wired = null;
+  wired = createWiredHarness({
+    isCaptureArmed: () => wired.engine.getState() === STATE_CAPTURING,
+    ...overrides,
+  });
+  return wired;
+}
+
+test('the two causes are named values, never a boolean (FR-17 field 14)', () => {
+  assert.deepEqual([...GUIDE_TRIGGERS], ['press-hold', 'mid-stroke']);
+  assert.equal(GUIDE_TRIGGER_PRESS_HOLD, 'press-hold');
+  assert.equal(GUIDE_TRIGGER_MID_STROKE, 'mid-stroke');
+});
+
+test('a press held before capture arms blooms as press-hold (FR-17 field 14)', () => {
+  const harness = createTriggerHarness();
+  const { clock, guide, engine, shows } = harness;
+
+  harness.press(ORIGIN);
+  clock.advance(DEFAULT_DWELL_MS);
+
+  // The participant asked before attempting anything: FR-01 never armed.
+  assert.equal(engine.getState(), STATE_PENDING);
+  assert.equal(shows.length, 1);
+  assert.equal(shows[0].trigger, GUIDE_TRIGGER_PRESS_HOLD);
+  assert.equal(guide.getOnsetTrigger(), GUIDE_TRIGGER_PRESS_HOLD);
+
+  // Arming capture afterwards does not rewrite what raised the guide.
+  harness.move({ x: ORIGIN.x, y: ORIGIN.y + 40 });
+  assert.equal(engine.getState(), STATE_CAPTURING);
+  assert.equal(guide.getOnsetTrigger(), GUIDE_TRIGGER_PRESS_HOLD);
+
+  const summary = guide.endStroke({ reason: HIDE_RELEASE });
+  assert.equal(summary.onsetTrigger, GUIDE_TRIGGER_PRESS_HOLD);
+  assert.equal(typeof summary.onsetAt, 'number');
+});
+
+test('a hesitation part-way through a stroke blooms as mid-stroke (FR-17 field 14)', () => {
+  const harness = createTriggerHarness();
+  const { clock, guide, engine, shows } = harness;
+
+  harness.press(ORIGIN);
+  clock.advance(40);
+  // Past FR-01's 10 px gate and past a token: the stroke is under way.
+  harness.move({ x: ORIGIN.x, y: ORIGIN.y + 40 });
+  assert.equal(engine.getState(), STATE_CAPTURING);
+
+  clock.advance(DEFAULT_DWELL_MS);
+
+  assert.equal(shows.length, 1);
+  assert.equal(shows[0].trigger, GUIDE_TRIGGER_MID_STROKE);
+  assert.equal(guide.getOnsetTrigger(), GUIDE_TRIGGER_MID_STROKE);
+
+  const summary = guide.endStroke({ reason: HIDE_RELEASE });
+  assert.equal(summary.onsetTrigger, GUIDE_TRIGGER_MID_STROKE);
+});
+
+test('a stroke that never blooms reports null for the onset and for its cause', () => {
+  const harness = createTriggerHarness();
+  const { clock, guide, shows } = harness;
+
+  harness.press(ORIGIN);
+  // A fluid D,R inside 200 ms: nothing ever dwells.
+  for (const [dx, dy] of [
+    [0, 20],
+    [0, 40],
+    [20, 40],
+    [40, 40],
+  ]) {
+    clock.advance(50);
+    harness.move({ x: ORIGIN.x + dx, y: ORIGIN.y + dy });
+  }
+  assert.equal(guide.getOnsetTrigger(), null);
+  assert.equal(guide.getOnsetAt(), null);
+
+  const summary = guide.endStroke({ reason: HIDE_RELEASE });
+  assert.equal(shows.length, 0);
+  // The two conditional values of FR-17 are empty together, never one alone.
+  assert.equal(summary.onsetAt, null);
+  assert.equal(summary.onsetTrigger, null);
+
+  // And an endStroke with no stroke at all says the same.
+  const idle = guide.endStroke({ reason: HIDE_RELEASE });
+  assert.equal(idle.onsetAt, null);
+  assert.equal(idle.onsetTrigger, null);
+});
+
+test('with no injected predicate the renderer reads FR-01 own 10 px gate', () => {
+  const held = createHarness();
+  held.guide.beginStroke({ context: 'page', origin: ORIGIN });
+  held.clock.advance(DEFAULT_DWELL_MS);
+  assert.equal(held.shows[0].trigger, GUIDE_TRIGGER_PRESS_HOLD);
+
+  const moved = createHarness();
+  moved.guide.beginStroke({ context: 'page', origin: ORIGIN });
+  moved.clock.advance(40);
+  moved.guide.sample({ x: ORIGIN.x, y: ORIGIN.y + 40 });
+  moved.clock.advance(DEFAULT_DWELL_MS);
+  assert.equal(moved.shows[0].trigger, GUIDE_TRIGGER_MID_STROKE);
+
+  // A stroke taken back to its origin (FR-24) is still a stroke under way: the
+  // reading is sticky, because the engine's capture is.
+  const cancelled = createHarness();
+  cancelled.guide.beginStroke({ context: 'page', origin: ORIGIN });
+  cancelled.guide.sample({ x: ORIGIN.x, y: ORIGIN.y + 40 });
+  cancelled.guide.sample({ x: ORIGIN.x, y: ORIGIN.y + 2 });
+  assert.equal(cancelled.cancels.length, 1);
+  cancelled.clock.advance(DEFAULT_DWELL_MS);
+  assert.equal(cancelled.shows[0].trigger, GUIDE_TRIGGER_MID_STROKE);
+});
+
+test('the renderer refuses an isCaptureArmed that is not a function', () => {
+  assert.throws(
+    () => createHarness({ isCaptureArmed: true }),
+    /isCaptureArmed must be a function/,
+  );
 });

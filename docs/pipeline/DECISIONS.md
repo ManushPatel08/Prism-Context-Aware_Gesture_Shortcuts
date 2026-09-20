@@ -207,18 +207,25 @@ artifacts and the handoff's §9 critical split already separates them.
 
 ---
 
-## Pending SRS amendments — batched for user approval
+## SRS amendments — batch CLOSED 2026-09-20
 
-None of these have been applied. `docs/SRS.md` is untouched.
+**Nothing in this batch is still pending.** Every item is applied or cut.
 
-1. **§1.4 ref 3** (from T3) — add page range **pp. 37–46** to the OctoPocus citation and drop the
-   "to be re-verified in Phase 1" note, now discharged. T3 located the occurrences at SRS lines 58 and 114.
-2. **FR-17** (Q5) — add a `phase` field (`practice` | `test`) to the logged trial record.
-3. **FR-18** (Q9) — add a run ordinal to the RTLX record so repeated blocks are distinguishable.
-4. **New FR-25** (user request) — *"The extension demonstrator shall let the user select the gesture trigger
-   from right-drag, Alt+drag, and long-press-then-drag, persisting the choice across browser restarts."*
-   Priority Should, verified in Phase 6 by Demonstration, alongside FR-21/FR-22. Scoped to §3.5 (extension
-   demonstrator) so it cannot leak into the study testbed.
+1. **§1.4 ref 3** — add **pp. 37–46** to the OctoPocus citation and drop the "to be re-verified in Phase 1"
+   note. **APPROVED; applied by X-T7b** (occurrences at SRS lines 58 and 114; A-9's future tense corrected).
+2. **FR-17** (Q5) — a `phase` field (`practice` | `test`). **APPROVED; applied by P3-T8.**
+3. **FR-18** (Q9) — a run ordinal on the RTLX record. **APPROVED; applied by P4-T8**, and made to actually
+   increment rather than remain the constant the logger was already writing.
+4. **FR-25** — extension trigger picker. **CUT — student decision, 2026-09-20.** Could priority, never built,
+   and PLAN already lists the extension demonstrator as first-to-cut. A recorded cut is cleaner than a
+   requirement left open on the VRM and undelivered. **It is not in the SRS and must not be added**; the VRM
+   coverage line stays at **34 rows — FR-01…FR-24 and NFR-01…NFR-10**.
+   *Not lost, only descoped:* the underlying want — that a user can pick their own trigger — is recorded in
+   `PRISM-HANDOFF.md` and remains a natural first extension if the project is ever continued.
+
+**Amendments applied outside this batch**, all student-approved: **FR-10** (dwell runs from the press),
+**FR-24** (return-to-origin cancel, new requirement, VRM 33 → 34 rows), **NFR-08** (suite extended to cover
+FR-24: 21 checks × 12 cells), and **FR-17 again** (bloom-source field — 14 atomic values, 12 always populated).
 
 Items 2 and 3 also touch the VRM rows for FR-17 and FR-18 (field-list inspection and the tagging criterion).
 Item 4 needs a new VRM row and updates the VRM's 33-row coverage check to 34.

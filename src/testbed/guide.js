@@ -28,6 +28,23 @@
  * "any press held a quarter-second also loses its menu". The guide and the menu
  * are separated by duration, never by suppression.
  *
+ * WHICH KIND OF BLOOM IT WAS (FR-17 field 14)
+ *
+ * Because the window opens at the press, two different events now bloom the
+ * guide and they mean opposite things about the participant. A dwell that ran
+ * **before capture armed** says they did not know what to do before attempting
+ * anything (`GUIDE_TRIGGER_PRESS_HOLD`); a dwell **during active capture** says
+ * they started and then got stuck (`GUIDE_TRIGGER_MID_STROKE`). The show detail
+ * carries which, so the trial record can keep them apart — the distinction is
+ * unrecoverable once the sessions have run, and the project's central claim
+ * (feedforward is enabling, not a training wheel) is read directly off it.
+ *
+ * Capture is FR-01's fact, not this module's, so the caller injects
+ * `isCaptureArmed`. Where none is supplied the renderer falls back to its own
+ * reading — whether the pointer has ever left FR-01's 10 px gate around the
+ * press origin, the same radius `cancelRadiusPx` already measures — which
+ * agrees with the engine for any stroke the engine would have armed.
+ *
  * THE RETURN-TO-ORIGIN CANCEL (FR-24)
  *
  * `sample()` also watches the distance back to the press origin. When the
@@ -166,6 +183,35 @@ export const GUIDE_IDLE = 'idle';
 export const GUIDE_ARMED = 'armed';
 /** The dwell elapsed and the guide is on screen. */
 export const GUIDE_VISIBLE = 'visible';
+
+// --- what caused the bloom (FR-17 field 14) ---------------------------------
+
+/**
+ * The dwell ran from the **press**, before FR-01's capture ever armed: the
+ * participant held the button still without attempting a stroke at all. In
+ * analysis this is "asked before attempting" — the reading that supports
+ * feedforward as *enabling* rather than as a training wheel.
+ */
+export const GUIDE_TRIGGER_PRESS_HOLD = 'press-hold';
+
+/**
+ * The dwell ran **during active capture**: the participant had already crossed
+ * FR-01's gate and hesitated part-way through the stroke. In analysis this is
+ * "started, then got stuck" — a recovery, not an opening move.
+ */
+export const GUIDE_TRIGGER_MID_STROKE = 'mid-stroke';
+
+/**
+ * The only two values FR-17 field 14 may read. Named, never a boolean: an
+ * analyst reading `press-hold` / `mid-stroke` in an export a year from now does
+ * not have to look up which way round a flag pointed.
+ *
+ * @type {ReadonlyArray<string>}
+ */
+export const GUIDE_TRIGGERS = Object.freeze([
+  GUIDE_TRIGGER_PRESS_HOLD,
+  GUIDE_TRIGGER_MID_STROKE,
+]);
 
 /** The stroke ended in a release (FR-09). */
 export const HIDE_RELEASE = 'release';
@@ -642,6 +688,9 @@ function defaultLabelFor(command) {
  * @param {() => object} [options.getBounds] drawable bounds, in client px
  * @param {() => ReadonlyArray<string>} [options.getPrefix] the tokens consumed so
  *   far, read **once**, at bloom
+ * @param {() => boolean} [options.isCaptureArmed] whether FR-01's capture is
+ *   armed *right now*, read once at bloom to classify it (FR-17 field 14).
+ *   Omit it and the renderer reads its own 10 px gate instead
  * @param {(command: unknown) => string} [options.labelFor] command → label
  * @param {(detail: object) => void} [options.onShow] called once per bloom
  * @param {(detail: object) => void} [options.onHide] called once per teardown
@@ -668,6 +717,7 @@ export function createGuideRenderer(options = {}) {
     geometry,
     getBounds,
     getPrefix,
+    isCaptureArmed,
     labelFor = defaultLabelFor,
     onShow,
     onHide,
@@ -689,6 +739,7 @@ export function createGuideRenderer(options = {}) {
     ['onCancel', onCancel],
     ['getBounds', getBounds],
     ['getPrefix', getPrefix],
+    ['isCaptureArmed', isCaptureArmed],
   ]) {
     if (handler !== undefined && typeof handler !== 'function') {
       throw new TypeError(`createGuideRenderer: ${name} must be a function`);
@@ -726,6 +777,21 @@ export function createGuideRenderer(options = {}) {
   /** @returns {boolean} whether this renderer may draw at all (FR-13) */
   function resolveAllowed() {
     return typeof guideAllowed === 'function' ? guideAllowed() === true : guideAllowed === true;
+  }
+
+  /**
+   * Which of the two events this bloom is (FR-17 field 14). Read once, at the
+   * bloom, and never revised: a stroke that arms capture *after* the guide is
+   * already up was still opened by a press-hold.
+   *
+   * @returns {string} `press-hold` or `mid-stroke`
+   */
+  function resolveTrigger() {
+    const armed =
+      typeof isCaptureArmed === 'function'
+        ? isCaptureArmed() === true
+        : stroke !== null && stroke.leftArmGate;
+    return armed ? GUIDE_TRIGGER_MID_STROKE : GUIDE_TRIGGER_PRESS_HOLD;
   }
 
   /** @returns {object | null} the drawable bounds in client px */
@@ -851,10 +917,13 @@ export function createGuideRenderer(options = {}) {
     layer = paint(model);
     state = GUIDE_VISIBLE;
     stroke.shownAt = at;
+    // FR-17 field 14: *why* it bloomed, decided here and latched for the stroke.
+    stroke.trigger = resolveTrigger();
 
     const detail = Object.freeze({
       at,
       dwellMs,
+      trigger: stroke.trigger,
       context: stroke.context,
       anchor: model.anchor,
       prefix: model.prefix,
@@ -947,6 +1016,8 @@ export function createGuideRenderer(options = {}) {
       shown,
       context: finished === null ? null : finished.context,
       onsetAt: finished === null ? null : (finished.shownAt ?? null),
+      // FR-17 field 14: null exactly where `onsetAt` is null — no bloom, no cause.
+      onsetTrigger: finished === null ? null : (finished.trigger ?? null),
       // FR-24: how many times this stroke was taken back to its origin.
       cancels: finished === null ? 0 : finished.cancels,
     });
@@ -989,6 +1060,15 @@ export function createGuideRenderer(options = {}) {
 
     /** @returns {number | null} when the guide bloomed, for FR-17 field 13 */
     getOnsetAt: () => (stroke === null ? null : (stroke.shownAt ?? null)),
+
+    /**
+     * What caused the bloom, for FR-17 field 14: `press-hold` when the dwell ran
+     * before FR-01's capture armed, `mid-stroke` when it ran during capture.
+     * Null exactly when `getOnsetAt()` is null.
+     *
+     * @returns {string | null} the cause, or null while no guide has bloomed
+     */
+    getOnsetTrigger: () => (stroke === null ? null : (stroke.trigger ?? null)),
 
     /**
      * The thresholds in force: FR-10's two, plus FR-24's radius — which is
@@ -1039,6 +1119,12 @@ export function createGuideRenderer(options = {}) {
         dwellSince: at,
         prefix: source.prefix === undefined ? null : requireTokens(source.prefix, 'beginStroke: prefix'),
         shownAt: null,
+        // FR-17 field 14: filled at the bloom, and only there.
+        trigger: null,
+        // The fallback reading of FR-01's arm, for a caller that supplies no
+        // `isCaptureArmed`: sticky, because a stroke that has crossed the gate
+        // stays captured even while the pointer sits back near its origin.
+        leftArmGate: !isReturnToOrigin(origin, from, cancelRadiusPx),
         bloomFailed: false,
         // FR-24: a cancel is a *return*, so the pointer has to have left the
         // radius first. A press that never leaves it cancels nothing.
@@ -1092,6 +1178,7 @@ export function createGuideRenderer(options = {}) {
       let cancelled = false;
       if (!isReturnToOrigin(stroke.origin, p, cancelRadiusPx)) {
         stroke.awayFromOrigin = true;
+        stroke.leftArmGate = true;
       } else if (stroke.awayFromOrigin) {
         stroke.awayFromOrigin = false;
         cancelled = true;
@@ -1133,6 +1220,7 @@ export function createGuideRenderer(options = {}) {
           shown: false,
           context: null,
           onsetAt: null,
+          onsetTrigger: null,
           cancels: 0,
         });
       }

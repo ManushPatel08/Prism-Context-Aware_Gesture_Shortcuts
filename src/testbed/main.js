@@ -95,6 +95,20 @@
  * the bloom makes to `conditionModel.requestGuide()`, so it stays null on every
  * trial where no guide was shown.
  *
+ * FR-17 field 14 — WHICH KIND OF BLOOM IT WAS
+ *
+ * The same bloom also reports *why* it happened: `press-hold` when the dwell ran
+ * from the press before FR-01's capture armed (the participant did not know what
+ * to do before attempting anything) or `mid-stroke` when it ran during capture
+ * (they started, then got stuck). The renderer decides it — this module tells it
+ * what "armed" means by handing it `engine.getState()` — and `handleGuideShown`
+ * latches it for the stroke. The record path from the condition model's latch
+ * through `trial-engine.js` carries the onset but not its cause, so the latch is
+ * handed to the logger as its `getGuideTrigger` source and read at the one
+ * moment the record is written. It is cleared at every press, so it is null on
+ * exactly the trials whose onset is null — the two are conditional on the same
+ * guide and must never disagree.
+ *
  * TESTABILITY
  *
  * Every DOM handle is injected. `createTestbed()` takes a document, a window
@@ -104,7 +118,7 @@
  */
 
 import { createContextResolver } from '../engine/context-resolver.js';
-import { STATE_IDLE, createEngine } from '../engine/engine.js';
+import { STATE_CAPTURING, STATE_IDLE, createEngine } from '../engine/engine.js';
 import {
   commandsForContext,
   createCommandRunner,
@@ -114,7 +128,6 @@ import {
 import {
   CONDITION_IDS,
   createConditionModel,
-  matchingContextFor,
   usesFixedVocabulary,
 } from './conditions.js';
 import { downloadSession } from './export.js';
@@ -467,7 +480,13 @@ export function createTestbed(options = {}) {
     getSelection: typeof win.getSelection === 'function' ? () => win.getSelection() : undefined,
   });
 
-  const logger = createSessionLogger({ now });
+  const logger = createSessionLogger({
+    now,
+    // FR-17 field 14: the stroke's own latch, read when the record is written.
+    // `trial-engine.js` carries the onset from the condition model's latch but
+    // not its cause, so the cause is supplied here rather than guessed at.
+    getGuideTrigger: () => guideTrigger,
+  });
   const conditionModel = createConditionModel({
     now,
     // PLAN Phase 4 risk 1: every context is pre-laid-out once, at condition
@@ -511,6 +530,14 @@ export function createTestbed(options = {}) {
   let resolution = null;
   /** whether the current stroke is a trial response (a prompt was on screen) */
   let strokeActive = false;
+  /**
+   * FR-15: whether the demonstration path is holding the condition model's
+   * per-stroke latch. On the block path `trial-engine.js` opens and closes that
+   * latch; §6.1's demonstration has no trial to do it, so this path does it
+   * itself — the latch discipline is the same on both, or a switch asked for
+   * mid-stroke would land on one path and be deferred on the other.
+   */
+  let demoLatchOpen = false;
   /** the block now running, for the F-5 collapse rule and the status lines */
   let blockRunning = false;
   /** how many logged blocks have been completed, for the FR-20 block pointer */
@@ -528,6 +555,14 @@ export function createTestbed(options = {}) {
   let strokeContext = null;
   /** whether the guide, the pruner and the instrument hold an open stroke */
   let guideStrokeOpen = false;
+  /**
+   * FR-17 field 14: what raised this stroke's guide — `press-hold` or
+   * `mid-stroke` — and null while none has. Cleared at every press, so it is
+   * null on exactly the trials whose guide onset is null.
+   *
+   * @type {string | null}
+   */
+  let guideTrigger = null;
   /** @type {number | null} when the secondary button came up (NFR-02) */
   let releasedAt = null;
   /** @type {number | null} when the pointer event being handled arrived (NFR-02) */
@@ -606,6 +641,9 @@ export function createTestbed(options = {}) {
     guideAllowed: () => conditionModel.isGuideAllowed(),
     // FR-11: the node the stroke actually stands at, read once, at bloom.
     getPrefix: () => pruner.getPrefix(),
+    // FR-17 field 14: FR-01's arm is the engine's fact, so the engine answers
+    // it. Read once, at the bloom, to classify press-hold against mid-stroke.
+    isCaptureArmed: () => engine.getState() === STATE_CAPTURING,
     getBounds: drawableBounds,
     onShow: (detail) => handleGuideShown(detail),
     // FR-24: the renderer sees the geometry, the pruner owns the prefix.
@@ -809,13 +847,33 @@ export function createTestbed(options = {}) {
   // --- condition switching (FR-15, protocol §9.2) ---------------------------
 
   /**
+   * Outside a block the operator's selection is accepted (FR-15). It takes
+   * effect at once when nothing is in flight, and is *deferred* to the end of
+   * the stroke when the §6.1 demonstration is holding the latch — the stroke
+   * keeps the condition it was latched with, exactly as a trial stroke does,
+   * and `closeDemoStroke` lands the switch and repaints the panel.
+   *
+   * X-T10: a deferred switch leaves two letters on screen — the radio moves to
+   * the requested one, the status line still reads the latched one — so it is
+   * said in words in the panel's one message region rather than left for the
+   * operator to work out mid-demonstration. An immediate switch (the normal
+   * case, between strokes) says nothing, because there is nothing to explain.
+   * Condition state only: no correctness reaches any surface (F-1).
+   *
    * @param {string} id the requested condition
    * @returns {string} the panel verdict
    */
   function requestCondition(id) {
     if (!CONDITION_IDS.includes(id)) return CONDITION_REJECTED;
     if (blockRunning) return CONDITION_NEEDS_CONFIRM;
-    conditionModel.setCondition(id);
+    const verdict = conditionModel.setCondition(id);
+    if (verdict.deferred) {
+      panel.setQueuedCondition({ running: verdict.condition, queued: verdict.pending });
+    } else {
+      // Applied outright, or the operator re-selected the running condition
+      // and so cancelled a queued switch: either way nothing is waiting.
+      panel.clearQueuedCondition();
+    }
     refreshStatus();
     return CONDITION_APPLIED;
   }
@@ -882,6 +940,12 @@ export function createTestbed(options = {}) {
    */
   function startBlock(phase) {
     if (!canStart(phase)) return null;
+    // A §6.1 demonstration still in flight does not survive the boundary: the
+    // stroke is abandoned here (FR-16) and its condition latch closed with it,
+    // landing any switch queued behind it. `trials.beginBlock` refuses to start
+    // while a stroke holds the latch, and the block must run under whichever
+    // condition that demonstration leaves active.
+    if (demoLatchOpen) closeGuideStroke(HIDE_ABANDONED);
     const condition = conditionModel.getCondition();
     const count = phase === PHASE_PRACTICE ? panel.getPracticeCount() : LOGGED_TRIALS_PER_BLOCK;
 
@@ -1077,11 +1141,21 @@ export function createTestbed(options = {}) {
    * conditional on a guide having been permitted *and* asked for (DECISIONS
    * Q2) — and the dwell is the only thing that ever asks.
    *
+   * FR-17 field 14 travels beside it: the renderer classified this bloom as a
+   * press-hold or a mid-stroke dwell, and the latch keeps it until the trial
+   * record is written. Only the first bloom of a stroke sets it, exactly as the
+   * model keeps the first onset and not the latest.
+   *
    * @param {object} detail the renderer's show detail
    * @returns {void}
    */
   function handleGuideShown(detail) {
-    conditionModel.requestGuide({ at: detail.at, dwellMs: detail.dwellMs });
+    if (guideTrigger === null) guideTrigger = detail.trigger ?? null;
+    conditionModel.requestGuide({
+      at: detail.at,
+      dwellMs: detail.dwellMs,
+      trigger: detail.trigger,
+    });
   }
 
   /**
@@ -1121,6 +1195,8 @@ export function createTestbed(options = {}) {
    */
   function beginGuideStroke(at) {
     instrumentation.beginStroke({ at });
+    // FR-17 field 14: a new stroke has shown no guide yet, so it has no cause.
+    guideTrigger = null;
     // The prefix is tracked from the first token whether or not the guide ever
     // blooms, so a dwell halfway through a stroke finds the node the stroke
     // actually stands at (FR-11).
@@ -1150,6 +1226,30 @@ export function createTestbed(options = {}) {
     strokeContext = null;
     pressPoint = null;
     releasedAt = null;
+    closeDemoStroke();
+  }
+
+  /**
+   * Close the demonstration path's own condition latch and land any switch the
+   * operator queued behind it — the half of the contract `trial-engine.js`
+   * performs for a trial stroke (`endStroke` on execution and on abandonment
+   * alike, FR-16). A switch that lands here is a real FR-15 switch, so the
+   * panel is told about it; one that was never queued changes nothing.
+   *
+   * X-T10: the stroke is over, so nothing is queued behind it any more and the
+   * "queued" note comes down here — whether the switch landed or had already
+   * been cancelled. Only that note is cleared; a refusal written since is left.
+   *
+   * @returns {void}
+   */
+  function closeDemoStroke() {
+    if (!demoLatchOpen) return;
+    demoLatchOpen = false;
+    const { applied } = conditionModel.endStroke();
+    panel.clearQueuedCondition();
+    if (applied === null) return;
+    panel.setCondition(applied);
+    refreshStatus();
   }
 
   /**
@@ -1246,8 +1346,23 @@ export function createTestbed(options = {}) {
       // active condition's own vocabulary rule — the demonstration has to
       // behave exactly as the block will. Nothing is logged, because there is
       // no trial to log it against.
+      //
+      // FR-13 / FR-15: the latch is opened here for exactly that reason. The
+      // block path opens it through `trials.beginStroke`; this path has no
+      // trial, so it calls the model directly. Without it `setCondition` would
+      // see no stroke in flight and land a switch partway through the
+      // demonstration stroke, leaving the guide on the permission it latched at
+      // the press while the panel read the new condition. The latch is closed
+      // in `closeGuideStroke`, on release and on abandonment alike (FR-16).
       strokeActive = false;
-      strokeContext = matchingContextFor(conditionModel.getCondition(), resolution.context);
+      if (demoLatchOpen) closeDemoStroke();
+      const demoLatch = conditionModel.beginStroke({
+        resolvedContext: resolution.context,
+        at: now(),
+      });
+      demoLatchOpen = true;
+      // A-4, read off the same latch the block path reads it off.
+      strokeContext = demoLatch.matchingContext;
       engine.setContext(strokeContext);
       beginGuideStroke(pressedAt);
       eventStartedAt = pressedAt;

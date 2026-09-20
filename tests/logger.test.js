@@ -1,5 +1,5 @@
 /**
- * Session logger and export tests — SRS FR-17 (13 atomic values, 12 always
+ * Session logger and export tests — SRS FR-17 (14 atomic values, 12 always
  * populated), FR-18 (the run ordinal on the questionnaire record), FR-19 (one
  * JSON file, downloaded locally), NFR-07 (consent gate, no PII, nothing over
  * the network); STUDY-PROTOCOL §8 (the field table), §6.3, §9.1, §9.2, §9.3;
@@ -7,7 +7,8 @@
  *
  * The load-bearing assertions:
  *
- *   1. the record is exactly the §8 table       — 13 keys, 12 non-empty
+ *   1. the record is exactly the §8 table       — 14 keys, 12 non-empty, the
+ *      and the two conditional values agree       onset and its cause together
  *   2. an abandoned trial is a *value*, not a   — tokens [], executed 'none',
  *      gap, and is scored incorrect               correct false (Q3, Q4)
  *   3. numbering is continuous across blocks    — never reset (§3.4, §9.2)
@@ -26,8 +27,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  GUIDE_TRIGGER_MID_STROKE,
+  GUIDE_TRIGGER_PRESS_HOLD,
+} from '../src/testbed/guide.js';
+import {
   ALWAYS_POPULATED_FIELDS,
   CONDITIONAL_TRIAL_FIELD,
+  CONDITIONAL_TRIAL_FIELDS,
   CONSENT_NOT_AFFIRMED,
   EXECUTED_NONE,
   PHASE_PRACTICE,
@@ -74,11 +80,15 @@ function consentedLogger(options = {}) {
 /**
  * One well-formed trial input; overrides are merged over it.
  *
+ * Fields 13 and 14 move together: a caller that clears the onset without saying
+ * anything about the trigger means "no guide bloomed", which is both of them
+ * empty, so the fixture cannot hand `recordTrial` a pair that disagrees.
+ *
  * @param {object} [overrides] fields to replace
  * @returns {object} the input for `recordTrial`
  */
 function trialInput(overrides = {}) {
-  return {
+  const input = {
     condition: 'D',
     phase: PHASE_TEST,
     promptedCommand: 'save-image',
@@ -89,20 +99,31 @@ function trialInput(overrides = {}) {
     captureStartAt: 1000,
     releaseAt: 1420,
     guideOnsetAt: 1250,
+    guideTrigger: GUIDE_TRIGGER_MID_STROKE,
     ...overrides,
   };
+  if (
+    (input.guideOnsetAt === null || input.guideOnsetAt === undefined) &&
+    overrides.guideTrigger === undefined
+  ) {
+    input.guideTrigger = null;
+  }
+  return input;
 }
 
 /* ------------------------------------------------------------------ *
- * 1. The record is the protocol §8 table — 13 values, 12 populated
+ * 1. The record is the protocol §8 table — 14 values, 12 populated
  * ------------------------------------------------------------------ */
 
-test('FR-17 is 13 atomic values of which 12 are always populated (Q2 + the Q5 amendment)', () => {
-  assert.equal(TRIAL_FIELDS.length, 13);
+test('FR-17 is 14 atomic values of which 12 are always populated (Q2, Q5 and the trigger)', () => {
+  assert.equal(TRIAL_FIELDS.length, 14);
   assert.equal(ALWAYS_POPULATED_FIELDS.length, 12);
   assert.equal(CONDITIONAL_TRIAL_FIELD, 'guideOnsetAt');
-  assert.ok(!ALWAYS_POPULATED_FIELDS.includes(CONDITIONAL_TRIAL_FIELD));
-  // Protocol §8 table order, field 1 to field 13.
+  assert.deepEqual([...CONDITIONAL_TRIAL_FIELDS], ['guideOnsetAt', 'guideTrigger']);
+  for (const field of CONDITIONAL_TRIAL_FIELDS) {
+    assert.ok(!ALWAYS_POPULATED_FIELDS.includes(field), `${field} is conditional`);
+  }
+  // Protocol §8 table order, field 1 to field 14.
   assert.deepEqual(
     [...TRIAL_FIELDS],
     [
@@ -119,6 +140,7 @@ test('FR-17 is 13 atomic values of which 12 are always populated (Q2 + the Q5 am
       'captureStartAt',
       'releaseAt',
       'guideOnsetAt',
+      'guideTrigger',
     ],
   );
 });
@@ -141,6 +163,7 @@ test('every field is populated with the right value, and nothing else is recorde
   assert.equal(record.captureStartAt, 1000);
   assert.equal(record.releaseAt, 1420);
   assert.equal(record.guideOnsetAt, 1250);
+  assert.equal(record.guideTrigger, GUIDE_TRIGGER_MID_STROKE);
 
   const verdict = validateTrialRecord(record);
   assert.deepEqual([...verdict.missing], []);
@@ -170,9 +193,83 @@ test('the guide onset is the only value that may be empty, where FR-13 allows it
   );
 });
 
+test('field 14 records which kind of bloom raised the guide, or null when none did', () => {
+  const logger = consentedLogger();
+
+  // A press held still before ever crossing FR-01's gate: asked before
+  // attempting anything.
+  const pressHold = logger.recordTrial(
+    trialInput({ guideOnsetAt: 1120, guideTrigger: GUIDE_TRIGGER_PRESS_HOLD }),
+  );
+  assert.equal(pressHold.guideTrigger, GUIDE_TRIGGER_PRESS_HOLD);
+  assert.equal(pressHold.guideOnsetAt, 1120);
+  assert.equal(validateTrialRecord(pressHold).valid, true);
+
+  // A hesitation part-way through a stroke: started, then got stuck.
+  const midStroke = logger.recordTrial(
+    trialInput({ guideOnsetAt: 1310, guideTrigger: GUIDE_TRIGGER_MID_STROKE }),
+  );
+  assert.equal(midStroke.guideTrigger, GUIDE_TRIGGER_MID_STROKE);
+
+  // No guide at all: both conditional values are null, and the record is valid.
+  const unguided = logger.recordTrial(trialInput({ guideOnsetAt: null }));
+  assert.equal(unguided.guideOnsetAt, null);
+  assert.equal(unguided.guideTrigger, null);
+  assert.equal(validateTrialRecord(unguided).valid, true);
+
+  // Guide-absent conditions likewise (FR-13).
+  const absent = logger.recordTrial(
+    trialInput({ condition: 'A', promptedCommand: 'back', guideOnsetAt: null }),
+  );
+  assert.equal(absent.guideTrigger, null);
+});
+
+test('fields 13 and 14 cannot disagree, and no other trigger value is accepted', () => {
+  const logger = consentedLogger();
+
+  assert.throws(
+    () => logger.recordTrial(trialInput({ guideOnsetAt: null, guideTrigger: 'press-hold' })),
+    /conditional on the same guide/,
+  );
+  assert.throws(() => logger.recordTrial(trialInput({ guideTrigger: 'early' })), TypeError);
+  assert.throws(() => logger.recordTrial(trialInput({ guideTrigger: true })), TypeError);
+  assert.equal(logger.getTrialCount(), 0);
+});
+
+test('a session source supplies field 14 for a record path that carries only the onset', () => {
+  let trigger = GUIDE_TRIGGER_PRESS_HOLD;
+  const logger = consentedLogger({ getGuideTrigger: () => trigger });
+
+  // `trial-engine.js` states the onset and nothing about its cause.
+  const first = logger.recordTrial({ ...trialInput(), guideTrigger: undefined });
+  assert.equal(first.guideTrigger, GUIDE_TRIGGER_PRESS_HOLD);
+
+  trigger = GUIDE_TRIGGER_MID_STROKE;
+  const second = logger.recordTrial({ ...trialInput(), guideTrigger: undefined });
+  assert.equal(second.guideTrigger, GUIDE_TRIGGER_MID_STROKE);
+
+  // It is never consulted on a trial that showed no guide.
+  trigger = GUIDE_TRIGGER_MID_STROKE;
+  const unguided = logger.recordTrial({
+    ...trialInput({ guideOnsetAt: null }),
+    guideTrigger: undefined,
+  });
+  assert.equal(unguided.guideTrigger, null);
+
+  // An explicit value wins over the source.
+  trigger = GUIDE_TRIGGER_MID_STROKE;
+  const stated = logger.recordTrial(trialInput({ guideTrigger: GUIDE_TRIGGER_PRESS_HOLD }));
+  assert.equal(stated.guideTrigger, GUIDE_TRIGGER_PRESS_HOLD);
+
+  assert.throws(
+    () => createSessionLogger({ getGuideTrigger: 'press-hold' }),
+    /getGuideTrigger must be a function/,
+  );
+});
+
 test('a record missing or over-filled is caught by the FR-17 check, not waved through', () => {
   assert.equal(validateTrialRecord({}).valid, false);
-  assert.equal(validateTrialRecord({}).absent.length, 13);
+  assert.equal(validateTrialRecord({}).absent.length, 14);
 
   const logger = consentedLogger();
   const record = logger.recordTrial(trialInput());
@@ -785,7 +882,7 @@ test('FR-17 is untouched: the ordinal is not a trial field', () => {
   const logger = consentedLogger();
   const record = logger.recordTrial(trialInput());
 
-  assert.equal(TRIAL_FIELDS.length, 13);
+  assert.equal(TRIAL_FIELDS.length, 14);
   assert.equal(ALWAYS_POPULATED_FIELDS.length, 12);
   assert.ok(!TRIAL_FIELDS.includes('runOrdinal'));
   assert.equal(Object.hasOwn(record, 'runOrdinal'), false);

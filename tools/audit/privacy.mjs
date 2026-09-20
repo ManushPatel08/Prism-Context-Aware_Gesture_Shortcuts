@@ -22,7 +22,12 @@
  *      (`TRIAL_FIELDS`, the command table, the contexts, the conditions, the
  *      instruments, the questionnaire item ids) plus the `P-nn` label and ISO
  *      timestamps. Anything outside them is flagged as free text, because free
- *      text is the only place a name could ever land.
+ *      text is the only place a name could ever land. A field may instead be
+ *      declared **enumerated** (`ENUMERATED_FIELDS`): a closed set of permitted
+ *      values, imported from the module that defines it. An enumerated field is
+ *      *verified*, not exempted — every value seen at that path must be a member
+ *      of its set, and one that is not is a FAIL that names the offending value.
+ *      A negative control injects out-of-set values and proves the check bites.
  *   3. THE GATE. Starting without consent is attempted from five directions —
  *      the panel button, the trial engine, the logger, a refused consent, and a
  *      reload — and every one must fail.
@@ -49,7 +54,9 @@ import { CONTEXTS } from '../../src/engine/context-resolver.js';
 import { VOCABULARY, createDomEffects, getCommand } from '../../src/testbed/commands.js';
 import { CONDITIONS } from '../../src/testbed/conditions.js';
 import { EXPORT_SCHEMA, parseSessionExport } from '../../src/testbed/export.js';
+import { GUIDE_TRIGGERS } from '../../src/testbed/guide.js';
 import {
+  CONDITIONAL_TRIAL_FIELDS,
   CONSENT_NOT_AFFIRMED,
   PHASES,
   TRIAL_FIELDS,
@@ -802,6 +809,77 @@ function allowedStrings() {
   return allowed;
 }
 
+/**
+ * Fields declared with a **closed set of permitted values**.
+ *
+ * This is not an exemption list. A field named here is held to a *stricter*
+ * standard than the free-text heuristic it replaces: the heuristic only asks
+ * "does this string look like a vocabulary word?", whereas an enumerated field
+ * must have **every** value it carries be a member of its declared set, and any
+ * value outside it is a FAIL that prints the offending value.
+ *
+ * The sets are imported from the modules that define them — never retyped —
+ * so a vocabulary that gains a member in source cannot drift away from the one
+ * this audit checks. Nothing here is added to `allowedStrings()`: `press-hold`
+ * is permitted at `trials[].guideTrigger` and nowhere else in the file, so a
+ * trigger name appearing in some other field would still be flagged.
+ *
+ * `nullable` is read from `CONDITIONAL_TRIAL_FIELDS` rather than asserted here,
+ * so FR-17's "conditional" list stays the single source of what may be empty.
+ */
+const ENUMERATED_FIELDS = Object.freeze([
+  {
+    path: 'trials[].guideTrigger',
+    field: 'guideTrigger',
+    values: GUIDE_TRIGGERS,
+    source: 'GUIDE_TRIGGERS, src/testbed/guide.js',
+  },
+]);
+
+/** The declarations above, indexed by field path. */
+const ENUM_BY_PATH = new Map(
+  ENUMERATED_FIELDS.map((entry) => [
+    entry.path,
+    {
+      ...entry,
+      permitted: new Set(entry.values),
+      nullable: CONDITIONAL_TRIAL_FIELDS.includes(entry.field),
+      nullSource: 'CONDITIONAL_TRIAL_FIELDS, src/testbed/logger.js',
+    },
+  ]),
+);
+
+/**
+ * Classify one value of an enumerated field.
+ *
+ * @param {string} path the field path, array indices collapsed to `[]`
+ * @param {unknown} value the value at that path
+ * @returns {{verdict: string, why: string} | null} null when the path is not enumerated
+ */
+function classifyEnumValue(path, value) {
+  const declared = ENUM_BY_PATH.get(path);
+  if (declared === undefined) return null;
+  const set = [...declared.permitted].join(' | ');
+  if (value === null) {
+    return declared.nullable
+      ? {
+          verdict: 'PASS',
+          why: `a null — ${declared.field} is conditional (${declared.nullSource}); no guide bloomed`,
+        }
+      : { verdict: 'FAIL', why: `empty, but ${declared.field} is not a conditional field` };
+  }
+  if (typeof value === 'string' && declared.permitted.has(value)) {
+    return {
+      verdict: 'PASS',
+      why: `verified value by value against the closed set {${set}} declared in ${declared.source}`,
+    };
+  }
+  return {
+    verdict: 'FAIL',
+    why: `${JSON.stringify(value)} is outside the declared set {${set}} (${declared.source})`,
+  };
+}
+
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const PARTICIPANT_LABEL_RE = /^P-\d{2,}$/;
 const EXPORT_LABEL_RE = /^[a-z0-9-]+$/;
@@ -810,12 +888,42 @@ const EXPORT_LABEL_RE = /^[a-z0-9-]+$/;
  * Walk the export and classify every leaf.
  *
  * @param {object} payload the parsed export
- * @returns {object[]} one row per distinct field path
+ * @returns {{fields: object[], enums: object[]}} one row per distinct field
+ *   path, plus one row per declared enumerated field with what it was verified
+ *   against and what was actually seen
  */
 function reviewSchema(payload) {
   const allowed = allowedStrings();
   /** @type {Map<string, object>} */
   const fields = new Map();
+  /** Observations per enumerated path: what turned up, and what fell outside. */
+  const enums = new Map(
+    [...ENUM_BY_PATH.entries()].map(([path, declared]) => [
+      path,
+      { declared, seen: new Map(), nulls: 0, outside: [] },
+    ]),
+  );
+
+  /**
+   * @param {string} path the enumerated field path
+   * @param {unknown} value the value seen there
+   * @param {string} verdict this value's verdict
+   * @returns {void}
+   */
+  function observeEnum(path, value, verdict) {
+    const record = enums.get(path);
+    if (record === undefined) return;
+    if (value === null && verdict === 'PASS') {
+      record.nulls += 1;
+      return;
+    }
+    if (verdict !== 'PASS') {
+      record.outside.push(String(JSON.stringify(value)).slice(0, 40));
+      return;
+    }
+    const key = String(value);
+    record.seen.set(key, (record.seen.get(key) ?? 0) + 1);
+  }
 
   /**
    * @param {string} path the field path, with array indices collapsed to `[]`
@@ -845,6 +953,14 @@ function reviewSchema(payload) {
     // The export stamps itself with the host clock. The value is checked, but
     // it is not printed, so two runs of this tool produce the same bytes.
     const wallClock = path === 'exportedAt' || path === 'exportedAtIso';
+    // A field declared as an enum is checked against its own set — a stronger
+    // test than the free-text heuristic below, and one no other field gets.
+    const enumerated = classifyEnumValue(path, value);
+    if (enumerated !== null) {
+      observeEnum(path, value, enumerated.verdict);
+      note(path, type, String(value).slice(0, 40), enumerated.verdict, enumerated.why);
+      return;
+    }
     if (type === 'string') {
       const text = String(value);
       let verdict = 'FAIL';
@@ -910,12 +1026,98 @@ function reviewSchema(payload) {
   }
 
   visit('', payload);
-  return [...fields.values()].map((field) => ({
-    ...field,
-    type: [...field.types].sort().join(' | '),
-    types: undefined,
-    distinct: [...field.distinct].slice(0, 4).join(' | '),
-  }));
+  return {
+    fields: [...fields.values()].map((field) => ({
+      ...field,
+      type: [...field.types].sort().join(' | '),
+      types: undefined,
+      distinct: [...field.distinct].slice(0, 4).join(' | '),
+    })),
+    enums: [...enums.values()].map((record) => ({
+      path: record.declared.path,
+      set: [...record.declared.permitted].join(' | '),
+      source: record.declared.source,
+      nullable: record.declared.nullable,
+      values: [...record.seen.entries()].map(([value, count]) => `${value} x${count}`).join(', ') || '(none)',
+      nulls: record.nulls,
+      checked: [...record.seen.values()].reduce((sum, count) => sum + count, 0) + record.nulls + record.outside.length,
+      outside: record.outside,
+    })),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * 5b — the negative control: prove the enum check bites
+ * ------------------------------------------------------------------ */
+
+/**
+ * Values no declared set contains. The first is the thing NFR-07 exists to
+ * keep out; the rest are near-misses that a looser check would wave through.
+ */
+const OUT_OF_SET_VALUES = Object.freeze(['Rebecca Whitfield', 'PRESS-HOLD', 'press_hold', '', 7]);
+
+/**
+ * Inject out-of-set values and confirm the checker fails on every one.
+ *
+ * Two levels: each value is put through `classifyEnumValue` directly, and one
+ * is spliced into a copy of the real export and taken through the whole
+ * `reviewSchema` walk, so the end-to-end path is proved and not just the unit.
+ *
+ * @param {object} payload the parsed export from the scripted session
+ * @returns {object[]} one row per injected value
+ */
+function probeEnumGuard(payload) {
+  const rows = [];
+  for (const declared of ENUM_BY_PATH.values()) {
+    for (const value of declared.permitted) {
+      const verdict = classifyEnumValue(declared.path, value)?.verdict ?? '(not enumerated)';
+      rows.push({
+        path: declared.path,
+        injected: JSON.stringify(value),
+        expected: 'PASS',
+        got: verdict,
+        held: verdict === 'PASS',
+        note: 'a declared member of the set',
+      });
+    }
+    const nullVerdict = classifyEnumValue(declared.path, null)?.verdict ?? '(not enumerated)';
+    const nullExpected = declared.nullable ? 'PASS' : 'FAIL';
+    rows.push({
+      path: declared.path,
+      injected: 'null',
+      expected: nullExpected,
+      got: nullVerdict,
+      held: nullVerdict === nullExpected,
+      note: declared.nullable ? `conditional per ${declared.nullSource}` : 'not a conditional field',
+    });
+    for (const value of OUT_OF_SET_VALUES) {
+      const result = classifyEnumValue(declared.path, value);
+      rows.push({
+        path: declared.path,
+        injected: JSON.stringify(value),
+        expected: 'FAIL',
+        got: result?.verdict ?? '(not enumerated)',
+        held: result?.verdict === 'FAIL',
+        note: (result?.why ?? '').slice(0, 64),
+      });
+    }
+  }
+
+  // End to end: a name spliced into a real trial must surface as a FAIL row
+  // carrying the offending value, through the same walk the report prints.
+  const first = ENUMERATED_FIELDS[0];
+  const tampered = JSON.parse(JSON.stringify(payload));
+  tampered.trials[0][first.field] = OUT_OF_SET_VALUES[0];
+  const row = reviewSchema(tampered).fields.find((field) => field.path === first.path);
+  rows.push({
+    path: first.path,
+    injected: `${JSON.stringify(OUT_OF_SET_VALUES[0])} spliced into trials[0]`,
+    expected: 'FAIL',
+    got: row?.verdict ?? '(field vanished)',
+    held: row?.verdict === 'FAIL' && String(row?.why ?? '').includes(OUT_OF_SET_VALUES[0]),
+    note: String(row?.why ?? '').slice(0, 64),
+  });
+  return rows;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1094,6 +1296,55 @@ function print(audit) {
   );
   out.push('');
 
+  out.push('2a. ENUMERATED FIELDS — a closed set declared in source, checked value by value');
+  out.push('');
+  out.push(
+    table(
+      audit.enums.map((row) => ({
+        verdict: row.outside.length === 0 ? 'PASS' : 'FAIL',
+        path: row.path,
+        set: `{${row.set}}`,
+        source: row.source,
+        nullable: row.nullable ? 'null allowed' : 'never null',
+        seen: `${row.checked} values: ${row.values}${row.nulls > 0 ? `, null x${row.nulls}` : ''}`,
+        outside: row.outside.length === 0 ? '0' : `${row.outside.length}: ${row.outside.join(', ')}`,
+      })),
+      ['verdict', 'path', 'set', 'source', 'nullable', 'seen', 'outside'],
+      ['RESULT', 'FIELD', 'PERMITTED SET', 'DECLARED IN', 'EMPTY?', 'VALUES CHECKED', 'OUTSIDE THE SET'],
+    ),
+  );
+  out.push('');
+  out.push(
+    'These fields are not exempt from the PII review — they are held to a stricter rule than the ' +
+      'free-text heuristic: a value outside the set is a FAIL naming the value. Every other string ' +
+      'field keeps the conservative free-text treatment.',
+  );
+  out.push('');
+  out.push('2b. NEGATIVE CONTROL — the same check, fed values it must reject');
+  out.push('');
+  out.push(
+    table(
+      audit.enumProbe.map((row) => ({
+        verdict: row.held ? 'AS EXPECTED' : 'CHECK IS BLIND',
+        path: row.path,
+        injected: row.injected,
+        expected: row.expected,
+        got: row.got,
+        note: row.note,
+      })),
+      ['verdict', 'path', 'injected', 'expected', 'got', 'note'],
+      ['RESULT', 'FIELD', 'VALUE INJECTED', 'EXPECTED', 'GOT', 'WHY'],
+    ),
+  );
+  out.push('');
+  const blind = audit.enumProbe.filter((row) => !row.held);
+  out.push(
+    blind.length === 0
+      ? `${audit.enumProbe.length} injected values classified exactly as required — the enum check fails when it should.`
+      : `${blind.length} injected value(s) were not classified as required: ${blind.map((row) => row.injected).join(', ')}`,
+  );
+  out.push('');
+
   out.push('3. THE CONSENT GATE — starting without consent, from every direction');
   out.push('');
   out.push(
@@ -1131,6 +1382,7 @@ function print(audit) {
 
   out.push(
     `SUMMARY: ${audit.escapes.length} network attempts · ${audit.schema.filter((row) => row.verdict !== 'PASS').length} PII fields · ` +
+      `${audit.enumProbe.filter((row) => !row.held).length} blind enum checks · ` +
       `${audit.consent.filter((row) => !row.blocked).length} consent bypasses · ` +
       `${audit.scan.filter((row) => row.verdict !== 'PASS').length} static findings.`,
   );
@@ -1166,7 +1418,10 @@ if (unknown.length > 0) {
 
 const session = await runFullSession();
 const consent = probeConsentGate();
-const schema = reviewSchema(session.parsed);
+const review = reviewSchema(session.parsed);
+const schema = review.fields;
+const enums = review.enums;
+const enumProbe = probeEnumGuard(session.parsed);
 const scan = staticScan();
 
 const hostCallSummary = [];
@@ -1176,9 +1431,12 @@ for (const call of session.hostCalls) {
   else existing.count += 1;
 }
 
+// A negative control that did not fire is itself a violation: a check that
+// cannot fail proves nothing about the fields it passes.
 const violations =
   escapes.length +
   schema.filter((row) => row.verdict !== 'PASS').length +
+  enumProbe.filter((row) => !row.held).length +
   consent.filter((row) => !row.blocked).length +
   scan.filter((row) => row.verdict !== 'PASS').length +
   (session.loggedTrials === BLOCKS * LOGGED_TRIALS_PER_BLOCK ? 0 : 1);
@@ -1188,6 +1446,8 @@ const audit = {
   session: { ...session, parsed: undefined },
   hostCallSummary,
   schema,
+  enums,
+  enumProbe,
   consent,
   scan,
   violations,

@@ -384,3 +384,111 @@ works once known.
 - Leave it, and treat guide discovery as part of what the familiarization demonstration teaches.
 
 Threshold and requirement changes remain the pilot's call under A-1, not the lead's.
+
+---
+
+## Addendum, 2026-09-20 (X-T11) — the checker now verifies enumerated fields instead of flagging them
+
+**Why this exists: the checker cried wolf on a field that was not a risk.**
+
+X-T6 added FR-17 field 14, `guideTrigger`, to the trial record. The next run of
+`node tools/audit/privacy.mjs` reported **1 violation**:
+
+```
+FAIL  trials[].guideTrigger  null | string  104  null | mid-stroke  free text — a person could be named here
+```
+
+That was a **false positive**. `guideTrigger` holds one of exactly two names — `press-hold` or
+`mid-stroke` — and the audit's own *values seen* column showed nothing else across all 104 records.
+The §2.2 review only knew two categories of string: a member of one of the vocabularies gathered in
+`allowedStrings()`, or free text. A new closed vocabulary that nobody had added to that set landed
+in the second category by default.
+
+**The fix was not an exemption.** Silencing the field would have swapped a false positive for a
+blind spot: a name written into `guideTrigger` by some future bug would then have passed unread.
+An audit that is waved through once is worth nothing, and this one is the evidence for NFR-07.
+
+### The enum check
+
+`privacy.mjs` now has a third category of string field: **enumerated**. `ENUMERATED_FIELDS` declares
+a field path together with the closed set of values it may hold, and the set is **imported from the
+module that defines it** — `GUIDE_TRIGGERS` from `src/testbed/guide.js` — never retyped here, so the
+audit cannot drift from the source. Whether the field may be empty is read from
+`CONDITIONAL_TRIAL_FIELDS` in `src/testbed/logger.js`, so FR-17's own list of conditional values
+stays the single authority on that too.
+
+The rule is **stricter** than the heuristic it replaces, not laxer:
+
+| | Free-text heuristic | Enum check |
+|---|---|---|
+| Passes when | the string is a member of *any* declared vocabulary in the export | *every* value at that path is a member of *this field's* set |
+| `press-hold` in some other field | would pass, had it been added to `allowedStrings()` | still FAILs — the permission is scoped to the path |
+| An unexpected value | "free text — a person could be named here" | FAIL naming the offending value and the set it violated |
+
+Scope is deliberately narrow. **Only fields explicitly declared in `ENUMERATED_FIELDS` are treated
+this way; every other string field keeps the conservative free-text treatment**, and nothing was
+added to `allowedStrings()`, so a trigger name appearing anywhere else in the file would still fail.
+
+### Result — 0 violations, `guideTrigger` PASSing because it was verified
+
+Real output of `node tools/audit/privacy.mjs` (exit 0), §2 row and the new §2a:
+
+```
+PASS  trials[].guideTrigger  null | string  104  null | mid-stroke  verified value by value against
+      the closed set {press-hold | mid-stroke} declared in GUIDE_TRIGGERS, src/testbed/guide.js
+
+2a. ENUMERATED FIELDS — a closed set declared in source, checked value by value
+
+RESULT  FIELD                  PERMITTED SET              DECLARED IN                           EMPTY?        VALUES CHECKED                        OUTSIDE THE SET
+------  ---------------------  -------------------------  ------------------------------------  ------------  ------------------------------------  ---------------
+PASS    trials[].guideTrigger  {press-hold | mid-stroke}  GUIDE_TRIGGERS, src/testbed/guide.js  null allowed  104 values: mid-stroke x20, null x84  0
+```
+
+All **104** values at that path were checked individually: 20 `mid-stroke`, 84 `null` (no guide
+bloomed — the FR-17 conditional case), **0 outside the set**. The field review now covers **62**
+fields rather than the 61 of §2.2, because field 14 joined the record after that section was written.
+
+### Proof that the check bites — the negative control
+
+A check that cannot fail proves nothing, so the tool now injects values it must reject and prints
+the result. Each declared member, `null`, and five out-of-set values go through the classifier
+directly; the last row splices a name into `trials[0].guideTrigger` of the real export and takes it
+through the whole §2 walk, so the end-to-end path is proved and not just the unit:
+
+```
+2b. NEGATIVE CONTROL — the same check, fed values it must reject
+
+RESULT       FIELD                  VALUE INJECTED                              EXPECTED  GOT   WHY
+-----------  ---------------------  ------------------------------------------  --------  ----  ----------------------------------------------------------------
+AS EXPECTED  trials[].guideTrigger  "press-hold"                                PASS      PASS  a declared member of the set
+AS EXPECTED  trials[].guideTrigger  "mid-stroke"                                PASS      PASS  a declared member of the set
+AS EXPECTED  trials[].guideTrigger  null                                        PASS      PASS  conditional per CONDITIONAL_TRIAL_FIELDS, src/testbed/logger.js
+AS EXPECTED  trials[].guideTrigger  "Rebecca Whitfield"                         FAIL      FAIL  "Rebecca Whitfield" is outside the declared set {press-hold | mi
+AS EXPECTED  trials[].guideTrigger  "PRESS-HOLD"                                FAIL      FAIL  "PRESS-HOLD" is outside the declared set {press-hold | mid-strok
+AS EXPECTED  trials[].guideTrigger  "press_hold"                                FAIL      FAIL  "press_hold" is outside the declared set {press-hold | mid-strok
+AS EXPECTED  trials[].guideTrigger  ""                                          FAIL      FAIL  "" is outside the declared set {press-hold | mid-stroke} (GUIDE_
+AS EXPECTED  trials[].guideTrigger  7                                           FAIL      FAIL  7 is outside the declared set {press-hold | mid-stroke} (GUIDE_T
+AS EXPECTED  trials[].guideTrigger  "Rebecca Whitfield" spliced into trials[0]  FAIL      FAIL  "Rebecca Whitfield" is outside the declared set {press-hold | mi
+
+9 injected values classified exactly as required — the enum check fails when it should.
+```
+
+Note the near-misses: `PRESS-HOLD` and `press_hold` are rejected, so a typo or a casing change in
+source cannot quietly satisfy the audit. **A negative-control row that did not behave as required is
+itself counted as a violation** and exits 1 — the checker refuses to certify a check it cannot prove
+still fires. The summary line now reads:
+
+```
+SUMMARY: 0 network attempts · 0 PII fields · 0 blind enum checks · 0 consent bypasses · 0 static findings.
+privacy: NFR-07 holds on every clause tested here.
+```
+
+### For the next reader
+
+- **Adding a field with a closed set?** Declare it in `ENUMERATED_FIELDS` with its set imported from
+  the defining module. Do not add its values to `allowedStrings()` — that would permit them
+  everywhere in the file instead of at the one path where they belong.
+- **Adding a genuinely open string field?** It will FAIL, and it should: NFR-07's structural
+  guarantee is that no free-text value ever reaches the export.
+- Output remains deterministic (two runs diff clean). `npm run verify` exits 0 — **665 tests**.
+  No file under `src/` was changed by this task.

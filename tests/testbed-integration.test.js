@@ -1779,3 +1779,437 @@ test('FR-04 is untouched by the cancel: a wavering descent is still one D', () =
     harness.app.destroy();
   }
 });
+
+/* ------------------------------------------------------------------ *
+ * FR-13 on the *wired* path, under press-and-hold (X-T8)
+ *
+ * `guide.test.js` already proves FR-13 of the renderer in isolation. What it
+ * cannot prove is the wiring that came after it: FR-10 amended so the dwell
+ * runs from the press rather than from FR-01's arm, and `main.js` now calls
+ * `beginGuideStroke` at `pointerdown` on **two** paths —
+ *
+ *   the block path         `trials.beginStroke` opens the condition model's
+ *                          per-stroke latch first, so `isGuideAllowed` reads
+ *                          the latched condition;
+ *   the demonstration path (protocol §6.1, no block running) that latch is
+ *                          never opened, so `isGuideAllowed` falls through to
+ *                          the *active* condition.
+ *
+ * Everything below drives the real testbed through the shim. "No guide" is
+ * asserted as `createElement` was never called — the standard `guide.test.js`
+ * holds the renderer to, because "hidden" is not "never created".
+ * ------------------------------------------------------------------ */
+
+/**
+ * Count every element the app creates from here on. Only the guide renderer
+ * and the pruner call `createElement` during a stroke — the panel writes into
+ * markup that already exists, and the recording effects build no DOM — so a
+ * count of zero across a press-and-hold is FR-13's "never created", exactly.
+ *
+ * @param {object} harness the testbed harness
+ * @returns {{created: object[], restore: Function}} the counter
+ */
+function countCreatedElements(harness) {
+  const doc = harness.doc;
+  const original = doc.createElement;
+  /** @type {object[]} */
+  const created = [];
+  doc.createElement = (tag) => {
+    const element = original(tag);
+    created.push(element);
+    return element;
+  };
+  return {
+    created,
+    restore() {
+      doc.createElement = original;
+    },
+  };
+}
+
+/**
+ * Bring a session up to the point of a press, on whichever press path is asked
+ * for.
+ *
+ * @param {string} condition the condition to run under
+ * @param {boolean} inBlock whether a block is running (the `trials.beginStroke`
+ *   latch path) or not (the §6.1 demonstration path)
+ * @returns {object} the harness
+ */
+function armedSession(condition, inBlock) {
+  const harness = createHarness();
+  harness.consent();
+  harness.identify(3);
+  harness.selectCondition(condition);
+  if (inBlock) {
+    harness.doc.getElementById('practice-count').value = '4';
+    harness.doc.getElementById('practice-count').fire('change');
+    harness.click('start-practice');
+  }
+  // The two paths are told apart by exactly this, in `handlePress`.
+  assert.equal(
+    harness.app.trials.getPrompt() !== null,
+    inBlock,
+    inBlock ? 'a block must be running' : 'no block may be running',
+  );
+  return harness;
+}
+
+/** The press point every hold below starts from — the guide's only anchor. */
+const HOLD_POINT = Object.freeze({ x: 300, y: 300 });
+
+test('FR-13: a press held past the dwell creates nothing at all in A and C, on both press paths', () => {
+  for (const condition of ['A', 'C']) {
+    for (const inBlock of [false, true]) {
+      const where = `${condition} ${inBlock ? 'in a block' : 'demonstrating'}`;
+      const harness = armedSession(condition, inBlock);
+      const { app } = harness;
+
+      try {
+        const counter = countCreatedElements(harness);
+
+        // Press and hold: the button goes down and the pointer never moves, so
+        // FR-01 never arms. FR-10 as amended runs its window from here.
+        harness.hold(harness.surface, HOLD_POINT);
+
+        // The condition model answers from the stroke's own latch, and since
+        // X-T9 both press paths open one: the demonstration path opens it
+        // directly, the block path through `trials.beginStroke`. Either way the
+        // answer is no.
+        assert.equal(app.conditionModel.isStrokeInFlight(), true, where);
+        assert.equal(app.conditionModel.isGuideAllowed(), false, where);
+        assert.equal(app.guide.isGuideAllowed(), false, where);
+
+        // FR-13: no timer is armed, so nothing can ever ask for a layer.
+        assert.equal(harness.isDwellArmed(), false, `${where}: no dwell timer is armed`);
+
+        // Hold far past the 250 ms — the injected timer makes the wait free,
+        // and `dwell` fires whatever is pending until something blooms.
+        assert.equal(harness.dwell(500), false, `${where}: nothing blooms, however long`);
+        assert.equal(app.guide.isVisible(), false, where);
+        assert.equal(app.guide.getLayer(), null, where);
+        assert.equal(harness.guideLayers().length, 0, where);
+        assert.deepEqual(app.guide.getEntries(), [], where);
+        assert.deepEqual(app.pruner.getEntries(), [], where);
+
+        // The evidence FR-13 actually asks for: not hidden — never built.
+        assert.equal(
+          counter.created.length,
+          0,
+          `${where}: ${counter.created.length} elements were created during a guide-off hold`,
+        );
+
+        // Releasing on the spot leaves FR-02 intact and still builds nothing.
+        harness.release(HOLD_POINT, harness.surface);
+        assert.equal(counter.created.length, 0, `${where}: nothing is built on release either`);
+        assert.equal(harness.guideLayers().length, 0, where);
+        counter.restore();
+      } finally {
+        app.destroy();
+      }
+    }
+  }
+});
+
+test('the positive control: B and D do bloom on the same held press, on both press paths', () => {
+  for (const condition of ['B', 'D']) {
+    for (const inBlock of [false, true]) {
+      const where = `${condition} ${inBlock ? 'in a block' : 'demonstrating'}`;
+      const harness = armedSession(condition, inBlock);
+      const { app } = harness;
+
+      try {
+        const counter = countCreatedElements(harness);
+        harness.hold(harness.surface, HOLD_POINT);
+
+        assert.equal(app.conditionModel.isGuideAllowed(), true, where);
+        assert.equal(harness.isDwellArmed(), true, `${where}: the dwell timer is armed at press`);
+        assert.equal(harness.dwell(), true, `${where}: the held press blooms the guide`);
+        assert.equal(harness.guideLayers().length, 1, `${where}: exactly one layer`);
+        assert.ok(
+          counter.created.length > 0,
+          `${where}: a bloom must create elements, or the FR-13 check above proves nothing`,
+        );
+
+        // …anchored at the press point, untouched by the hold (DECISIONS OQ-1).
+        assert.equal(harness.guideLayers()[0].style.left, `${HOLD_POINT.x}px`, where);
+        counter.restore();
+        harness.release(HOLD_POINT, harness.surface);
+      } finally {
+        app.destroy();
+      }
+    }
+  }
+});
+
+test('a stroke begun in A or C never blooms, even if the condition is switched mid-hold', () => {
+  for (const [from, to] of [['A', 'B'], ['C', 'D']]) {
+    for (const inBlock of [false, true]) {
+      const where = `${from} to ${to}, ${inBlock ? 'in a block' : 'demonstrating'}`;
+      const harness = armedSession(from, inBlock);
+      const { app } = harness;
+
+      try {
+        harness.hold(harness.surface, HOLD_POINT);
+        const counter = countCreatedElements(harness);
+
+        // The operator moves the panel to a guide-on condition with the button
+        // still down. It lands on neither path: outside a block the stroke's
+        // own latch defers it to the release (FR-15), inside one it is held
+        // back for the §9.2 confirmation.
+        harness.selectCondition(to);
+        assert.equal(
+          app.conditionModel.getCondition(),
+          from,
+          `${where}: no switch lands partway through a stroke, on either path`,
+        );
+
+        // Either way the stroke keeps the permission it was latched with: no
+        // timer was armed at the press, so there is nothing that could fire.
+        assert.equal(harness.isDwellArmed(), false, `${where}: still no dwell timer`);
+        assert.equal(harness.dwell(500), false, `${where}: no bloom`);
+        assert.equal(harness.guideLayers().length, 0, where);
+        assert.equal(app.guide.getLayer(), null, where);
+        assert.equal(counter.created.length, 0, `${where}: nothing was created`);
+        counter.restore();
+        harness.release(HOLD_POINT, harness.surface);
+
+        // FR-15 is unaffected by the deferral: outside a block the switch lands
+        // the moment the stroke ends. Inside one it is still waiting on the
+        // §9.2 confirmation, which this test never gives.
+        assert.equal(
+          app.conditionModel.getCondition(),
+          inBlock ? from : to,
+          `${where}: the deferred switch lands at the release`,
+        );
+      } finally {
+        app.destroy();
+      }
+    }
+  }
+});
+
+test('inside a block, a mid-stroke switch to A or C is refused, so no logged trial can flip', () => {
+  for (const [from, to] of [['B', 'A'], ['D', 'C']]) {
+    const harness = armedSession(from, true);
+    const { app } = harness;
+
+    try {
+      harness.hold(harness.surface, HOLD_POINT);
+      assert.notEqual(app.trials.getPrompt(), null);
+
+      harness.selectCondition(to);
+      // FR-15 / §9.2: a block in progress does not change condition on a click.
+      // This is what keeps the guide-off cells honest *in the data* — a logged
+      // stroke cannot be re-labelled while it is still in flight.
+      assert.equal(app.conditionModel.getCondition(), from);
+      assert.equal(app.isBlockRunning(), true);
+      assert.equal(app.conditionModel.getStroke().condition, from);
+      assert.equal(app.conditionModel.getStroke().guideAllowed, true);
+
+      // So the bloom that follows is a bloom under `from`, which is correct.
+      assert.equal(harness.dwell(), true);
+      harness.release(HOLD_POINT, harness.surface);
+
+      const trial = app.logger.getTrials().at(-1) ?? null;
+      if (trial !== null) assert.equal(trial.condition, from, 'logged under the latched condition');
+    } finally {
+      app.destroy();
+    }
+  }
+});
+
+test('outside a block, a mid-hold switch to A or C is deferred, so the stroke keeps its own guide', () => {
+  // ------------------------------------------------------------------
+  // X-T9 closed the FR-13 hole X-T8 recorded here. The hole was not that a
+  // guide bloomed — it was that the guide bloomed on a latch the *model* had
+  // already contradicted, because the demonstration path opened no latch at
+  // all and so let a switch land partway through a stroke.
+  //
+  // WHAT CHANGED (src/testbed/main.js, `handlePress` / `closeGuideStroke`)
+  //   The demonstration branch now calls `conditionModel.beginStroke` at the
+  //   press and `conditionModel.endStroke` at the release or abandonment — the
+  //   two halves `trial-engine.js` performs for a trial stroke. With the latch
+  //   open, `setCondition` defers (conditions.js :493) instead of applying, so
+  //   the stroke keeps the condition it was latched with on *both* press paths
+  //   and the deferred switch lands when the stroke ends (FR-15).
+  //
+  // WHY THE GUIDE STILL BLOOMS HERE
+  //   Because the stroke is still running under B (or D) and the panel says so:
+  //   the model, the status line and the screen now agree for the whole stroke,
+  //   which is exactly what they did not do before. Re-reading permission at
+  //   bloom time would be the other kind of fix, and it would break the test
+  //   above — a stroke begun in A or C must never bloom, however the panel
+  //   moves mid-hold. Latch discipline is the one rule, in both directions.
+  // ------------------------------------------------------------------
+  for (const [from, to] of [['B', 'A'], ['D', 'C']]) {
+    const harness = armedSession(from, false);
+    const { app } = harness;
+
+    try {
+      harness.hold(harness.surface, HOLD_POINT);
+      assert.equal(harness.isDwellArmed(), true, 'the guide-on press armed the dwell');
+      assert.equal(app.conditionModel.isStrokeInFlight(), true, 'the press opened the latch');
+
+      const counter = countCreatedElements(harness);
+      harness.selectCondition(to);
+
+      // The switch is queued behind the stroke, not live.
+      assert.equal(app.conditionModel.getCondition(), from, 'the stroke keeps its condition');
+      assert.equal(app.conditionModel.getPendingCondition(), to, 'the switch is queued');
+
+      // The disagreement X-T8 reported is gone: the model's answer and the
+      // renderer's latch are the same answer, taken at the same press.
+      assert.equal(app.conditionModel.isGuideAllowed(), true, 'the model still says guide');
+      assert.equal(app.guide.isGuideAllowed(), true, 'and so does the stroke latch');
+
+      // So the bloom that follows is a bloom under `from`, which is correct —
+      // the same reading the block path gives on the same mid-stroke switch.
+      assert.equal(harness.dwell(), true, `the guide blooms under condition ${from}`);
+      assert.equal(app.guide.isVisible(), true, 'the guide is on screen');
+      assert.equal(harness.guideLayers().length, 1, `exactly one layer, in condition ${from}`);
+      assert.ok(counter.created.length > 0, 'a bloom creates elements');
+      counter.restore();
+
+      // The release ends the stroke: the guide goes, and the queued switch
+      // lands there and only there (FR-15, FR-16).
+      harness.release(HOLD_POINT, harness.surface);
+      assert.equal(harness.guideLayers().length, 0);
+      assert.equal(app.guide.getLayer(), null);
+      assert.equal(app.conditionModel.isStrokeInFlight(), false, 'the latch closed');
+      assert.equal(app.conditionModel.getCondition(), to, 'the deferred switch landed');
+      assert.equal(app.conditionModel.getPendingCondition(), null, 'and nothing is left queued');
+      assert.equal(app.conditionModel.isGuideAllowed(), false, `no guide in condition ${to}`);
+
+      // And the next demonstration press runs under the condition that landed:
+      // no timer is armed, so nothing can ask for a layer (FR-13).
+      harness.hold(harness.surface, HOLD_POINT);
+      assert.equal(harness.isDwellArmed(), false, `no dwell timer in condition ${to}`);
+      assert.equal(harness.dwell(500), false, `no bloom in condition ${to}`);
+      harness.release(HOLD_POINT, harness.surface);
+    } finally {
+      app.destroy();
+    }
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * A QUEUED CONDITION SWITCH IS VISIBLE (X-T10)
+ *
+ * X-T9 made a mid-demonstration switch defer to the end of the stroke, which
+ * is the correct behaviour. What it left behind was a silent disagreement on
+ * screen: the radio jumps to the requested letter, the status line still reads
+ * the latched one, and nothing says why. This project has shipped that shape
+ * of defect twice — a banner stuck on a finished block's prompt, and a refusal
+ * rendered off-screen from its button — so the deferral now explains itself,
+ * in the one message region beneath the block controls (P3-T10), and takes
+ * itself down when the switch lands.
+ * ------------------------------------------------------------------ */
+
+test('a switch queued behind a demonstration stroke says so, and the note clears when it lands', () => {
+  for (const [from, to] of [['B', 'A'], ['A', 'D']]) {
+    const where = `${from} to ${to}`;
+    const harness = armedSession(from, false);
+    const { app, doc } = harness;
+    const message = doc.getElementById('panel-message');
+
+    try {
+      // Between strokes the switch applies at once, so there is nothing to
+      // explain and nothing is said (criterion 2).
+      assert.equal(app.conditionModel.getCondition(), from, where);
+      assert.equal(harness.text('panel-message'), '', `${where}: an immediate switch is silent`);
+      assert.equal(message.hidden, true, `${where}: and shows nothing`);
+
+      // Now the operator is demonstrating (protocol §6.1) and switches mid-hold.
+      harness.hold(harness.surface, HOLD_POINT);
+      assert.equal(app.conditionModel.isStrokeInFlight(), true, `${where}: the latch is open`);
+      harness.selectCondition(to);
+
+      // The deferral itself is X-T9's and is unchanged.
+      assert.equal(app.conditionModel.getCondition(), from, `${where}: the stroke keeps its own`);
+      assert.equal(app.conditionModel.getPendingCondition(), to, `${where}: the switch is queued`);
+
+      // And it is now *said*, in the region beneath the block controls, naming
+      // the condition running now, the one queued, and when it lands.
+      const note = harness.text('panel-message');
+      assert.equal(message.hidden, false, `${where}: the note is showing`);
+      assert.equal(message.getAttribute('aria-hidden'), null, `${where}: not hidden from AT`);
+      assert.ok(note.includes(`Condition ${to} is queued`), `${where}: which is queued`);
+      assert.ok(note.includes(`keeps condition ${from}`), `${where}: which is running now`);
+      assert.match(note, /stroke ends/, `${where}: when the queued one lands`);
+
+      // F-1: this is condition state and nothing else. No correctness, ever.
+      assert.equal(/correct|incorrect|wrong|right|score|✓|✗/i.test(note), false, where);
+
+      // The release lands the switch — and the note goes with it (criterion 2).
+      harness.release(HOLD_POINT, harness.surface);
+      assert.equal(app.conditionModel.getCondition(), to, `${where}: the switch landed`);
+      assert.equal(app.conditionModel.getPendingCondition(), null, where);
+      assert.equal(harness.text('panel-message'), '', `${where}: the note cleared`);
+      assert.equal(message.hidden, true, `${where}: and the region is hidden again`);
+      assert.equal(app.panel.getQueuedConditionMessage(), null, where);
+    } finally {
+      app.destroy();
+    }
+  }
+});
+
+test('re-selecting the running condition mid-stroke cancels the queued switch and its note', () => {
+  const harness = armedSession('B', false);
+  const { app, doc } = harness;
+  const message = doc.getElementById('panel-message');
+
+  try {
+    harness.hold(harness.surface, HOLD_POINT);
+    harness.selectCondition('D');
+    assert.equal(app.conditionModel.getPendingCondition(), 'D', 'queued');
+    assert.notEqual(harness.text('panel-message'), '', 'and announced');
+
+    // conditions.js: re-selecting the condition in flight cancels the queue
+    // rather than queueing a no-op. Nothing is then waiting, so nothing is said.
+    harness.selectCondition('B');
+    assert.equal(app.conditionModel.getPendingCondition(), null, 'the queue is cancelled');
+    assert.equal(harness.text('panel-message'), '', 'the note went with it');
+    assert.equal(message.hidden, true);
+
+    harness.release(HOLD_POINT, harness.surface);
+    assert.equal(app.conditionModel.getCondition(), 'B', 'and nothing landed at the release');
+  } finally {
+    app.destroy();
+  }
+});
+
+test('the queued note shares the one message region, loses to a refusal, and meets AA', () => {
+  const harness = armedSession('B', false);
+  const { app, doc } = harness;
+  const message = doc.getElementById('panel-message');
+
+  try {
+    harness.hold(harness.surface, HOLD_POINT);
+    harness.selectCondition('D');
+    assert.equal(message.getAttribute('data-kind'), 'info', 'a note, not a refusal');
+
+    // One surface, not two: a refusal written while the note is up replaces it
+    // and survives the release, rather than being wiped by the clear-up.
+    app.panel.setMessage('No block is running.', 'error');
+    assert.equal(message.getAttribute('data-kind'), 'error');
+    harness.release(HOLD_POINT, harness.surface);
+    assert.equal(harness.text('panel-message'), 'No block is running.', 'the refusal stands');
+    assert.equal(app.conditionModel.getCondition(), 'D', 'and the switch still landed');
+
+    // The panel invented no second status surface for this (criterion 3).
+    assert.equal((INDEX_HTML.match(/aria-live=/g) ?? []).length > 0, true);
+    assert.match(code(PANEL_SOURCE), /renderMessage\(queuedConditionMessage, 'info'\)/);
+    assert.equal(/getElementById|querySelector/.test(code(PANEL_SOURCE)), false);
+  } finally {
+    app.destroy();
+  }
+
+  // NFR-06: the note's own colours, taken from the rule it is styled by.
+  const css = readFileSync(resolve(PROJECT_ROOT, 'src/testbed/testbed.css'), 'utf8');
+  const rule = INDEX_HTML.match(/\.panel-message,[\s\S]*?\{[^}]*\}/);
+  assert.notEqual(rule, null, 'the base message rule exists');
+  const token = (name) => css.match(new RegExp(name + ':\\s*(#[0-9a-f]{6})'))[1];
+  const ratio = contrastRatio(token('--ink'), token('--quote'));
+  assert.ok(ratio >= 4.5, `the note is only ${ratio.toFixed(2)}:1`);
+});

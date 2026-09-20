@@ -3,15 +3,18 @@
  * snapshot the export serialises (SRS FR-17, FR-18, FR-19, NFR-07;
  * STUDY-PROTOCOL §8, §9.2, §9.3; DECISIONS Q2 + its Q5 amendment, Q3, Q4, Q9).
  *
- * THE RECORD IS THIRTEEN ATOMIC VALUES, TWELVE ALWAYS POPULATED
+ * THE RECORD IS FOURTEEN ATOMIC VALUES, TWELVE ALWAYS POPULATED
  *
- * FR-17 enumerates ten items, but its tenth expands to three timestamps and the
- * approved trial-phase amendment adds one more field: **13 atomic values, of
- * which 12 are always populated**. Guide onset is the only conditional one
- * (DECISIONS Q2, superseded by Q5 — anything still quoting 12/11 is stale).
- * `TRIAL_FIELDS` lists them in STUDY-PROTOCOL §8 table order, and a record has
- * exactly those keys — no more, no fewer, so an inspection of the exported file
- * against §8 is a key-by-key comparison.
+ * FR-17 enumerates ten items, but its tenth expands to three timestamps, the
+ * approved trial-phase amendment adds one field and the approved guide-trigger
+ * amendment adds one more: **14 atomic values, of which 12 are always
+ * populated**. The two conditional ones are guide onset and the guide trigger,
+ * and they are conditional on the same thing — a guide having bloomed — so they
+ * are empty together and populated together, never one without the other
+ * (DECISIONS Q2, superseded by Q5 — anything still quoting 13/12 or 12/11 is
+ * stale). `TRIAL_FIELDS` lists them in STUDY-PROTOCOL §8 table order, and a
+ * record has exactly those keys — no more, no fewer, so an inspection of the
+ * exported file against §8 is a key-by-key comparison.
  *
  *   #   field              §8 name                     populated
  *   1   participantId      Participant ID              always (an index — no PII)
@@ -27,6 +30,17 @@
  *   11  captureStartAt     Timestamp — capture start   always
  *   12  releaseAt          Timestamp — button release  always
  *   13  guideOnsetAt       Timestamp — guide onset     CONDITIONAL (null allowed)
+ *   14  guideTrigger       Guide trigger               CONDITIONAL (null allowed)
+ *
+ * WHY THE GUIDE BLOOMED (field 14). Two different events raise the guide and
+ * they mean opposite things about the participant: `press-hold` — the dwell ran
+ * from the press, before FR-01's capture armed — says they did not know what to
+ * do before attempting anything, while `mid-stroke` says they started and then
+ * got stuck. The project's central claim is that feedforward is *enabling*
+ * rather than a training wheel, and the first reading supports it directly, so
+ * the cause is recorded beside the onset rather than inferred later: once the
+ * sessions have run it is unrecoverable. The vocabulary is `guide.js`'s
+ * `GUIDE_TRIGGERS`, because the renderer is what decides it.
  *
  * "NON-EMPTY" (DECISIONS Q3). Non-empty means *present and carrying a defined
  * value*. An abandoned trial logs an explicit empty token array `[]` — a value,
@@ -62,9 +76,9 @@
  *
  * The trial record does **not** get the field. FR-17 and FR-18 are separate
  * requirements; FR-17 already separates two runs by its continuous trial
- * numbering (above, UC-05 alt. 2a), and adding a fourteenth value would change
- * the approved 13/12 count that this file, the protocol §8 table and the FR-17
- * VRM row all state. Only the FR-18 amendment is approved.
+ * numbering (above, UC-05 alt. 2a), and adding it would change the approved
+ * 14/12 count that this file, the protocol §8 table and the FR-17 VRM row all
+ * state. Only the FR-18 amendment is approved.
  *
  * CONSENT AND PRIVACY (NFR-07). Nothing is logged until consent is recorded by
  * explicit affirmative action: `recordTrial` refuses outright. The participant
@@ -79,6 +93,7 @@ import { DIRECTIONS } from '../engine/tokenizer.js';
 import { CONTEXTS } from '../engine/context-resolver.js';
 import { getCommand } from './commands.js';
 import { isCondition, isGuideAllowed } from './conditions.js';
+import { GUIDE_TRIGGERS } from './guide.js';
 
 // --- vocabulary of the record ----------------------------------------------
 
@@ -96,7 +111,7 @@ export const PHASES = Object.freeze([PHASE_PRACTICE, PHASE_TEST]);
 export const EXECUTED_NONE = 'none';
 
 /**
- * The 13 atomic values, in STUDY-PROTOCOL §8 table order. A trial record has
+ * The 14 atomic values, in STUDY-PROTOCOL §8 table order. A trial record has
  * exactly these keys.
  *
  * @type {ReadonlyArray<string>}
@@ -115,9 +130,24 @@ export const TRIAL_FIELDS = Object.freeze([
   'captureStartAt',
   'releaseAt',
   'guideOnsetAt',
+  'guideTrigger',
 ]);
 
-/** FR-17's only conditional value — empty in A/C and on unguided strokes. */
+/**
+ * FR-17's two conditional values — empty in A/C and on unguided strokes, and
+ * empty *together*: both are conditional on a guide having bloomed, so a record
+ * carrying one without the other is malformed.
+ *
+ * @type {ReadonlyArray<string>}
+ */
+export const CONDITIONAL_TRIAL_FIELDS = Object.freeze(['guideOnsetAt', 'guideTrigger']);
+
+/**
+ * The onset, on its own: the conditional value a reader reaches for first, and
+ * the one `tools/replay/replay.mjs` audits a session by. Kept as its own export
+ * so that audit did not have to change when field 14 joined it; use
+ * `CONDITIONAL_TRIAL_FIELDS` for "everything that may be empty".
+ */
 export const CONDITIONAL_TRIAL_FIELD = 'guideOnsetAt';
 
 /**
@@ -126,7 +156,7 @@ export const CONDITIONAL_TRIAL_FIELD = 'guideOnsetAt';
  * @type {ReadonlyArray<string>}
  */
 export const ALWAYS_POPULATED_FIELDS = Object.freeze(
-  TRIAL_FIELDS.filter((field) => field !== CONDITIONAL_TRIAL_FIELD),
+  TRIAL_FIELDS.filter((field) => !CONDITIONAL_TRIAL_FIELDS.includes(field)),
 );
 
 /**
@@ -148,7 +178,8 @@ export const TRIAL_FIELD_LABELS = Object.freeze({
   strokePath: 'Raw stroke path',
   captureStartAt: 'Timestamp — capture start',
   releaseAt: 'Timestamp — button release',
-  guideOnsetAt: 'Timestamp — guide onset (the only conditional value)',
+  guideOnsetAt: 'Timestamp — guide onset (conditional)',
+  guideTrigger: 'Guide trigger — press-hold or mid-stroke (conditional)',
 });
 
 /** `recordConsent` refused the record: no explicit affirmative action. */
@@ -361,7 +392,7 @@ function requireStrokePath(path, where) {
 }
 
 /**
- * Check a record against FR-17 the way the VRM row does: all 13 values present,
+ * Check a record against FR-17 the way the VRM row does: all 14 values present,
  * the 12 always-populated ones non-empty, nothing else in the record.
  *
  * @param {unknown} record a trial record
@@ -399,6 +430,8 @@ export function validateTrialRecord(record) {
  * @property {number} captureStartAt when the stroke was latched
  * @property {number} releaseAt when the button came up
  * @property {number | null} guideOnsetAt first permitted guide, or null
+ * @property {string | null} guideTrigger what raised it — `press-hold` or
+ *   `mid-stroke` — null exactly when `guideOnsetAt` is null
  */
 
 /**
@@ -410,14 +443,28 @@ export function validateTrialRecord(record) {
  * @param {number | string} [options.participantId] the participant index
  * @param {number | string} [options.orderingIndex] the ordering index 1–4
  * @param {() => number} [options.now=defaultNow] injectable clock
+ * @param {() => (string | null)} [options.getGuideTrigger] FR-17 field 14 for the
+ *   trial being written, for a caller whose record path carries the onset but not
+ *   its cause (`trial-engine.js` reads the condition model's latch, which holds
+ *   only the onset). Consulted **only** when a guide bloomed and `recordTrial`
+ *   was given no explicit `guideTrigger`; `main.js` wires it to the renderer's
+ *   show detail, latched for the stroke
  * @returns {object} the frozen logger
  */
 export function createSessionLogger(options = {}) {
   const settings = options === null || typeof options !== 'object' ? {} : options;
-  const { participantId = null, orderingIndex = null, now = defaultNow } = settings;
+  const {
+    participantId = null,
+    orderingIndex = null,
+    now = defaultNow,
+    getGuideTrigger,
+  } = settings;
 
   if (typeof now !== 'function') {
     throw new TypeError('createSessionLogger: now must be a function');
+  }
+  if (getGuideTrigger !== undefined && typeof getGuideTrigger !== 'function') {
+    throw new TypeError('createSessionLogger: getGuideTrigger must be a function');
   }
 
   let participant =
@@ -601,8 +648,9 @@ export function createSessionLogger(options = {}) {
      * the fact: a condition switched mid-block would otherwise be attributed to
      * a trial that did not run under it.
      *
-     * @param {object} input the 11 caller-supplied values; `trialNumber`,
-     *   `participantId` and `correct` are owned by the logger
+     * @param {object} input the 12 caller-supplied values; `trialNumber`,
+     *   `participantId` and `correct` are owned by the logger, and
+     *   `guideTrigger` may be left to the session's `getGuideTrigger` source
      * @returns {TrialRecord} the frozen record, as written
      */
     recordTrial(input = {}) {
@@ -656,6 +704,28 @@ export function createSessionLogger(options = {}) {
         );
       }
 
+      // Field 14, beside the onset and conditional on the same thing. A trial
+      // with no guide carries null for both; a bloom that reported a cause
+      // carries it. The caller states it, or the session's own source supplies
+      // it for a record path that does not carry it that far.
+      const suppliedTrigger =
+        source.guideTrigger === undefined && guideOnsetAt !== null && getGuideTrigger !== undefined
+          ? getGuideTrigger()
+          : source.guideTrigger;
+      const guideTrigger =
+        suppliedTrigger === undefined || suppliedTrigger === null ? null : suppliedTrigger;
+      if (guideTrigger !== null && !GUIDE_TRIGGERS.includes(guideTrigger)) {
+        throw new TypeError(
+          `recordTrial: guideTrigger must be one of ${GUIDE_TRIGGERS.join(', ')}`,
+        );
+      }
+      if (guideTrigger !== null && guideOnsetAt === null) {
+        throw new TypeError(
+          'recordTrial: guideTrigger and guideOnsetAt are conditional on the same guide, ' +
+            'so a trigger cannot be recorded on a trial that never showed one',
+        );
+      }
+
       // DECISIONS Q4: scored here, never taken from the caller, so an abandoned
       // or unmatched trial is always incorrect.
       const correct =
@@ -681,6 +751,7 @@ export function createSessionLogger(options = {}) {
         captureStartAt,
         releaseAt,
         guideOnsetAt,
+        guideTrigger,
       });
 
       nextTrialNumber += 1;

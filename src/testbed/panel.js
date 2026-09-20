@@ -41,6 +41,19 @@
  * past. The element carries `role="status"` and `aria-live="polite"`, so the
  * refusal is announced as well as shown (NFR-06), and it is hidden while empty.
  *
+ * A QUEUED CONDITION SWITCH IS SHOWN THERE TOO (X-T10)
+ *
+ * A switch asked for during a §6.1 demonstration stroke is deferred by the
+ * model to the end of that stroke (`conditions.js`), and the radio moves to the
+ * requested letter at once. Two letters are then on screen — the radio's and
+ * the status line's — and without a word of explanation the operator cannot
+ * tell which one the system is in. `setQueuedCondition()` says it plainly, in
+ * the **same** region, so there is still exactly one message surface; it names
+ * the condition running now, the one queued, and when the queued one lands.
+ * `clearQueuedCondition()` removes it when the switch lands or is cancelled,
+ * and removes *only* that message — a refusal written over it by `setMessage()`
+ * is left alone. Nothing here reports correctness, in any form (F-1).
+ *
  * COUNTERBALANCING (FR-20, STUDY-PROTOCOL §5, §5.1; F-4)
  *
  * The Williams square is **not** defined here. Study design belongs to
@@ -256,6 +269,8 @@ export function createExperimenterPanel(options = {}) {
   let blockRunning = false;
   let recoveryExpansions = 0;
   let pendingCondition = null;
+  /** @type {string | null} the X-T10 queued-switch note, while it is the one on screen */
+  let queuedConditionMessage = null;
   let condition = CONDITION_IDS[0];
   let practiceCount = clampInteger(
     elements.practiceCount?.value,
@@ -305,7 +320,7 @@ export function createExperimenterPanel(options = {}) {
   }
 
   /**
-   * Render the panel's one message, beside the block controls (P3-T10). The
+   * Paint the panel's one message, beside the block controls (P3-T10). The
    * `kind` drives the styling: an `error` is a bold, high-contrast refusal,
    * not a grey line (NFR-06).
    *
@@ -313,7 +328,7 @@ export function createExperimenterPanel(options = {}) {
    * @param {string} [kind] `info` or `error`
    * @returns {void}
    */
-  function setMessage(text, kind = 'info') {
+  function renderMessage(text, kind = 'info') {
     setText(elements.panelMessage, text);
     setAttr(elements.panelMessage, 'data-kind', text ? kind : 'none');
     setHidden(elements.panelMessage, text === '');
@@ -324,6 +339,54 @@ export function createExperimenterPanel(options = {}) {
     if (text !== '' && typeof elements.panelMessage?.scrollIntoView === 'function') {
       elements.panelMessage.scrollIntoView({ block: 'nearest' });
     }
+  }
+
+  /**
+   * The session's message sink (P3-T10). Anything written here supersedes a
+   * queued-switch note, and the note is then no longer this region's to clear.
+   *
+   * @param {string} text the message, empty to clear
+   * @param {string} [kind] `info` or `error`
+   * @returns {void}
+   */
+  function setMessage(text, kind = 'info') {
+    queuedConditionMessage = null;
+    renderMessage(text, kind);
+  }
+
+  /**
+   * Say that a switch is waiting on the stroke in flight (X-T10). Three facts,
+   * one line: which condition is running now, which is queued, and that the
+   * queued one lands when the stroke ends. Same region, same live region, so
+   * it is announced as well as shown (NFR-06). It states condition only —
+   * never whether anything was correct (F-1).
+   *
+   * @param {object} detail `{ running, queued }` — two condition ids
+   * @returns {void}
+   */
+  function setQueuedCondition(detail = {}) {
+    const source = detail === null || typeof detail !== 'object' ? {} : detail;
+    const running = source.running;
+    const queued = source.queued;
+    if (!CONDITION_IDS.includes(running) || !CONDITION_IDS.includes(queued)) return;
+    queuedConditionMessage =
+      `Condition ${queued} is queued — the demonstration stroke in progress keeps ` +
+      `condition ${running}. ${queued} applies as soon as that stroke ends.`;
+    renderMessage(queuedConditionMessage, 'info');
+  }
+
+  /**
+   * Take the queued-switch note down — when the switch lands, or when the
+   * operator cancels it by re-selecting the running condition. It clears only
+   * its own note: if a refusal has since been written over it, that refusal
+   * stays on screen.
+   *
+   * @returns {void}
+   */
+  function clearQueuedCondition() {
+    if (queuedConditionMessage === null) return;
+    queuedConditionMessage = null;
+    renderMessage('', 'info');
   }
 
   // --- operator intent ------------------------------------------------------
@@ -576,6 +639,13 @@ export function createExperimenterPanel(options = {}) {
     },
 
     setMessage,
+
+    setQueuedCondition,
+
+    clearQueuedCondition,
+
+    /** @returns {string | null} the queued-switch note on screen, if it is (X-T10) */
+    getQueuedConditionMessage: () => queuedConditionMessage,
 
     /**
      * FR-19's four visible states.
