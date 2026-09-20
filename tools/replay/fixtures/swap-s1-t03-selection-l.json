@@ -1,0 +1,14 @@
+{
+  "name": "swap-s1-t03-selection-l",
+  "description": "FR-07 over recorded human samples: the sample list of real-s1-t03-page-l, identical by construction (samplesFrom), replayed under selection. The same stroke resolves to copy here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session.json trial 3 (P-05, condition A, practice), replayed under selection",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "selection",
+  "samplesFrom": "real-s1-t03-page-l",
+  "expect": {
+    "tokens": ["L"],
+    "command": "copy",
+    "status": "exact"
+  }
+}

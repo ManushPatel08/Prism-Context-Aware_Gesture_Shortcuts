@@ -1,6 +1,7 @@
 {
   "name": "down-then-right",
   "description": "VRM FR-04 procedure: 100 px down then 100 px right. Exactly D,R - one token per leg, 4-way snapped - and D,R is close-tab in the page context.",
+  "provenance": "synthetic",
   "requirements": ["FR-04", "FR-09"],
   "context": "page",
   "samples": [

@@ -9,8 +9,9 @@
  * requests of any kind (SRS §5.4, NFR-09). Every colour below is a literal.
  *
  * Contrast ratios are stated against the surface each colour is used on and
- * all body text clears WCAG 2.2 AA (4.5:1); non-text lines and the focus ring
- * clear 3:1.
+ * all body text clears WCAG 2.2 AA (4.5:1); the focus ring and --rule, which
+ * draws the control boundaries, clear 3:1. --line is a purely decorative
+ * separator (1.61:1 on --surface) and is exempt from 1.4.11.
  *
  * This file styles regions only. The prompt banner and experimenter panel are
  * reserved here as empty, non-interactive slots; their contents and behaviour
@@ -20,13 +21,13 @@
 :root {
   --bg: #f4f6f9;
   --surface: #ffffff;
-  --ink: #14181f;         /* 15.3:1 on --surface, 14.0:1 on --pad */
-  --ink-muted: #48505c;   /*  8.0:1 on --surface,  7.3:1 on --pad */
-  --accent: #1a4fd6;      /*  7.0:1 on --surface */
+  --ink: #14181f;         /* 17.79:1 on --surface, 15.72:1 on --pad */
+  --ink-muted: #48505c;   /*  8.15:1 on --surface, 7.20:1 on --pad */
+  --accent: #1a4fd6;      /*  6.70:1 on --surface */
   --line: #c6ccd6;        /*  non-text separator */
-  --rule: #8d96a3;        /*  3.1:1 on --surface, used for figure frames */
+  --rule: #848d9a;        /*  3.36:1 on --surface, used for figure frames */
   --pad: #eef1f6;         /*  chrome band background */
-  --focus: #0b3fb8;       /*  8.6:1 on --surface, focus ring */
+  --focus: #0b3fb8;       /*  8.69:1 on --surface, focus ring */
   --quote: #e8eef6;
 
   /* LOFI-LAYOUT §1.1: 56 px banner band, 320 px panel docked right. */

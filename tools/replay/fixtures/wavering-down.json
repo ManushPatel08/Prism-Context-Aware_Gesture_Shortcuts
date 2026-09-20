@@ -1,6 +1,7 @@
 {
   "name": "wavering-down",
   "description": "VRM FR-04 second half: a wavering 200 px downward stroke, lateral wobble up to 8 px. Every 34 px step re-snaps to D and the duplicate rule collapses them to a single D.",
+  "provenance": "synthetic",
   "requirements": ["FR-04"],
   "context": "page",
   "samples": [

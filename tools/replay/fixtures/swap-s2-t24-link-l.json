@@ -1,0 +1,14 @@
+{
+  "name": "swap-s2-t24-link-l",
+  "description": "FR-07 over recorded human samples: the sample list of real-s2-t24-image-l, identical by construction (samplesFrom), replayed under link. The same stroke resolves to copy-link here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session_1.json trial 24 (P-05, condition C, test), replayed under link",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "link",
+  "samplesFrom": "real-s2-t24-image-l",
+  "expect": {
+    "tokens": ["L"],
+    "command": "copy-link",
+    "status": "exact"
+  }
+}

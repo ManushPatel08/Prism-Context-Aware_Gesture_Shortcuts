@@ -1,8 +1,9 @@
 /**
  * Session logger and export tests — SRS FR-17 (13 atomic values, 12 always
- * populated), FR-19 (one JSON file, downloaded locally), NFR-07 (consent gate,
- * no PII, nothing over the network); STUDY-PROTOCOL §8 (the field table), §6.3,
- * §9.1, §9.3; DECISIONS Q2 + its Q5 amendment, Q3, Q4.
+ * populated), FR-18 (the run ordinal on the questionnaire record), FR-19 (one
+ * JSON file, downloaded locally), NFR-07 (consent gate, no PII, nothing over
+ * the network); STUDY-PROTOCOL §8 (the field table), §6.3, §9.1, §9.2, §9.3;
+ * DECISIONS Q2 + its Q5 amendment, Q3, Q4, Q9.
  *
  * The load-bearing assertions:
  *
@@ -14,6 +15,8 @@
  *   5. no trial before consent, no PII ever     — NFR-07
  *   6. export is one file that parses, holding  — FR-19 round trip, and the
  *      every trial and questionnaire record        download touches no network
+ *   7. a repeated block's two RTLX records      — run ordinal 1 then 2, on the
+ *      are told apart by their ordinal             questionnaire record only (Q9)
  *
  * Everything runs under plain Node: the download path takes its document, URL
  * and Blob factory by injection.
@@ -639,4 +642,153 @@ test('a snapshot is a copy: mutating it cannot rewrite the log', () => {
   assert.equal(logger.getTrials()[0].condition, 'D');
   assert.equal(logger.getTrialCount(), 4);
   assert.equal(buildSessionExport(logger, { exportedAt: 1 }).trials.length, 4);
+});
+
+/* ------------------------------------------------------------------ *
+ * 7. FR-18's run ordinal — a repeated block's two RTLX records (Q9)
+ * ------------------------------------------------------------------ */
+
+/**
+ * The six RTLX scales. The logger only requires an object; the scale names and
+ * ranges are `questionnaires.js`'s business.
+ *
+ * @param {number} [value] the rating every scale carries
+ * @returns {Record<string, number>} the six responses
+ */
+function rtlxResponses(value = 40) {
+  return {
+    mentalDemand: value,
+    physicalDemand: value,
+    temporalDemand: value,
+    performance: value,
+    effort: value,
+    frustration: value,
+  };
+}
+
+/**
+ * One block's worth of trials under a condition that never shows a guide.
+ *
+ * @param {object} logger the session logger
+ * @param {string} condition the condition the block runs under
+ * @returns {void}
+ */
+function runBlock(logger, condition) {
+  for (let i = 0; i < 3; i += 1) {
+    logger.recordTrial(trialInput({ condition, guideOnsetAt: null }));
+  }
+}
+
+test('a block re-run in the same session gives its RTLX the next run ordinal', () => {
+  const logger = consentedLogger();
+
+  // Condition C runs, ends, and its RTLX is administered (FR-18).
+  runBlock(logger, 'C');
+  const first = logger.recordQuestionnaire({
+    instrument: 'RTLX',
+    condition: 'C',
+    responses: rtlxResponses(40),
+    at: 6000,
+  });
+
+  // The same block is run again (UC-05 alt. 2a, protocol §9.2) and its RTLX
+  // administered a second time.
+  runBlock(logger, 'C');
+  const second = logger.recordQuestionnaire({
+    instrument: 'RTLX',
+    condition: 'C',
+    responses: rtlxResponses(55),
+    at: 9000,
+  });
+
+  assert.equal(first.runOrdinal, 1, 'the first run reads 1');
+  assert.equal(second.runOrdinal, 2, 'the repeat reads 2');
+
+  // Participant, instrument and condition are identical on both records, so
+  // the ordinal is the only thing that tells the two runs apart (Q9).
+  assert.equal(first.participantId, second.participantId);
+  assert.equal(first.instrument, second.instrument);
+  assert.equal(first.condition, second.condition);
+  assert.deepEqual(
+    logger.getQuestionnaires().map((record) => record.runOrdinal),
+    [1, 2],
+  );
+  const keys = logger
+    .getQuestionnaires()
+    .map((record) =>
+      [record.participantId, record.instrument, record.condition, record.runOrdinal].join('|'),
+    );
+  assert.equal(new Set(keys).size, 2, 'the two records are not one record logged twice');
+
+  // And it survives the export the analysis actually reads (FR-19).
+  const parsed = parseSessionExport(serializeSession(logger, { exportedAt: 10000 }));
+  assert.deepEqual(
+    parsed.questionnaires.map((record) => record.runOrdinal),
+    [1, 2],
+  );
+});
+
+test('a first run reads 1 — for every condition, and for the session SUS', () => {
+  const logger = consentedLogger();
+  for (const condition of ['A', 'B', 'C', 'D']) {
+    const record = logger.recordQuestionnaire({
+      instrument: 'RTLX',
+      condition,
+      responses: rtlxResponses(30),
+      at: 6000,
+    });
+    assert.equal(record.runOrdinal, 1, `condition ${condition}`);
+  }
+
+  // A different condition's block is not a repeat of this one, and NFR-05's
+  // SUS — condition null — is counted on its own.
+  const sus = logger.recordQuestionnaire({ instrument: 'SUS', responses: { q1: 4 }, at: 7000 });
+  assert.equal(sus.runOrdinal, 1);
+  assert.equal(sus.condition, null);
+});
+
+test("the ordinal is the logger's: a disagreeing value is refused, not written", () => {
+  const logger = consentedLogger();
+  const first = logger.recordQuestionnaire({
+    instrument: 'RTLX',
+    condition: 'C',
+    runOrdinal: 1,
+    responses: rtlxResponses(20),
+    at: 6000,
+  });
+  assert.equal(first.runOrdinal, 1);
+
+  assert.throws(
+    () =>
+      logger.recordQuestionnaire({
+        instrument: 'RTLX',
+        condition: 'C',
+        runOrdinal: 1,
+        responses: rtlxResponses(20),
+        at: 9000,
+      }),
+    /cannot be overridden/,
+  );
+  assert.equal(logger.getQuestionnaires().length, 1, 'the refused record is not stored');
+
+  const second = logger.recordQuestionnaire({
+    instrument: 'RTLX',
+    condition: 'C',
+    runOrdinal: 2,
+    responses: rtlxResponses(20),
+    at: 9000,
+  });
+  assert.equal(second.runOrdinal, 2);
+});
+
+test('FR-17 is untouched: the ordinal is not a trial field', () => {
+  const logger = consentedLogger();
+  const record = logger.recordTrial(trialInput());
+
+  assert.equal(TRIAL_FIELDS.length, 13);
+  assert.equal(ALWAYS_POPULATED_FIELDS.length, 12);
+  assert.ok(!TRIAL_FIELDS.includes('runOrdinal'));
+  assert.equal(Object.hasOwn(record, 'runOrdinal'), false);
+  // A trial record that grew the field would not be an FR-17 record.
+  assert.equal(validateTrialRecord({ ...record, runOrdinal: 2 }).valid, false);
 });

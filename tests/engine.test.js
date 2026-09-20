@@ -793,6 +793,101 @@ test('detach and reset both return a stroke in flight to idle', () => {
   assert.equal(restarted.engine.getSampleCount(), 0);
 });
 
+/* ------------------------------------------------------------------ *
+ * FR-24 — the return-to-origin cancel is a true reset of the sequence
+ * ------------------------------------------------------------------ */
+
+test('FR-24: returning upward and then drawing U emits the U and runs its command', () => {
+  const { engine, target, commands, tokens } = createHarness();
+  const origin = { x: 100, y: 100 };
+
+  // Down, then back up to within 10 px of the origin: the return is itself a
+  // token, and it is the one FR-04 would make the next stroke pay for.
+  press(target, origin.x, origin.y);
+  let at = dragTo(target, origin, { x: 100, y: 200 });
+  at = dragTo(target, at, { x: 100, y: 102 });
+  assert.deepEqual(engine.getSequence(), ['D', 'U']);
+
+  const samplesBefore = engine.getSampleCount();
+  engine.resetSequence(origin);
+
+  // The sequence and the last-token memory are gone; the stroke is not.
+  assert.deepEqual(engine.getSequence(), []);
+  assert.equal(engine.getState(), STATE_CAPTURING, 'the stroke did not end');
+  assert.equal(engine.getSampleCount(), samplesBefore, 'capture was not re-armed');
+  assert.equal(commands.length, 0);
+
+  // U — the very direction the return travelled — is emitted, not swallowed.
+  at = dragTo(target, at, { x: 100, y: 60 });
+  assert.deepEqual(engine.getSequence(), ['U'], 'FR-04 suppresses nothing after the reset');
+  at = dragTo(target, at, { x: 140, y: 60 });
+  assert.deepEqual(engine.getSequence(), ['U', 'R']);
+
+  release(target, at.x, at.y);
+
+  assert.deepEqual(commands.map((entry) => entry.command), ['new-tab']);
+  assert.deepEqual(commands[0].tokens, ['U', 'R'], 'the discarded tokens are not matched');
+  assert.equal(engine.getLastResult().status, 'exact');
+  assert.equal(engine.getLastResult().executed, true);
+
+  // The token hook — the one the guide prunes from — saw the post-reset
+  // sequence, not a sequence still carrying what the cancel threw away.
+  assert.deepEqual(tokens.map((entry) => entry.token), ['D', 'U', 'U', 'R']);
+  assert.deepEqual(tokens.at(-1).sequence, ['U', 'R']);
+});
+
+test('FR-24: a reset stroke released with nothing drawn since executes nothing (FR-05)', () => {
+  const { engine, target, commands } = createHarness();
+  const origin = { x: 100, y: 100 };
+
+  press(target, origin.x, origin.y);
+  let at = dragTo(target, origin, { x: 100, y: 200 });
+  at = dragTo(target, at, { x: 100, y: 104 });
+  engine.resetSequence(origin);
+
+  release(target, at.x, at.y);
+
+  // Exactly what a fresh stroke that drew nothing would report: the empty
+  // sequence is a prefix, never a match, and nothing ran.
+  const result = engine.getLastResult();
+  assert.deepEqual(result.tokens, []);
+  assert.equal(result.status, 'prefix');
+  assert.equal(result.executed, false);
+  assert.equal(commands.length, 0);
+  assert.equal(engine.getState(), STATE_IDLE);
+});
+
+test('FR-04 is unchanged: within an uncancelled stroke a repeated token is suppressed', () => {
+  const { engine, target, tokens } = createHarness();
+
+  press(target, 100, 100);
+  let at = dragTo(target, { x: 100, y: 100 }, { x: 100, y: 200 });
+  at = dragTo(target, at, { x: 100, y: 300 });
+  at = dragTo(target, at, { x: 100, y: 400 });
+
+  assert.deepEqual(engine.getSequence(), ['D'], 'one D for a 300 px wavering descent');
+  assert.deepEqual(tokens.map((entry) => entry.token), ['D']);
+
+  release(target, at.x, at.y);
+  assert.deepEqual(engine.getLastResult().tokens, ['D']);
+});
+
+test('FR-24: resetSequence with no anchor keeps the one the tokenizer holds', () => {
+  const { engine, target } = createHarness();
+
+  // One sample per move, so the anchor is exactly where it can be named.
+  press(target, 100, 100);
+  move(target, 100, 140);
+  assert.deepEqual(engine.getSequence(), ['D'], 'the anchor is now (100, 140)');
+
+  engine.resetSequence();
+  assert.deepEqual(engine.getSequence(), []);
+
+  // 40 px right of the kept anchor, and nothing is spent re-anchoring.
+  move(target, 140, 140);
+  assert.deepEqual(engine.getSequence(), ['R'], 'measured from the kept anchor');
+});
+
 test('a second press is ignored while one is already being tracked', () => {
   const { engine, target } = createHarness();
   press(target, 100, 100);

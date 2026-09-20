@@ -1,0 +1,195 @@
+/*
+ * PRISM feedforward guide overlay (P4-T1).
+ *
+ * Covers SRS §3.3 FR-10 / FR-11 / FR-13, SRS §5.1 (guide rendered at the
+ * stroke origin, active path distinguished, gone on release) and
+ * docs/design/LOFI-LAYOUT.md §1.3 (z-order) and §2 (geometry, occlusion rules).
+ *
+ * This file styles only. Every position is written inline by `guide.js`, which
+ * computes the pinwheel in layer-local pixels measured from the stroke origin;
+ * the layer's own `left` / `top` are the origin itself and are set once, at
+ * bloom (DECISIONS OQ-1). Nothing here may move the anchor.
+ *
+ * Zero dependencies. No @import, no web fonts, no remote images, no network
+ * requests of any kind (SRS §5.4, NFR-09). Every colour is a literal, with its
+ * contrast ratio stated against the surface it is used on; all text clears
+ * WCAG 2.2 AA (4.5:1) and every non-text edge clears 3:1 (NFR-06).
+ *
+ * The layer contains nothing interactive and nothing focusable: it is
+ * `pointer-events: none` and `aria-hidden`, because it is transient
+ * feedforward painted during a held right-button drag (LOFI §2.2 rule 4). It
+ * must never receive the pointer, take the capture, or interrupt coalesced
+ * sample logging (FR-03).
+ */
+
+/* ------------------------------------------------------------------ layer */
+
+.prism-guide {
+  /*
+   * Anchored at the stroke origin in client coordinates, so `fixed` keeps it
+   * there; a zero-sized box lets every child position itself in signed
+   * layer-local pixels around (0, 0) = the origin.
+   */
+  position: fixed;
+  width: 0;
+  height: 0;
+  /* LOFI §1.3: above the content, below the prompt banner (30) and panel (35). */
+  z-index: 20;
+  pointer-events: none;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 600;
+  color: #14181f;
+  /* LOFI §2.4: contents swap, they never animate — the pointer is moving. */
+  transition: none;
+  animation: none;
+}
+
+.prism-guide * {
+  box-sizing: border-box;
+  transition: none;
+  animation: none;
+}
+
+/* ------------------------------------------------------------------- arms */
+
+/*
+ * One rectangle per remaining segment of an entry's path, drawn on the axis
+ * from R0 out to R1 and then elbowing at the stem end (LOFI §2.2, §2.3).
+ * Nothing is painted inside R0, so the press target stays visible.
+ */
+.prism-guide__stem {
+  position: absolute;
+  background: #1a4fd6; /* 6.70:1 on #ffffff — a non-text edge needs 3:1 */
+  border-radius: 2px;
+}
+
+/* ----------------------------------------------------------------- plates */
+
+/*
+ * Opaque, never translucent: a plate may sit over an image target and a
+ * translucent one could not guarantee text contrast (LOFI §2.2 rule 5).
+ * `left` / `top` / `transform` are written inline so the plate's corner
+ * nearest the origin lands on its anchor and the box grows outward, away from
+ * every corridor.
+ */
+.prism-guide__plate {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 200px;
+  padding: 6px 10px;
+  background: #ffffff;
+  color: #14181f; /* 17.79:1 on #ffffff */
+  border: 2px solid #1a4fd6; /* 6.70:1 on #ffffff */
+  border-radius: 6px;
+  box-shadow: 0 2px 6px rgba(20, 24, 31, 0.3);
+}
+
+/* The command bound to the current node: releasing now fires it (LOFI §2.3). */
+.prism-guide__plate--release {
+  border-style: dashed;
+}
+
+/* The remaining direction path, e.g. `D,R` — or `release now` at `path: []`. */
+.prism-guide__path {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #1a4fd6;
+  color: #ffffff; /* 6.70:1 on #1a4fd6 */
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/* The command label, verbatim from the FR-08 table. Wraps to two lines. */
+.prism-guide__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------------ trail */
+
+/*
+ * SRS §5.1's "visually distinguishes the active (partially matched) path":
+ * the consumed prefix, drawn once along the same origin-anchored polyline the
+ * surviving entries continue, plus a chip carrying what the system heard
+ * (LOFI §2.4). It is a marker, never a second anchor.
+ */
+.prism-guide__trail-segment {
+  position: absolute;
+  background: #48505c; /* 8.15:1 on #ffffff */
+  opacity: 0.55;
+  border-radius: 2px;
+}
+
+.prism-guide__chip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #14181f;
+  color: #ffffff; /* 17.79:1 on #14181f */
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------- high contrast / motion */
+
+/*
+ * Windows high-contrast and forced-colours modes drop author colours. Keep the
+ * plate readable and the arms visible by naming system colours explicitly.
+ */
+@media (forced-colors: active) {
+  .prism-guide__plate {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .prism-guide__path,
+  .prism-guide__chip {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+
+  .prism-guide__stem,
+  .prism-guide__trail-segment {
+    background: CanvasText;
+    opacity: 1;
+    forced-color-adjust: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prism-guide,
+  .prism-guide * {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- narrow */
+
+/*
+ * The study runs on the desktop layout; 375 px exists so the testbed is
+ * inspectable narrow (LOFI §1.2). Thresholds and geometry do not change — only
+ * the plate's wrapping width, which stays under the 200 px the collision
+ * maths assumes, so clamping (§2.5) stays conservative.
+ */
+@media (max-width: 479px) {
+  .prism-guide {
+    font-size: 14px;
+  }
+
+  .prism-guide__plate {
+    max-width: 168px;
+  }
+}

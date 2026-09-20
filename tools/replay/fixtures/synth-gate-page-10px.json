@@ -1,0 +1,25 @@
+{
+  "name": "synth-gate-page-10px",
+  "description": "10 px never crosses the strict 10 px arm gate (FR-01), so the press stays a right-click: no capture, no token, and the native menu is left alone (FR-02).",
+  "provenance": "synthetic",
+  "requirements": ["FR-01", "FR-04", "NFR-10"],
+  "context": "page",
+  "samples": [
+    { "x": 480, "y": 320, "t": 0 },
+    { "x": 480, "y": 321, "t": 8 },
+    { "x": 480, "y": 322, "t": 16 },
+    { "x": 480, "y": 323, "t": 24 },
+    { "x": 480, "y": 324, "t": 32 },
+    { "x": 480, "y": 325, "t": 40 },
+    { "x": 480, "y": 326, "t": 48 },
+    { "x": 480, "y": 327, "t": 56 },
+    { "x": 480, "y": 328, "t": 64 },
+    { "x": 480, "y": 329, "t": 72 },
+    { "x": 480, "y": 330, "t": 80 }
+  ],
+  "expect": {
+    "tokens": [],
+    "command": null,
+    "status": "unarmed"
+  }
+}

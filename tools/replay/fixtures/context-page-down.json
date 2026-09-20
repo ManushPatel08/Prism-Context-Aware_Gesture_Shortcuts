@@ -1,6 +1,7 @@
 {
   "name": "context-page-down",
   "description": "VRM FR-07, first half. The stroke is byte-identical to context-link-down; only the context differs. In page, D resolves to scroll-to-bottom.",
+  "provenance": "synthetic",
   "requirements": ["FR-07"],
   "context": "page",
   "samples": [

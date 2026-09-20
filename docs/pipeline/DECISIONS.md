@@ -133,7 +133,7 @@ If this reading is ever disputed, it becomes a one-line SRS clarification; it is
 from NFR-04 (mean selection time — an abandoned trial has no selection to time). Report the abandonment rate
 separately so the exclusion is visible rather than silent.
 
-**Q5 — Practice trials in the log. NEEDS USER APPROVAL (SRS change).** Ruling: practice trials are **logged
+**Q5 — Practice trials in the log. APPROVED BY THE STUDENT 2026-09-19 AND APPLIED (task P3-T8).** Ruling: practice trials are **logged
 with a `phase` flag** (`practice` | `test`) rather than run in a non-logging mode. Logging everything keeps the
 audit trail whole (NFR-10) and costs one field; a non-logging mode adds a second code path through FR-15/FR-16
 that would itself need verifying. This adds one field to FR-17 — an SRS edit, so it waits for approval.
@@ -153,7 +153,7 @@ read the target as a location, not a trick.
 narrative, not a numbered requirement; 33.8 min satisfies it. Schedule **45-minute slots** to absorb setup,
 consent, and debrief. T5's recruiting grid should use 45 minutes.
 
-**Q9 — Repeated-block RTLX. NEEDS USER APPROVAL (SRS change).** FR-18 tags responses by participant and
+**Q9 — Repeated-block RTLX. APPROVED BY THE STUDENT 2026-09-19 AND APPLIED (task P4-T8).** FR-18 tags responses by participant and
 condition only, so a repeated block produces two indistinguishable records. Ruling: add a **run ordinal** to the
 RTLX record and analyse the **first complete run** unless the data-quality log marks it invalid. Last-write-wins
 is rejected — it silently discards the run that actually matched the protocol.
@@ -215,10 +215,66 @@ None of these have been applied. `docs/SRS.md` is untouched.
    "to be re-verified in Phase 1" note, now discharged. T3 located the occurrences at SRS lines 58 and 114.
 2. **FR-17** (Q5) — add a `phase` field (`practice` | `test`) to the logged trial record.
 3. **FR-18** (Q9) — add a run ordinal to the RTLX record so repeated blocks are distinguishable.
-4. **New FR-24** (user request) — *"The extension demonstrator shall let the user select the gesture trigger
+4. **New FR-25** (user request) — *"The extension demonstrator shall let the user select the gesture trigger
    from right-drag, Alt+drag, and long-press-then-drag, persisting the choice across browser restarts."*
    Priority Should, verified in Phase 6 by Demonstration, alongside FR-21/FR-22. Scoped to §3.5 (extension
    demonstrator) so it cannot leak into the study testbed.
 
 Items 2 and 3 also touch the VRM rows for FR-17 and FR-18 (field-list inspection and the tagging criterion).
 Item 4 needs a new VRM row and updates the VRM's 33-row coverage check to 34.
+
+---
+
+## Phase 4 — student-approved design changes, 2026-09-19
+
+The student proposed three guide behaviours after hitting the discoverability trap (`AUDIT-P4.md`). Two are
+approved for build; one is recorded, not built. **All are FIXED for the study, and options only in the
+extension demonstrator (FR-24's scope)** — a per-participant choice would add an uncontrolled variable to the
+condition carrying the main finding, exactly the reasoning that kept the trigger picker out of the testbed.
+
+### Approved 1 — press-and-hold bloom (the student's ideas 1 and 2, merged)
+
+**The guide blooms after 250 ms of holding still, whether or not capture has armed.** Today FR-10 says "during
+active capture", and capture needs > 10 px (FR-01), so press-and-wait — the natural instinct — arms nothing and
+shows nothing. That is the trap: a participant in B/D who never discovers the guide is **functionally unguided
+while counted as guided**, attenuating the interaction effect the study exists to measure.
+
+**FR-02 is untouched, and this is the load-bearing part of the ruling.** A release with ≤ 10 px of movement
+still opens the native context menu, *even if the guide bloomed during the hold*. The guide appearing says
+"you may gesture from here"; releasing without moving still gives the menu the user expected. The alternative —
+suppressing the menu once the guide has bloomed — was **rejected**: it would widen the 10–34 px dead band this
+project has already measured (9 of 32 presses) into "any press held a quarter-second also loses its menu".
+A brief guide flash before a context menu is a cosmetic oddity; silently eating right-clicks is a defect.
+
+Quick right-click (< 250 ms) → menu, no guide. Held press (≥ 250 ms) → guide, and still the menu on a ≤ 10 px
+release. The two are separated by duration, not by suppression.
+
+### Approved 2 — return-to-origin cancel
+
+**Returning the pointer within 10 px of the press origin resets the trie prefix to root**: emitted tokens are
+discarded and the guide re-blooms the full reachable set for the context. In trie terms this is just walking
+back to the root node, which is why it is coherent rather than a special case.
+
+Note what already exists: moving back emits an *opposite* token (`D` then `U`), producing an unmatched sequence
+that FR-05 discards on release. So cancelling half-works today — what is missing is the guide **re-blooming**
+instead of pruning to empty, and the tokens actually being cleared rather than accumulating garbage.
+
+The 10 px radius is deliberately the FR-01 gate, not a new constant: inside it the system already considers the
+pointer not to have moved. Tokens need 34 px, so a legitimate stroke returning within 10 px of its own origin
+is not a realistic accident.
+
+### Recorded, not built — immediate-then-fade
+
+The handoff §5 alternative (show instantly, fade after ~1 s). It would also solve discoverability, but it
+discards the "help exactly when you hesitate" property that motivated dwell-triggering in the first place, and
+it competes with Approved 1 rather than complementing it. Kept as a pilot fallback if press-and-hold proves
+insufficient.
+
+### Requirement impact
+
+- **FR-10 amendment** — the dwell no longer requires active capture.
+- **A new FR** for the cancel — there is no existing requirement it fits under.
+- **FR-24** (still unapproved) should note these as extension-side options when it is eventually applied.
+
+
+**Renumbering note, 2026-09-19.** The approved return-to-origin cancel took **FR-24** (it was the next free number in both SRS and VRM). The still-unapproved extension trigger picker is therefore **FR-25**, and its VRM coverage line would become 35 rows, not 34. Any earlier reference in this file to a "FR-24 trigger picker" means FR-25.

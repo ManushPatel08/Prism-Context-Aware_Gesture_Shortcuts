@@ -307,6 +307,31 @@ export function createEngine(options = {}) {
     /** @returns {string[]} the tokens accumulated so far in this stroke */
     getSequence: () => tokenizer.getSequence(),
 
+    /**
+     * FR-24 — the return-to-origin cancel, on the engine because the tokenizer
+     * is the engine's.
+     *
+     * Drops the tokens this stroke has spelled so far **and** FR-04's
+     * duplicate-suppression memory with them, without ending the stroke or
+     * re-arming capture: the button is still down, the controller is still
+     * capturing, and the very next token is emitted whatever direction it is —
+     * including the direction the return itself travelled, which is exactly the
+     * token FR-04 would otherwise swallow.
+     *
+     * Nothing else moves. Tokenization, the thresholds and the match on release
+     * are unchanged; the release simply matches whatever the sequence holds at
+     * that moment, so a cancelled stroke with nothing drawn since matches
+     * nothing and executes nothing (FR-05), exactly as a fresh one would.
+     *
+     * @param {{x: number, y: number}} [anchorPoint] where the tokenizer should
+     *   measure from next — the press origin, for a return-to-origin. Omitted,
+     *   the current anchor stands.
+     * @returns {void}
+     */
+    resetSequence(anchorPoint) {
+      tokenizer.resetSequence(anchorPoint);
+    },
+
     /** @returns {{x: number, y: number, t: number}[]} FR-03 path points */
     getSamples: () => controller.getSamples(),
     getSampleCount: () => controller.getSampleCount(),

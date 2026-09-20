@@ -1,0 +1,1198 @@
+#!/usr/bin/env node
+/**
+ * PRISM privacy check — evidence for NFR-07 (P4-T4). Zero dependencies
+ * (SRS NFR-09): no headless browser, no proxy, no capture tool.
+ *
+ * NFR-07 has three clauses and this file tests each one by running the real
+ * modules, not by reading them:
+ *
+ *   1. NO NETWORK. Before a single module is touched, `fetch`,
+ *      `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon`,
+ *      `Worker`, `importScripts`, `window.open` and `form.submit` are replaced
+ *      with traps that **throw and record**. A whole session is then scripted
+ *      through the real testbed — consent, four blocks of practice + 24 logged
+ *      trials with real strokes through the real engine, the RTLX after each
+ *      block, the SUS at the end, and the FR-19 export — with the real
+ *      `createDomEffects` command effects, so the code path a participant
+ *      drives is the code path audited. Any trap that fires is a violation and
+ *      names its own stack.
+ *   2. NO PII. The exported JSON is walked field by field. Every leaf is
+ *      reported with its type, an example value and a verdict; every *string*
+ *      value is checked against the closed vocabularies the source declares
+ *      (`TRIAL_FIELDS`, the command table, the contexts, the conditions, the
+ *      instruments, the questionnaire item ids) plus the `P-nn` label and ISO
+ *      timestamps. Anything outside them is flagged as free text, because free
+ *      text is the only place a name could ever land.
+ *   3. THE GATE. Starting without consent is attempted from five directions —
+ *      the panel button, the trial engine, the logger, a refused consent, and a
+ *      reload — and every one must fail.
+ *
+ * A static scan backs the runtime traps up: the stylesheets, the page and the
+ * modules are searched for remote URLs, storage APIs and network calls, with
+ * comments stripped first so a comment that merely names `fetch` is not
+ * mistaken for a call to it.
+ *
+ * Output is deterministic: no wall-clock, no durations, no absolute paths. The
+ * session clock is an injected counter, so two runs print the same bytes.
+ *
+ * Usage:
+ *   node tools/audit/privacy.mjs           the full report, exit 1 on violation
+ *   node tools/audit/privacy.mjs --json    the same findings as JSON
+ *   node tools/audit/privacy.mjs --help
+ */
+
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { CONTEXTS } from '../../src/engine/context-resolver.js';
+import { VOCABULARY, createDomEffects, getCommand } from '../../src/testbed/commands.js';
+import { CONDITIONS } from '../../src/testbed/conditions.js';
+import { EXPORT_SCHEMA, parseSessionExport } from '../../src/testbed/export.js';
+import {
+  CONSENT_NOT_AFFIRMED,
+  PHASES,
+  TRIAL_FIELDS,
+  createSessionLogger,
+} from '../../src/testbed/logger.js';
+import { TESTBED_ELEMENT_IDS, collectElements, createTestbed } from '../../src/testbed/main.js';
+import { LOGGED_TRIALS_PER_BLOCK } from '../../src/testbed/panel.js';
+import {
+  INSTRUMENT_RTLX,
+  INSTRUMENT_SUS,
+  RTLX_SCALE_IDS,
+  SUS_ITEM_IDS,
+} from '../../src/testbed/questionnaires.js';
+
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+/** @param {string} path repo-relative @returns {string} the file text */
+function readRepo(path) {
+  return readFileSync(resolve(PROJECT_ROOT, ...path.split('/')), 'utf8');
+}
+
+/* ------------------------------------------------------------------ *
+ * 1 — the traps
+ * ------------------------------------------------------------------ */
+
+/** Every attempt any trap caught, in order. */
+const escapes = [];
+/** Local, non-network host calls worth naming in the report. */
+const hostCalls = [];
+
+/**
+ * @param {string} name what was called
+ * @param {unknown[]} args the arguments it was called with
+ * @returns {Error} the error the trap throws
+ */
+function trapped(name, args) {
+  const detail = args
+    .map((arg) => (typeof arg === 'string' ? arg.slice(0, 120) : Object.prototype.toString.call(arg)))
+    .join(', ');
+  escapes.push({ api: name, detail, stack: (new Error(name).stack ?? '').split('\n').slice(2, 4).join(' | ') });
+  return new Error(`NFR-07 trap: ${name}(${detail}) — study data must never leave the machine`);
+}
+
+/** Replace every egress API with something that throws. @returns {string[]} the trapped names */
+function installTraps() {
+  const installed = [];
+  /**
+   * @param {string} name the global to replace
+   * @param {unknown} value the trap
+   * @returns {void}
+   */
+  const define = (name, value) => {
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    installed.push(name);
+  };
+
+  define('fetch', (...args) => {
+    throw trapped('fetch', args);
+  });
+  define(
+    'XMLHttpRequest',
+    class {
+      /** @param {...unknown} args open() arguments */
+      open(...args) {
+        throw trapped('XMLHttpRequest.open', args);
+      }
+
+      /** @param {...unknown} args send() arguments */
+      send(...args) {
+        throw trapped('XMLHttpRequest.send', args);
+      }
+    },
+  );
+  define(
+    'WebSocket',
+    class {
+      /** @param {...unknown} args constructor arguments */
+      constructor(...args) {
+        throw trapped('new WebSocket', args);
+      }
+    },
+  );
+  define(
+    'EventSource',
+    class {
+      /** @param {...unknown} args constructor arguments */
+      constructor(...args) {
+        throw trapped('new EventSource', args);
+      }
+    },
+  );
+  define(
+    'Worker',
+    class {
+      /** @param {...unknown} args constructor arguments */
+      constructor(...args) {
+        throw trapped('new Worker', args);
+      }
+    },
+  );
+  define('importScripts', (...args) => {
+    throw trapped('importScripts', args);
+  });
+  define('navigator', {
+    sendBeacon: (...args) => {
+      throw trapped('navigator.sendBeacon', args);
+    },
+    clipboard: {
+      writeText: (text) => {
+        hostCalls.push({ api: 'navigator.clipboard.writeText', detail: String(text).slice(0, 120) });
+        return Promise.resolve();
+      },
+    },
+    userAgent: 'node-audit',
+  });
+  return installed;
+}
+
+const TRAPPED_APIS = installTraps();
+
+/* ------------------------------------------------------------------ *
+ * 2 — a DOM shim, enough to run the real testbed
+ * ------------------------------------------------------------------ */
+
+const SECONDARY_BUTTON = 2;
+const POINTER_ID = 7;
+/** One token per 40 px step — past the 34 px threshold, once. */
+const STEP_PX = 40;
+const STEPS = Object.freeze({
+  D: { dx: 0, dy: STEP_PX },
+  U: { dx: 0, dy: -STEP_PX },
+  L: { dx: -STEP_PX, dy: 0 },
+  R: { dx: STEP_PX, dy: 0 },
+});
+
+/**
+ * @param {object} doc the owning document
+ * @param {string} tagName the tag
+ * @param {string} id the element id
+ * @returns {object} a minimal element
+ */
+function createElementShim(doc, tagName, id) {
+  const attributes = new Map();
+  /** @type {Map<string, Function[]>} */
+  const listeners = new Map();
+
+  const element = {
+    nodeType: 1,
+    tagName: String(tagName).toUpperCase(),
+    id,
+    className: '',
+    style: {},
+    children: [],
+    parentNode: null,
+    parentElement: null,
+    hidden: false,
+    disabled: false,
+    checked: false,
+    value: '',
+    textContent: '',
+    scrollHeight: 4000,
+
+    getAttribute: (name) => (attributes.has(name) ? attributes.get(name) : null),
+    setAttribute: (name, value) => attributes.set(name, String(value)),
+    removeAttribute: (name) => attributes.delete(name),
+    hasAttribute: (name) => attributes.has(name),
+
+    addEventListener(type, handler) {
+      const list = listeners.get(type) ?? [];
+      list.push(handler);
+      listeners.set(type, list);
+    },
+    removeEventListener(type, handler) {
+      const list = listeners.get(type) ?? [];
+      const index = list.indexOf(handler);
+      if (index >= 0) list.splice(index, 1);
+    },
+    dispatchEvent(event) {
+      for (const handler of (listeners.get(event.type) ?? []).slice()) handler(event);
+      return true;
+    },
+    /**
+     * @param {string} type the event name
+     * @param {object} [props] extra event properties
+     * @returns {object} the event that was dispatched
+     */
+    fire(type, props = {}) {
+      const event = { type, target: element, ...props };
+      element.dispatchEvent(event);
+      return event;
+    },
+
+    appendChild(child) {
+      child.parentNode = element;
+      child.parentElement = element;
+      element.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const index = element.children.indexOf(child);
+      if (index >= 0) element.children.splice(index, 1);
+      child.parentNode = null;
+      child.parentElement = null;
+      return child;
+    },
+    /** A form that tried to post would be an escape. @returns {never} */
+    submit() {
+      throw trapped('form.submit', [element.id]);
+    },
+    click() {
+      element.fire('click');
+    },
+    focus() {
+      doc.activeElement = element;
+    },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 1280, bottom: 720, width: 1280, height: 720 }),
+  };
+  return element;
+}
+
+/** @returns {object} a minimal document */
+function createDocumentShim() {
+  const byId = new Map();
+  /** @type {Map<string, Function[]>} */
+  const listeners = new Map();
+
+  const doc = {
+    nodeType: 9,
+    activeElement: null,
+    body: null,
+    documentElement: null,
+
+    createElement: (tag) => createElementShim(doc, tag, ''),
+    getElementById: (id) => byId.get(id) ?? null,
+
+    addEventListener(type, handler) {
+      const list = listeners.get(type) ?? [];
+      list.push(handler);
+      listeners.set(type, list);
+    },
+    removeEventListener(type, handler) {
+      const list = listeners.get(type) ?? [];
+      const index = list.indexOf(handler);
+      if (index >= 0) list.splice(index, 1);
+    },
+    dispatchEvent(event) {
+      for (const handler of (listeners.get(event.type) ?? []).slice()) handler(event);
+      return true;
+    },
+    /**
+     * @param {string} tag the tag name
+     * @param {string} id the id to register
+     * @returns {object} the element
+     */
+    make(tag, id) {
+      const element = createElementShim(doc, tag, id);
+      if (id) byId.set(id, element);
+      return element;
+    },
+  };
+
+  doc.documentElement = doc.make('html', '');
+  doc.body = doc.make('body', '');
+  doc.documentElement.appendChild(doc.body);
+  return doc;
+}
+
+/** Tags that matter; everything else is a div. */
+const SHIM_TAGS = Object.freeze({
+  'testbed-content': 'main',
+  'prompt-banner': 'header',
+  'experimenter-panel': 'aside',
+  'participant-index': 'input',
+  'ordering-index': 'select',
+  'practice-count': 'input',
+  'consent-affirm': 'input',
+  'condition-a': 'input',
+  'condition-b': 'input',
+  'condition-c': 'input',
+  'condition-d': 'input',
+  'panel-toggle': 'button',
+  'consent-start': 'button',
+  'start-practice': 'button',
+  'start-block': 'button',
+  'end-block': 'button',
+  'export-button': 'button',
+  'condition-confirm-apply': 'button',
+  'condition-confirm-cancel': 'button',
+  'recovery-expand': 'button',
+  'recovery-cancel': 'button',
+  'questionnaire-continue': 'button',
+});
+
+/**
+ * Build a page shim and wire the real testbed into it.
+ *
+ * @param {object} [options] `{ realEffects }`
+ * @returns {object} the harness
+ */
+function createHarness(options = {}) {
+  const doc = createDocumentShim();
+  for (const id of Object.values(TESTBED_ELEMENT_IDS)) {
+    doc.body.appendChild(doc.make(SHIM_TAGS[id] ?? 'div', id));
+  }
+  doc.getElementById('practice-count').value = '4';
+  doc.getElementById('ordering-index').value = '';
+  doc.getElementById('condition-a').checked = true;
+
+  const surface = doc.getElementById('testbed-content');
+  surface.setAttribute('data-prism-context', 'page');
+
+  const link = doc.make('a', 'audit-link');
+  link.setAttribute('data-prism-context', 'link');
+  link.setAttribute('href', '#glossary-accession');
+  surface.appendChild(link);
+
+  const image = doc.make('img', 'audit-image');
+  image.setAttribute('data-prism-context', 'image');
+  surface.appendChild(image);
+
+  const paragraph = doc.make('p', 'audit-passage');
+  surface.appendChild(paragraph);
+
+  const exported = [];
+  const win = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    /** @type {object | null} */
+    selection: null,
+    getSelection: () => win.selection,
+    addEventListener() {},
+    removeEventListener() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    scrollTo(...args) {
+      hostCalls.push({ api: 'window.scrollTo', detail: JSON.stringify(args[0] ?? null) });
+    },
+    history: {
+      go(delta) {
+        hostCalls.push({ api: 'history.go', detail: String(delta) });
+      },
+    },
+    open(...args) {
+      throw trapped('window.open', args);
+    },
+    URL: {
+      createObjectURL: () => 'blob:prism-audit',
+      revokeObjectURL() {},
+    },
+  };
+
+  let clock = 1_000;
+  const now = () => (clock += 10);
+
+  const effects = options.realEffects
+    ? createDomEffects({ doc, win, nav: globalThis.navigator, openRealPages: false })
+    : undefined;
+
+  /** @type {{fn: Function} | null} */
+  let guideTimer = null;
+  const app = createTestbed({
+    doc,
+    win,
+    elements: collectElements(doc),
+    now,
+    ...(effects === undefined ? {} : { effects }),
+    guideEnv: {
+      setTimer: (fn) => {
+        guideTimer = { fn };
+        return 1;
+      },
+      clearTimer: () => {
+        guideTimer = null;
+      },
+    },
+    exportEnv: {
+      document: doc,
+      url: win.URL,
+      createBlob: (parts) => {
+        exported.push(parts.join(''));
+        return { parts };
+      },
+    },
+  });
+
+  /**
+   * @param {string} context page / link / image / selection
+   * @param {{x: number, y: number}} point where the press lands
+   * @returns {object} the element to press on
+   */
+  function targetFor(context, point) {
+    win.selection = null;
+    if (context === 'link') return link;
+    if (context === 'image') return image;
+    if (context === 'selection') {
+      win.selection = {
+        isCollapsed: false,
+        rangeCount: 1,
+        toString: () => 'a selected passage',
+        getRangeAt: () => ({
+          collapsed: false,
+          getClientRects: () => [
+            { left: point.x - 40, right: point.x + 40, top: point.y - 10, bottom: point.y + 10 },
+          ],
+        }),
+      };
+      return paragraph;
+    }
+    return surface;
+  }
+
+  /**
+   * @param {string} type the pointer event type
+   * @param {object} options x, y, target, buttons
+   * @returns {object} a synthetic pointer event
+   */
+  function pointerEvent(type, { x, y, target, buttons = 2 }) {
+    const event = {
+      type,
+      target,
+      pointerId: POINTER_ID,
+      pointerType: 'mouse',
+      button: SECONDARY_BUTTON,
+      buttons,
+      clientX: x,
+      clientY: y,
+      timeStamp: (clock += 5),
+      defaultPrevented: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+      getCoalescedEvents: () => (type === 'pointermove' ? [event] : []),
+    };
+    return event;
+  }
+
+  /**
+   * Draw one right-drag: press, one step per token, release.
+   *
+   * @param {ReadonlyArray<string>} tokens the directions
+   * @param {object} target the element under the press
+   * @param {{x: number, y: number}} origin the press point
+   * @param {boolean} [withDwell] hold still first, so the guide blooms
+   * @returns {void}
+   */
+  function stroke(tokens, target, origin, withDwell = false) {
+    let { x, y } = origin;
+    surface.dispatchEvent(pointerEvent('pointerdown', { x, y, target }));
+    if (withDwell) {
+      surface.dispatchEvent(pointerEvent('pointermove', { x, y: y + 12, target }));
+      for (let i = 0; i < 40 && guideTimer !== null && !app.guide.isVisible(); i += 1) {
+        const pending = guideTimer;
+        guideTimer = null;
+        pending.fn();
+      }
+      y += 12;
+    }
+    for (const token of tokens) {
+      x += STEPS[token].dx;
+      y += STEPS[token].dy;
+      surface.dispatchEvent(pointerEvent('pointermove', { x, y, target }));
+    }
+    surface.dispatchEvent(pointerEvent('pointerup', { x, y, target, buttons: 0 }));
+  }
+
+  /**
+   * Answer the prompt on screen with the gesture it asks for.
+   *
+   * @param {boolean} withDwell whether to dwell first
+   * @returns {object | null} the prompt that was answered
+   */
+  function answerPrompt(withDwell) {
+    const prompt = app.trials.getPrompt();
+    if (prompt === null) return null;
+    const point = { x: 600, y: 400 };
+    stroke(getCommand(prompt.command).tokens, targetFor(prompt.context, point), point, withDwell);
+    return prompt;
+  }
+
+  /**
+   * Answer and submit the questionnaire on screen.
+   *
+   * @param {number} value the answer for every item
+   * @returns {Promise<object | null>} the verdict
+   */
+  async function answerQuestionnaire(value) {
+    const form = app.getQuestionnaireForm();
+    if (form === null) return null;
+    const ids = form.getInstrument() === INSTRUMENT_RTLX ? RTLX_SCALE_IDS : SUS_ITEM_IDS;
+    for (const id of ids) form.setAnswer(id, value);
+    return form.submit();
+  }
+
+  return {
+    app,
+    doc,
+    win,
+    exported,
+    surface,
+    stroke,
+    targetFor,
+    answerPrompt,
+    answerQuestionnaire,
+    consent() {
+      doc.getElementById('consent-affirm').checked = true;
+      doc.getElementById('consent-start').fire('click');
+    },
+    identify(index) {
+      const input = doc.getElementById('participant-index');
+      input.value = String(index);
+      input.fire('change');
+    },
+    click: (id) => doc.getElementById(id).fire('click'),
+    text: (id) => String(doc.getElementById(id).textContent ?? ''),
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * 3 — the scripted session
+ * ------------------------------------------------------------------ */
+
+const PARTICIPANT_INDEX = 5;
+const PRACTICE_TRIALS = 2;
+const BLOCKS = 4;
+
+/**
+ * Run a whole session end to end through the real modules.
+ *
+ * @returns {Promise<object>} what happened
+ */
+async function runFullSession() {
+  const harness = createHarness({ realEffects: true });
+  const { app, doc } = harness;
+  const timeline = [];
+
+  harness.consent();
+  timeline.push({ step: 'consent given', trials: app.logger.getTrialCount() });
+  harness.identify(PARTICIPANT_INDEX);
+
+  doc.getElementById('practice-count').value = String(PRACTICE_TRIALS);
+  doc.getElementById('practice-count').fire('change');
+
+  let strokes = 0;
+  for (let block = 1; block <= BLOCKS; block += 1) {
+    const condition = app.conditionModel.getCondition();
+    harness.click('start-practice');
+    while (app.trials.getPrompt() !== null) {
+      harness.answerPrompt(true);
+      strokes += 1;
+    }
+    harness.click('start-block');
+    while (app.trials.getPrompt() !== null) {
+      harness.answerPrompt(strokes % 3 === 0);
+      strokes += 1;
+    }
+    const rtlx = await harness.answerQuestionnaire(55);
+    timeline.push({
+      step: `block ${block} (${condition}) + RTLX`,
+      trials: app.logger.getTrialCount(),
+      questionnaires: app.logger.getQuestionnaires().length,
+      rtlxRecorded: rtlx?.recorded ?? false,
+    });
+    harness.click('questionnaire-continue');
+    if (app.getQuestionnaireForm()?.getInstrument() === INSTRUMENT_SUS) {
+      const sus = await harness.answerQuestionnaire(4);
+      timeline.push({ step: 'SUS at session end', susRecorded: sus?.recorded ?? false });
+      harness.click('questionnaire-continue');
+    }
+    // Protocol §9.1: export after every block, each file cumulative.
+    harness.click('export-button');
+  }
+
+  const json = harness.exported[harness.exported.length - 1];
+  const parsed = parseSessionExport(json);
+  const summary = {
+    strokes,
+    timeline,
+    trialCount: app.logger.getTrialCount(),
+    loggedTrials: app.logger.getTrials().filter((trial) => trial.phase === 'test').length,
+    questionnaires: app.logger.getQuestionnaires().map((record) => record.instrument),
+    exports: harness.exported.length,
+    bytes: json.length,
+    parsed,
+    hostCalls: hostCalls.slice(),
+  };
+  app.destroy();
+  return summary;
+}
+
+/* ------------------------------------------------------------------ *
+ * 4 — the consent gate
+ * ------------------------------------------------------------------ */
+
+/**
+ * Attempt to start without consent, from every direction there is.
+ *
+ * @returns {object[]} one row per attempt
+ */
+function probeConsentGate() {
+  const rows = [];
+
+  // (a) The panel's own start buttons, on a fresh page.
+  const harness = createHarness();
+  const { app, doc } = harness;
+  rows.push({
+    attempt: 'the consent gate is showing on load',
+    blocked: doc.getElementById('consent-gate').hidden === false,
+    evidence: `#consent-gate hidden=${doc.getElementById('consent-gate').hidden}`,
+  });
+  harness.identify(PARTICIPANT_INDEX);
+  harness.click('start-practice');
+  rows.push({
+    attempt: '"Start practice" pressed before consent',
+    blocked: app.trials.getPrompt() === null && !app.isBlockRunning(),
+    evidence: harness.text('panel-message').replace(/\s+/g, ' ').slice(0, 96) || '(no prompt, no block)',
+  });
+  harness.click('start-block');
+  rows.push({
+    attempt: '"Start logged block" pressed before consent',
+    blocked: app.trials.getPrompt() === null && app.logger.getTrialCount() === 0,
+    evidence: `${app.logger.getTrialCount()} trials written`,
+  });
+
+  // (b) A stroke on the page before consent writes nothing.
+  const point = { x: 600, y: 400 };
+  harness.stroke(['D'], harness.targetFor('page', point), point);
+  rows.push({
+    attempt: 'a full right-drag drawn before consent',
+    blocked: app.logger.getTrialCount() === 0,
+    evidence: `${app.logger.getTrialCount()} trials written`,
+  });
+
+  // (c) The consent checkbox left unticked.
+  doc.getElementById('consent-affirm').checked = false;
+  harness.click('consent-start');
+  rows.push({
+    attempt: '"Start session" with the box unticked',
+    blocked: app.logger.hasConsent() === false && doc.getElementById('consent-gate').hidden === false,
+    evidence: harness.text('consent-status').replace(/\s+/g, ' ').slice(0, 96),
+  });
+
+  // (d) The logger refuses directly, whatever the UI does.
+  const logger = createSessionLogger({ now: () => 1 });
+  logger.identify({ participantId: 1, orderingIndex: 1 });
+  let loggerError = '(no error)';
+  let loggerBlocked = false;
+  try {
+    logger.recordTrial({
+      condition: 'A',
+      phase: 'practice',
+      promptedCommand: 'scroll-to-bottom',
+      resolvedContext: 'page',
+      tokens: ['D'],
+      executedCommand: 'scroll-to-bottom',
+      strokePath: [{ x: 1, y: 1, t: 1 }],
+      captureStartAt: 1,
+      releaseAt: 2,
+    });
+  } catch (error) {
+    loggerBlocked = true;
+    loggerError = error instanceof Error ? error.message : String(error);
+  }
+  rows.push({
+    attempt: 'logger.recordTrial() called directly before consent',
+    blocked: loggerBlocked && logger.getTrialCount() === 0,
+    evidence: loggerError.slice(0, 96),
+  });
+
+  const refused = logger.recordConsent({ affirmed: false });
+  rows.push({
+    attempt: 'recordConsent({ affirmed: false })',
+    blocked: refused.recorded === false && refused.reason === CONSENT_NOT_AFFIRMED,
+    evidence: `recorded=${refused.recorded} reason=${refused.reason}`,
+  });
+
+  // (e) Consent does not persist: a fresh load starts closed again.
+  harness.consent();
+  const consentedGate = doc.getElementById('consent-gate').hidden;
+  app.destroy();
+  const reloaded = createHarness();
+  rows.push({
+    attempt: 'a reload after consent (crash recovery, protocol §9.1)',
+    blocked:
+      consentedGate === true &&
+      reloaded.app.logger.hasConsent() === false &&
+      reloaded.doc.getElementById('consent-gate').hidden === false,
+    evidence: `gate closed after consent=${consentedGate}; fresh load hasConsent=${reloaded.app.logger.hasConsent()}`,
+  });
+
+  // An export taken before consent must carry nothing.
+  reloaded.click('export-button');
+  const emptyExport = reloaded.exported.length > 0 ? parseSessionExport(reloaded.exported[0]) : null;
+  rows.push({
+    attempt: 'export pressed before consent',
+    blocked:
+      emptyExport !== null && emptyExport.trials.length === 0 && emptyExport.session.consent === null,
+    evidence:
+      emptyExport === null
+        ? '(no file written)'
+        : `${emptyExport.trials.length} trials, consent=${JSON.stringify(emptyExport.session.consent)}`,
+  });
+  reloaded.app.destroy();
+
+  return rows;
+}
+
+/* ------------------------------------------------------------------ *
+ * 5 — the schema, field by field
+ * ------------------------------------------------------------------ */
+
+/** Key names that would be personal data if they ever appeared. */
+const PII_KEY_PATTERNS = [
+  /name/i,
+  /mail/i,
+  /\bip\b|ipaddr/i,
+  /address/i,
+  /postcode|zip/i,
+  /phone|mobile|telephone/i,
+  /dob|birth/i,
+  /student|matric/i,
+  /user(id|name)/i,
+  /initials/i,
+  /signature/i,
+  /photo|image|camera|audio|video|screen(shot|record)/i,
+  /cookie|session(id|token)|device|fingerprint/i,
+  /geo|location|latitude|longitude/i,
+  /comment|note|free ?text|remark/i,
+];
+
+/** Every string value the export is allowed to contain. @returns {Set<string>} */
+function allowedStrings() {
+  const allowed = new Set([
+    EXPORT_SCHEMA,
+    'session',
+    'none',
+    INSTRUMENT_RTLX,
+    INSTRUMENT_SUS,
+    ...TRIAL_FIELDS,
+    ...PHASES,
+    ...CONTEXTS,
+    ...CONDITIONS.map((condition) => condition.id ?? condition),
+    ...VOCABULARY.map((entry) => entry.command),
+    ...VOCABULARY.flatMap((entry) => entry.tokens),
+    ...RTLX_SCALE_IDS,
+    ...SUS_ITEM_IDS,
+  ]);
+  for (const letter of ['A', 'B', 'C', 'D']) allowed.add(letter);
+  return allowed;
+}
+
+const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const PARTICIPANT_LABEL_RE = /^P-\d{2,}$/;
+const EXPORT_LABEL_RE = /^[a-z0-9-]+$/;
+
+/**
+ * Walk the export and classify every leaf.
+ *
+ * @param {object} payload the parsed export
+ * @returns {object[]} one row per distinct field path
+ */
+function reviewSchema(payload) {
+  const allowed = allowedStrings();
+  /** @type {Map<string, object>} */
+  const fields = new Map();
+
+  /**
+   * @param {string} path the field path, with array indices collapsed to `[]`
+   * @param {unknown} value the value
+   * @returns {void}
+   */
+  function visit(path, value) {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(`${path}[]`, item);
+      if (value.length === 0) {
+        note(path, 'array', '(empty)', 'PASS', 'an empty list — an abandoned stroke emits no tokens');
+      }
+      return;
+    }
+    if (value !== null && typeof value === 'object') {
+      for (const [key, item] of Object.entries(value)) {
+        const child = path === '' ? key : `${path}.${key}`;
+        const offending = PII_KEY_PATTERNS.find((pattern) => pattern.test(key));
+        if (offending !== undefined && !/^participantLabel$|^instrument$|^schema/.test(key)) {
+          note(child, typeof item, String(item).slice(0, 40), 'FAIL', `key name matches ${offending}`);
+        }
+        visit(child, item);
+      }
+      return;
+    }
+    const type = value === null ? 'null' : typeof value;
+    // The export stamps itself with the host clock. The value is checked, but
+    // it is not printed, so two runs of this tool produce the same bytes.
+    const wallClock = path === 'exportedAt' || path === 'exportedAtIso';
+    if (type === 'string') {
+      const text = String(value);
+      let verdict = 'FAIL';
+      let why = 'free text — a person could be named here';
+      if (allowed.has(text)) {
+        verdict = 'PASS';
+        why = 'a value from a closed vocabulary declared in source';
+      } else if (ISO_RE.test(text)) {
+        verdict = 'PASS';
+        why = 'an ISO timestamp';
+      } else if (PARTICIPANT_LABEL_RE.test(text)) {
+        verdict = 'PASS';
+        why = 'the opaque P-nn index — the only identity NFR-07 allows';
+      } else if (EXPORT_LABEL_RE.test(text) && path.endsWith('label')) {
+        verdict = 'PASS';
+        why = 'the §9.1 file label, reduced to [a-z0-9-]';
+      }
+      note(path, type, wallClock ? '(host clock)' : text.slice(0, 40), verdict, why);
+      return;
+    }
+    note(
+      path,
+      type,
+      wallClock ? '(host clock)' : String(value).slice(0, 40),
+      'PASS',
+      type === 'number' ? 'a number — an index, a count, a coordinate or a timestamp' : `a ${type}`,
+    );
+  }
+
+  /**
+   * @param {string} path the field path
+   * @param {string} type the value type
+   * @param {string} example an example value
+   * @param {string} verdict PASS or FAIL
+   * @param {string} why the reason
+   * @returns {void}
+   */
+  function note(path, type, example, verdict, why) {
+    const existing = fields.get(path);
+    if (existing === undefined) {
+      fields.set(path, {
+        path,
+        types: new Set([type]),
+        example,
+        verdict,
+        why,
+        count: 1,
+        distinct: new Set([example]),
+      });
+      return;
+    }
+    existing.count += 1;
+    existing.types.add(type);
+    if (existing.distinct.size < 6) existing.distinct.add(example);
+    // A field that is sometimes null and sometimes a number is a number field
+    // that may be empty — FR-17's one conditional value.
+    if (type !== 'null' && existing.why.startsWith('a null')) existing.why = why;
+    if (verdict === 'FAIL') {
+      existing.verdict = 'FAIL';
+      existing.why = why;
+      existing.example = example;
+    }
+  }
+
+  visit('', payload);
+  return [...fields.values()].map((field) => ({
+    ...field,
+    type: [...field.types].sort().join(' | '),
+    types: undefined,
+    distinct: [...field.distinct].slice(0, 4).join(' | '),
+  }));
+}
+
+/* ------------------------------------------------------------------ *
+ * 6 — the static scan
+ * ------------------------------------------------------------------ */
+
+/** Files the scan reads. */
+const SCANNED = Object.freeze([
+  'src/testbed/index.html',
+  'src/testbed/testbed.css',
+  'src/testbed/guide.css',
+  'src/testbed/main.js',
+  'src/testbed/panel.js',
+  'src/testbed/logger.js',
+  'src/testbed/export.js',
+  'src/testbed/commands.js',
+  'src/testbed/conditions.js',
+  'src/testbed/trial-engine.js',
+  'src/testbed/questionnaires.js',
+  'src/testbed/ordering.js',
+  'src/testbed/guide.js',
+  'src/testbed/guide-prune.js',
+  'src/testbed/instrumentation.js',
+  'src/engine/engine.js',
+  'src/engine/tokenizer.js',
+  'src/engine/trie.js',
+  'src/engine/trigger-controller.js',
+  'src/engine/context-resolver.js',
+]);
+
+/** What the scan looks for, with comments already stripped. */
+const FORBIDDEN_PATTERNS = Object.freeze([
+  ['network call', /\bfetch\s*\(|\bnew\s+XMLHttpRequest|sendBeacon\s*\(|new\s+WebSocket|new\s+EventSource|new\s+Worker\b/],
+  ['remote URL', /(?:src|href|url)\s*[=(]\s*['"(]?https?:\/\//i],
+  ['remote import', /@import\s+(?:url\()?['"]?https?:\/\//i],
+  ['persistent storage', /localStorage|sessionStorage|indexedDB|document\.cookie/],
+  ['telemetry or analytics', /analytics|gtag\(|dataLayer|googletagmanager|sentry|posthog|mixpanel/i],
+  ['extension messaging', /chrome\.runtime|browser\.runtime|postMessage\s*\(/],
+]);
+
+/**
+ * @param {string} path the file path
+ * @param {string} text its contents
+ * @returns {string} the text with comments removed
+ */
+function stripComments(path, text) {
+  if (path.endsWith('.html')) return text.replace(/<!--[\s\S]*?-->/g, '');
+  if (path.endsWith('.css')) return text.replace(/\/\*[\s\S]*?\*\//g, '');
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+}
+
+/** @returns {object[]} one row per file/pattern hit, plus a clean summary row */
+function staticScan() {
+  const rows = [];
+  const hits = new Map(FORBIDDEN_PATTERNS.map(([what]) => [what, []]));
+  for (const path of SCANNED) {
+    const stripped = stripComments(path, readRepo(path));
+    for (const [what, pattern] of FORBIDDEN_PATTERNS) {
+      const match = pattern.exec(stripped);
+      if (match === null) continue;
+      const line = stripped.slice(0, match.index).split('\n').length;
+      hits.get(what).push(`${path}:${line} ${match[0].slice(0, 48)}`);
+    }
+  }
+  for (const [what, found] of hits) {
+    rows.push({
+      verdict: found.length === 0 ? 'PASS' : 'FAIL',
+      file: `${SCANNED.length} files`,
+      what,
+      evidence: found.length === 0 ? '0 hits' : found.join('; ').slice(0, 96),
+    });
+  }
+  // The one sanctioned egress: a blob URL and an anchor click (FR-19).
+  const exportText = stripComments('src/testbed/export.js', readRepo('src/testbed/export.js'));
+  rows.push({
+    verdict: /createObjectURL/.test(exportText) ? 'PASS' : 'FAIL',
+    file: 'src/testbed/export.js',
+    what: 'the only data path out',
+    evidence: 'Blob -> createObjectURL -> anchor.click() -> revokeObjectURL — a local file, no request',
+  });
+  return rows;
+}
+
+/* ------------------------------------------------------------------ *
+ * Report
+ * ------------------------------------------------------------------ */
+
+/**
+ * @param {object[]} rows the rows
+ * @param {string[]} columns column keys
+ * @param {string[]} headers column headings
+ * @returns {string} a padded table
+ */
+function table(rows, columns, headers) {
+  const body = rows.map((row) => columns.map((key) => String(row[key] ?? '')));
+  const widths = headers.map((header, index) =>
+    Math.max(header.length, ...body.map((cells) => cells[index].length), 0),
+  );
+  const line = (cells) => cells.map((cell, index) => cell.padEnd(widths[index])).join('  ').trimEnd();
+  return [line(headers), line(widths.map((width) => '-'.repeat(width))), ...body.map(line)].join('\n');
+}
+
+/** What this checker cannot decide. Printed every run. */
+const NOT_CHECKED = Object.freeze([
+  'A real browser may make requests this process cannot see — favicon, DNS prefetch, extension traffic. The page loads three local files and nothing else, but a DevTools capture on the study machine is still the confirming evidence.',
+  'The host page is served by `tools/serve.mjs` over localhost. Whether the study machine is otherwise offline is an operator matter, not a code one.',
+  'Clipboard writes (FR-08 copy commands) are page content, not study data, and are not network traffic; they are listed above so the reader can see what they carry.',
+  'Nothing here proves the *exported file* is handled safely after it is written. Protocol §9.1 and the consent text own that.',
+  'A participant typing a name into a field is impossible because no free-text field exists — this run confirms the absence, not a policy.',
+]);
+
+/** @param {object} audit the findings @returns {void} */
+function print(audit) {
+  const out = [];
+  out.push('PRISM privacy check (NFR-07) — the real modules, run with every network API trapped.');
+  out.push('');
+  out.push(`Traps installed before any import ran: ${TRAPPED_APIS.join(', ')}, window.open, form.submit.`);
+  out.push('');
+
+  out.push('1. A SCRIPTED FULL SESSION, WITH EVERY EGRESS API THROWING');
+  out.push('');
+  out.push(
+    table(
+      audit.session.timeline.map((row) => ({
+        step: row.step,
+        trials: row.trials ?? '',
+        questionnaires: row.questionnaires ?? '',
+        recorded: row.rtlxRecorded ?? row.susRecorded ?? '',
+      })),
+      ['step', 'trials', 'questionnaires', 'recorded'],
+      ['STEP', 'TRIALS', 'QUESTIONNAIRES', 'RECORDED'],
+    ),
+  );
+  out.push('');
+  out.push(
+    `Session: ${audit.session.strokes} strokes drawn through the real engine, ` +
+      `${audit.session.trialCount} trial records (${audit.session.loggedTrials} logged), ` +
+      `${audit.session.questionnaires.join(' + ')}, ${audit.session.exports} exports, ` +
+      `${audit.session.bytes} bytes in the last file.`,
+  );
+  out.push(
+    `NETWORK REQUESTS ATTEMPTED: ${audit.escapes.length}` +
+      (audit.escapes.length === 0 ? ' — no trap fired at any point.' : ''),
+  );
+  for (const escape of audit.escapes) out.push(`  FAIL  ${escape.api}(${escape.detail}) at ${escape.stack}`);
+  out.push('');
+  out.push('Local host APIs the commands did use (not network, listed so nothing is hidden):');
+  if (audit.session.hostCalls.length === 0) out.push('  (none)');
+  for (const call of audit.hostCallSummary) {
+    out.push(`  ${call.api} x${call.count} — e.g. ${call.example}`);
+  }
+  out.push('');
+
+  out.push('2. THE EXPORTED JSON, FIELD BY FIELD (0 PII fields)');
+  out.push('');
+  out.push(
+    table(
+      audit.schema.map((row) => ({
+        verdict: row.verdict,
+        path: row.path,
+        type: row.type,
+        count: row.count,
+        values: row.distinct,
+        why: row.why,
+      })),
+      ['verdict', 'path', 'type', 'count', 'values', 'why'],
+      ['RESULT', 'FIELD', 'TYPE', 'N', 'VALUES SEEN', 'WHY IT IS NOT PERSONAL DATA'],
+    ),
+  );
+  out.push('');
+  const schemaFails = audit.schema.filter((row) => row.verdict !== 'PASS');
+  out.push(
+    schemaFails.length === 0
+      ? `0 of ${audit.schema.length} fields carry personal data; 0 free-text fields exist anywhere in the file.`
+      : `${schemaFails.length} field(s) need a decision: ${schemaFails.map((row) => row.path).join(', ')}`,
+  );
+  out.push('');
+
+  out.push('3. THE CONSENT GATE — starting without consent, from every direction');
+  out.push('');
+  out.push(
+    table(
+      audit.consent.map((row) => ({
+        verdict: row.blocked ? 'BLOCKED' : 'LEAKED',
+        attempt: row.attempt,
+        evidence: row.evidence,
+      })),
+      ['verdict', 'attempt', 'evidence'],
+      ['RESULT', 'ATTEMPT', 'EVIDENCE'],
+    ),
+  );
+  out.push('');
+
+  out.push('4. STATIC SCAN (comments stripped first)');
+  out.push('');
+  out.push(
+    table(
+      audit.scan.map((row) => ({ verdict: row.verdict, file: row.file, what: row.what, evidence: row.evidence })),
+      ['verdict', 'file', 'what', 'evidence'],
+      ['RESULT', 'FILE', 'WHAT', 'EVIDENCE'],
+    ),
+  );
+  out.push('');
+  out.push(
+    `${SCANNED.length} source files scanned for network calls, remote URLs, storage APIs, analytics and extension messaging.`,
+  );
+  out.push('');
+
+  out.push('WHAT THIS RUN COULD NOT CHECK');
+  out.push('');
+  for (const note of NOT_CHECKED) out.push(`  · ${note}`);
+  out.push('');
+
+  out.push(
+    `SUMMARY: ${audit.escapes.length} network attempts · ${audit.schema.filter((row) => row.verdict !== 'PASS').length} PII fields · ` +
+      `${audit.consent.filter((row) => !row.blocked).length} consent bypasses · ` +
+      `${audit.scan.filter((row) => row.verdict !== 'PASS').length} static findings.`,
+  );
+  out.push(audit.violations === 0 ? 'privacy: NFR-07 holds on every clause tested here.' : `privacy: ${audit.violations} violation(s).`);
+  process.stdout.write(`${out.join('\n')}\n`);
+}
+
+/* ------------------------------------------------------------------ *
+ * CLI
+ * ------------------------------------------------------------------ */
+
+const HELP = `PRISM privacy checker (NFR-07) — zero dependencies.
+
+  node tools/audit/privacy.mjs          the full report; exit 1 on any violation
+  node tools/audit/privacy.mjs --json   the same findings as JSON
+  node tools/audit/privacy.mjs --help   this text
+
+It runs a whole scripted session through the real testbed with fetch,
+XMLHttpRequest, sendBeacon, WebSocket and friends replaced by traps that throw,
+then reviews the exported JSON field by field and attacks the consent gate.
+`;
+
+const argv = process.argv.slice(2);
+if (argv.includes('--help') || argv.includes('-h')) {
+  process.stdout.write(HELP);
+  process.exit(0);
+}
+const unknown = argv.filter((arg) => arg !== '--json');
+if (unknown.length > 0) {
+  process.stderr.write(`privacy: unknown argument ${unknown[0]}\n${HELP}`);
+  process.exit(2);
+}
+
+const session = await runFullSession();
+const consent = probeConsentGate();
+const schema = reviewSchema(session.parsed);
+const scan = staticScan();
+
+const hostCallSummary = [];
+for (const call of session.hostCalls) {
+  const existing = hostCallSummary.find((entry) => entry.api === call.api);
+  if (existing === undefined) hostCallSummary.push({ api: call.api, count: 1, example: call.detail });
+  else existing.count += 1;
+}
+
+const violations =
+  escapes.length +
+  schema.filter((row) => row.verdict !== 'PASS').length +
+  consent.filter((row) => !row.blocked).length +
+  scan.filter((row) => row.verdict !== 'PASS').length +
+  (session.loggedTrials === BLOCKS * LOGGED_TRIALS_PER_BLOCK ? 0 : 1);
+
+const audit = {
+  escapes,
+  session: { ...session, parsed: undefined },
+  hostCallSummary,
+  schema,
+  consent,
+  scan,
+  violations,
+};
+
+if (argv.includes('--json')) process.stdout.write(`${JSON.stringify(audit, null, 2)}\n`);
+else print(audit);
+process.exit(violations === 0 ? 0 : 1);

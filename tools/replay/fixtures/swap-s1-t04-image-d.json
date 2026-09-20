@@ -1,0 +1,14 @@
+{
+  "name": "swap-s1-t04-image-d",
+  "description": "FR-07 over recorded human samples: the sample list of real-s1-t04-page-d, identical by construction (samplesFrom), replayed under image. The same stroke resolves to save-image here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session.json trial 4 (P-05, condition A, practice), replayed under image",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "image",
+  "samplesFrom": "real-s1-t04-page-d",
+  "expect": {
+    "tokens": ["D"],
+    "command": "save-image",
+    "status": "exact"
+  }
+}

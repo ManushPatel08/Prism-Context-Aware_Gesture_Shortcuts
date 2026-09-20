@@ -1,0 +1,14 @@
+{
+  "name": "swap-s1-t01-image-r",
+  "description": "FR-07 over recorded human samples: the sample list of real-s1-t01-page-r, identical by construction (samplesFrom), replayed under image. The same stroke resolves to nothing here (image has no R cell - SRS §3.2).",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session.json trial 1 (P-05, condition A, practice), replayed under image",
+  "requirements": ["FR-05", "FR-07", "NFR-10"],
+  "context": "image",
+  "samplesFrom": "real-s1-t01-page-r",
+  "expect": {
+    "tokens": ["R"],
+    "command": null,
+    "status": "none"
+  }
+}

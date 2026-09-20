@@ -43,42 +43,43 @@
  *
  * COUNTERBALANCING (FR-20, STUDY-PROTOCOL §5, §5.1; F-4)
  *
- * `WILLIAMS_SQUARE` below is transcribed from the protocol's §5 table and is
- * the only place a block order may come from. The four rows are A B D C,
- * B C A D, C D B A and D A C B — no other row exists, and none may be
- * invented (F-4: a fabricated row silently unbalances the study).
+ * The Williams square is **not** defined here. Study design belongs to
+ * `ordering.js`, which owns the four rows transcribed from the protocol's §5
+ * table; this module imports what it renders and re-exports the rest unchanged
+ * for its existing readers (P4-T5). The four rows are A B D C, B C A D,
+ * C D B A and D A C B — no other row exists, and none may be invented (F-4: a
+ * fabricated row silently unbalances the study).
  *
  * The DOM is touched only through the handles handed in, so the whole panel is
  * drivable under Node against a shim.
  */
 
 import { CONDITIONS, CONDITION_IDS } from './conditions.js';
+import {
+  MAX_ORDERING_INDEX,
+  MAX_PARTICIPANT_INDEX,
+  formatBlockOrder,
+} from './ordering.js';
 
 // --- counterbalancing (FR-20; STUDY-PROTOCOL §5 and §5.1) -------------------
 
 /**
- * The Williams balanced Latin square, transcribed verbatim from
- * STUDY-PROTOCOL §5. Row *n* is the order administered for ordering index *n*.
- * Each condition appears once per ordinal position and each ordered pair is
- * adjacent exactly once, so position *and* first-order carryover are balanced.
- *
- * @type {ReadonlyArray<ReadonlyArray<string>>}
+ * The square, the §5.1 index rule and the row lookups live in `ordering.js`
+ * (P4-T5) — study design is not the UI's to own. They are re-exported here
+ * unchanged, so every existing reader keeps the same names and receives the
+ * *same frozen array*: there is still exactly one square in the testbed.
  */
-export const WILLIAMS_SQUARE = Object.freeze([
-  Object.freeze(['A', 'B', 'D', 'C']), // ordering index 1 — participants 1, 5, 9, 13
-  Object.freeze(['B', 'C', 'A', 'D']), // ordering index 2 — participants 2, 6, 10, 14
-  Object.freeze(['C', 'D', 'B', 'A']), // ordering index 3 — participants 3, 7, 11, 15
-  Object.freeze(['D', 'A', 'C', 'B']), // ordering index 4 — participants 4, 8, 12, 16
-]);
+export {
+  BLOCKS_PER_PARTICIPANT,
+  MAX_ORDERING_INDEX,
+  MAX_PARTICIPANT_INDEX,
+  WILLIAMS_SQUARE,
+  blockOrderFor,
+  formatBlockOrder,
+  orderingIndexFor,
+} from './ordering.js';
 
-/** How many blocks one participant runs (STUDY-PROTOCOL §3.1). */
-export const BLOCKS_PER_PARTICIPANT = 4;
-
-/** FR-20's ordering index runs 1–4. */
-export const MAX_ORDERING_INDEX = WILLIAMS_SQUARE.length;
-
-/** STUDY-PROTOCOL §5.1: participant index 1–16 at N = 16. */
-export const MAX_PARTICIPANT_INDEX = 16;
+// --- the panel's own trial counts (STUDY-PROTOCOL §3.1; F-6) ----------------
 
 /** STUDY-PROTOCOL §3.1: the logged count is fixed and not editable. */
 export const LOGGED_TRIALS_PER_BLOCK = 24;
@@ -89,51 +90,6 @@ export const DEFAULT_PRACTICE_COUNT = 4;
 export const MIN_PRACTICE_COUNT = 2;
 /** F-6 lo-fi bound: an integer 2–8. */
 export const MAX_PRACTICE_COUNT = 8;
-
-/**
- * STUDY-PROTOCOL §5.1: `O = ((P − 1) mod 4) + 1`.
- *
- * @param {number} participantIndex the participant index 1–16
- * @returns {number} the ordering index 1–4
- */
-export function orderingIndexFor(participantIndex) {
-  if (!Number.isInteger(participantIndex) || participantIndex < 1) {
-    throw new TypeError('orderingIndexFor: participantIndex must be a positive integer');
-  }
-  return ((participantIndex - 1) % MAX_ORDERING_INDEX) + 1;
-}
-
-/**
- * The four-block order FR-20's index selects — always a row of the square.
- *
- * @param {number} orderingIndex the ordering index 1–4
- * @returns {ReadonlyArray<string>} the block order, e.g. `['A', 'B', 'D', 'C']`
- */
-export function blockOrderFor(orderingIndex) {
-  if (
-    !Number.isInteger(orderingIndex) ||
-    orderingIndex < 1 ||
-    orderingIndex > MAX_ORDERING_INDEX
-  ) {
-    throw new TypeError(`blockOrderFor: orderingIndex must be an integer 1–${MAX_ORDERING_INDEX}`);
-  }
-  return WILLIAMS_SQUARE[orderingIndex - 1];
-}
-
-/**
- * Render a block order for the panel's read-only line, marking the block now
- * running with brackets so runsheet and screen compare at a glance (LOFI §4).
- *
- * @param {ReadonlyArray<string> | null} order the four letters
- * @param {number | null} currentBlock the 1-based block now running, or null
- * @returns {string} e.g. `A → B → [D] → C`
- */
-export function formatBlockOrder(order, currentBlock = null) {
-  if (!Array.isArray(order) || order.length === 0) return '—';
-  return order
-    .map((letter, index) => (index + 1 === currentBlock ? `[${letter}]` : letter))
-    .join(' → ');
-}
 
 // --- element handles --------------------------------------------------------
 

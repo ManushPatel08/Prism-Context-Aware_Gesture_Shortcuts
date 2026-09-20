@@ -264,6 +264,98 @@ test('reset clears the sequence and the anchor', () => {
   assert.deepEqual(tokenizer.getSequence(), []);
 });
 
+/* ------------------------------------------------------------------ *
+ * FR-24's reset: the sequence and the duplicate-suppression memory go,
+ * the stroke does not
+ * ------------------------------------------------------------------ */
+
+test('FR-24: resetSequence clears the sequence and the last token, mid-stroke', () => {
+  const tokenizer = createTokenizer();
+  pushAll(tokenizer, stroke([{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }]));
+  assert.deepEqual(tokenizer.getSequence(), ['D', 'R']);
+
+  tokenizer.resetSequence();
+
+  assert.deepEqual(tokenizer.getSequence(), []);
+  assert.equal(tokenizer.getLastToken(), null);
+});
+
+test('FR-24: resetSequence keeps the anchor, so no sample is spent re-anchoring', () => {
+  const tokenizer = createTokenizer();
+  // The anchor lands on (0, 100) with the D token.
+  pushAll(tokenizer, stroke([{ x: 0, y: 0 }, { x: 0, y: 100 }]));
+  tokenizer.resetSequence();
+
+  // 40 px right of the kept anchor: a token, on this sample and not the next.
+  assert.equal(tokenizer.push({ x: 40, y: 100 }), 'R');
+
+  // `reset()` is the other one, and it is unchanged: the anchor goes too, so
+  // the very same sample only re-anchors.
+  const ended = createTokenizer();
+  pushAll(ended, stroke([{ x: 0, y: 0 }, { x: 0, y: 100 }]));
+  ended.reset();
+  assert.equal(ended.push({ x: 40, y: 100 }), null);
+});
+
+test('FR-24: after resetSequence no direction is suppressed, the last one included', () => {
+  const tokenizer = createTokenizer();
+  // Down 100, then back up to the origin — the return emits U (FR-04).
+  assert.deepEqual(
+    pushAll(tokenizer, stroke([{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 0, y: 2 }])).filter(
+      (token) => token !== null,
+    ),
+    ['D', 'U'],
+  );
+
+  // The cancel: re-anchor on the press origin the pointer has come back to.
+  tokenizer.resetSequence({ x: 0, y: 0 });
+
+  // The direction the return itself travelled is NOT swallowed.
+  const drawn = pushAll(tokenizer, stroke([{ x: 0, y: 2 }, { x: 0, y: -100 }, { x: 100, y: -100 }]));
+  assert.deepEqual(drawn.filter((token) => token !== null), ['U', 'R']);
+  assert.deepEqual(tokenizer.getSequence(), ['U', 'R']);
+});
+
+test('FR-04 is unchanged by the reset: a duplicate is still suppressed after one', () => {
+  const tokenizer = createTokenizer();
+  pushAll(tokenizer, stroke([{ x: 0, y: 0 }, { x: 0, y: 100 }]));
+  tokenizer.resetSequence();
+
+  // One stroke's worth of wavering in a single direction, post-reset: the
+  // repeat of the immediately preceding token is still swallowed.
+  const emitted = pushAll(
+    tokenizer,
+    stroke([{ x: 0, y: 100 }, { x: 0, y: 200 }, { x: 0, y: 300 }]),
+  ).filter((token) => token !== null);
+  assert.deepEqual(emitted, ['D'], 'FR-04 still collapses a repeated direction');
+  assert.deepEqual(tokenizer.getSequence(), ['D']);
+});
+
+test('resetSequence rejects a malformed anchor and leaves the tokenizer usable', () => {
+  const tokenizer = createTokenizer();
+  pushAll(tokenizer, stroke([{ x: 0, y: 0 }, { x: 0, y: 100 }]));
+
+  assert.throws(() => tokenizer.resetSequence(null), TypeError);
+  assert.throws(() => tokenizer.resetSequence({ x: 0, y: Number.NaN }), TypeError);
+
+  tokenizer.resetSequence({ x: 0, y: 100 });
+  assert.equal(tokenizer.push({ x: 0, y: 200 }), 'D');
+});
+
+test('NFR-10: the same path around a resetSequence replays identically', () => {
+  const path = stroke([{ x: 0, y: 0 }, { x: 0, y: 100 }, { x: 0, y: 2 }]);
+  const after = stroke([{ x: 0, y: 2 }, { x: 0, y: -100 }, { x: 100, y: -100 }]);
+
+  const runOnce = () => {
+    const tokenizer = createTokenizer();
+    const emitted = pushAll(tokenizer, path);
+    tokenizer.resetSequence({ x: 0, y: 0 });
+    return [...emitted, ...pushAll(tokenizer, after)];
+  };
+
+  assert.deepEqual(runOnce(), runOnce());
+});
+
 test('samples are copied, so later mutation of the caller object is ignored', () => {
   const tokenizer = createTokenizer();
   const sample = { x: 0, y: 0 };

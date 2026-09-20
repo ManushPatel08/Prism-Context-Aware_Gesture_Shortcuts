@@ -1,0 +1,14 @@
+{
+  "name": "swap-s2-t09-selection-d",
+  "description": "FR-07 over recorded human samples: the sample list of real-s2-t09-image-d, identical by construction (samplesFrom), replayed under selection. The same stroke resolves to define here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session_1.json trial 9 (P-05, condition C, test), replayed under selection",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "selection",
+  "samplesFrom": "real-s2-t09-image-d",
+  "expect": {
+    "tokens": ["D"],
+    "command": "define",
+    "status": "exact"
+  }
+}

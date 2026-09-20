@@ -1,0 +1,14 @@
+{
+  "name": "swap-s2-t18-link-u",
+  "description": "FR-07 over recorded human samples: the sample list of real-s2-t18-selection-u, identical by construction (samplesFrom), replayed under link. The same stroke resolves to open-in-new-window here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session_1.json trial 18 (P-05, condition C, test), replayed under link",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "link",
+  "samplesFrom": "real-s2-t18-selection-u",
+  "expect": {
+    "tokens": ["U"],
+    "command": "open-in-new-window",
+    "status": "exact"
+  }
+}

@@ -1,6 +1,7 @@
 {
   "name": "sub-threshold-nudge",
   "description": "A 5 px right-button nudge: below the 10 px arm gate, so capture never starts, no token is produced and nothing executes - the press was a right-click, not a gesture (FR-01).",
+  "provenance": "synthetic",
   "requirements": ["FR-01", "FR-05"],
   "context": "page",
   "samples": [

@@ -1,7 +1,7 @@
 /**
  * PRISM session logger — the trial record, the consent gate and the session
- * snapshot the export serialises (SRS FR-17, FR-19, NFR-07; STUDY-PROTOCOL §8,
- * §9.3; DECISIONS Q2 + its Q5 amendment, Q3, Q4).
+ * snapshot the export serialises (SRS FR-17, FR-18, FR-19, NFR-07;
+ * STUDY-PROTOCOL §8, §9.2, §9.3; DECISIONS Q2 + its Q5 amendment, Q3, Q4, Q9).
  *
  * THE RECORD IS THIRTEEN ATOMIC VALUES, TWELVE ALWAYS POPULATED
  *
@@ -49,6 +49,22 @@
  * NUMBERING (protocol §3.4, §9.2). One counter for the whole session. It is
  * never reset — not at a block boundary, not when a block is re-run — so a
  * repeated block stays distinguishable in the log.
+ *
+ * RUN ORDINAL, ON THE QUESTIONNAIRE RECORD ONLY (FR-18, DECISIONS Q9). UC-05's
+ * alternate flow and protocol §9.2 both let a whole block be re-run, so one
+ * condition can produce two RTLX records in a session. Each questionnaire record
+ * therefore carries a `runOrdinal`: which administration of that instrument, for
+ * that participant and condition, it is — 1 for the first block, 2 for the
+ * re-run. It is counted here from the records already stored, the way
+ * correctness is computed here (Q4), so nothing upstream has to remember how
+ * many times a block ran, and a caller cannot overwrite one run's record with
+ * another's.
+ *
+ * The trial record does **not** get the field. FR-17 and FR-18 are separate
+ * requirements; FR-17 already separates two runs by its continuous trial
+ * numbering (above, UC-05 alt. 2a), and adding a fourteenth value would change
+ * the approved 13/12 count that this file, the protocol §8 table and the FR-17
+ * VRM row all state. Only the FR-18 amendment is approved.
  *
  * CONSENT AND PRIVACY (NFR-07). Nothing is logged until consent is recorded by
  * explicit affirmative action: `recordTrial` refuses outright. The participant
@@ -422,6 +438,28 @@ export function createSessionLogger(options = {}) {
   /** Protocol §3.4: one counter for the session, never reset. */
   let nextTrialNumber = 1;
 
+  /**
+   * FR-18's run ordinal (DECISIONS Q9): which administration of this
+   * instrument, for this participant and this condition, the record about to be
+   * written is. 1 for a condition's first block of the session, 2 for a re-run
+   * of it (protocol §9.2, UC-05 alt. 2a). Counted from the records already
+   * held, so nothing outside the logger has to track block runs.
+   *
+   * @param {number} participantIndex the participant index the record carries
+   * @param {string} instrument the instrument, e.g. RTLX or SUS
+   * @param {string | null} condition the block's condition, or null (NFR-05 SUS)
+   * @returns {number} the ordinal this record takes
+   */
+  function runOrdinalFor(participantIndex, instrument, condition) {
+    const earlier = questionnaires.filter(
+      (record) =>
+        record.participantId === participantIndex &&
+        record.instrument === instrument &&
+        record.condition === condition,
+    );
+    return earlier.length + 1;
+  }
+
   const startedAt = now();
 
   /**
@@ -667,10 +705,13 @@ export function createSessionLogger(options = {}) {
 
     /**
      * Store one questionnaire administration (FR-18 RTLX per block, NFR-05 SUS
-     * at session end). `runOrdinal` distinguishes the two records a repeated
-     * block produces (DECISIONS Q9).
+     * at session end). The record's `runOrdinal` is the logger's own: it counts
+     * this participant and condition's administrations of the instrument, so the
+     * two records a repeated block produces stay distinguishable (FR-18,
+     * DECISIONS Q9). A caller may assert the value it expects; a disagreeing one
+     * is refused rather than written.
      *
-     * @param {object} input `{ instrument, condition, runOrdinal, responses, at }`
+     * @param {object} input `{ instrument, condition, responses, at }`
      * @returns {object} the frozen record
      */
     recordQuestionnaire(input = {}) {
@@ -689,9 +730,19 @@ export function createSessionLogger(options = {}) {
       if (source.responses === null || typeof source.responses !== 'object') {
         throw new TypeError('recordQuestionnaire: responses must be an object');
       }
-      const runOrdinal = source.runOrdinal === undefined ? 1 : source.runOrdinal;
-      if (!Number.isInteger(runOrdinal) || runOrdinal < 1) {
-        throw new TypeError('recordQuestionnaire: runOrdinal must be a positive integer');
+      // DECISIONS Q9, owned here as correctness is (Q4): counted from the
+      // records already stored, so a re-run block's RTLX can never collide with
+      // its first run's.
+      const runOrdinal = runOrdinalFor(participantIndex, source.instrument, condition);
+      if (
+        source.runOrdinal !== undefined &&
+        source.runOrdinal !== null &&
+        source.runOrdinal !== runOrdinal
+      ) {
+        throw new TypeError(
+          'recordQuestionnaire: runOrdinal is counted from the records already stored ' +
+            `(this administration is ${runOrdinal} — DECISIONS Q9) and cannot be overridden`,
+        );
       }
 
       const record = Object.freeze({

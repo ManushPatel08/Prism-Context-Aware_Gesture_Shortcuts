@@ -1,0 +1,14 @@
+{
+  "name": "swap-s2-t24-page-l",
+  "description": "FR-07 over recorded human samples: the sample list of real-s2-t24-image-l, identical by construction (samplesFrom), replayed under page. The same stroke resolves to back here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session_1.json trial 24 (P-05, condition C, test), replayed under page",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "page",
+  "samplesFrom": "real-s2-t24-image-l",
+  "expect": {
+    "tokens": ["L"],
+    "command": "back",
+    "status": "exact"
+  }
+}

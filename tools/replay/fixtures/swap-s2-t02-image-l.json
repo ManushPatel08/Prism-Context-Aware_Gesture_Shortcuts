@@ -1,0 +1,14 @@
+{
+  "name": "swap-s2-t02-image-l",
+  "description": "FR-07 over recorded human samples: the sample list of real-s2-t02-link-l, identical by construction (samplesFrom), replayed under image. The same stroke resolves to copy-image here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session_1.json trial 2 (P-05, condition C, test), replayed under image",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "image",
+  "samplesFrom": "real-s2-t02-link-l",
+  "expect": {
+    "tokens": ["L"],
+    "command": "copy-image",
+    "status": "exact"
+  }
+}

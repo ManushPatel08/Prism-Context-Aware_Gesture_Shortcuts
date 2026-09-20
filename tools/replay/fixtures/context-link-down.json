@@ -1,6 +1,7 @@
 {
   "name": "context-link-down",
   "description": "VRM FR-07, second half. Same samples as context-page-down, matched against the link trie instead: D resolves to open-in-background-tab.",
+  "provenance": "synthetic",
   "requirements": ["FR-07"],
   "context": "link",
   "samples": [

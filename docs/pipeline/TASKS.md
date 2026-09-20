@@ -1,139 +1,128 @@
-# PRISM — Phase 3 Task Board
+# PRISM — Phase 4 Task Board
 
-Phase 3 — Core Implementation (Testbed). Read `docs/pipeline/CONTEXT.md` first.
-VRM rows due: **FR-06, FR-08, FR-13, FR-14, FR-15, FR-16, FR-17, FR-19, NFR-09**.
+Phase 4 — Hi-Fi Build, Integration & Pilot. Read `docs/pipeline/CONTEXT.md` first.
+VRM rows due: **FR-10, FR-11, FR-12, FR-18, FR-20, NFR-01, NFR-02, NFR-06, NFR-07, NFR-08, NFR-10**.
 
 ---
 
-## P3-T1 — Testbed content page
+## P4-T1 — Guide renderer: dwell trigger and reachable-command layout
 
-- **ID:** P3-T1
-- **Goal:** The page participants actually work on: realistic mixed content with enough targets of every context type, each carrying a machine-readable context marker. Content and markup only — no engine wiring.
-- **Files:** `src/testbed/index.html`, `src/testbed/testbed.css`
-- **Refs:** `docs/SRS.md` FR-14, §2.3 (viewport ≥ 1280 × 720), §5.1; `docs/VRM.md` FR-14 row; `docs/design/LOFI-LAYOUT.md` §1.1 (layout), §3 (banner), NFR-06
+- **ID:** P4-T1
+- **Goal:** The feedforward guide itself — the mechanism the whole project rests on. Appears on dwell, shows every reachable command with its remaining path.
+- **Files:** `src/testbed/guide.js`, `src/testbed/guide.css`, `tests/guide.test.js`
+- **Refs:** `docs/SRS.md` FR-10, FR-11, FR-13, §5.1; `docs/VRM.md` FR-10, FR-11 rows; `docs/design/LOFI-LAYOUT.md` §2 (binding geometry); `docs/pipeline/DECISIONS.md` OQ-1 (anchoring)
 - **Approved deps:** none
+- **Use, do not reimplement:** `src/engine/trie.js` `reachableFrom(context, prefix)` already returns every reachable command with its remaining path. Render what it returns; do not recompute reachability.
 - **Acceptance criteria:**
-  1. At least **5 link targets**, **5 image targets**, **5 selectable-text passages**, and body-text regions, each carrying a machine-readable context marker (a `data-` attribute) readable by a DOM query.
-  2. **Images must be inline SVG or data URIs.** No network requests of any kind — no CDN, no external fonts, no remote images. The page must work with the network disconnected.
-  3. Content reads as a realistic article, not a test grid: prose the participant can plausibly read, with links and images embedded in it. Targets are spread through the page, not clustered.
-  4. Includes at least one **linked image** and one **selectable passage inside a link**, so FR-06's precedence rules have real targets to resolve against.
-  5. Reserves the regions the banner and experimenter panel occupy per `LOFI-LAYOUT.md` §1.1, but implements no behaviour.
-  6. Layout holds at 1280 × 720 and above; no horizontal page scroll.
-  7. A DOM query counting each marker type returns ≥ 5, ≥ 5, ≥ 5 and body text present — state the exact query in a comment so FR-14's verification can run it.
-  8. `npm run verify` exits 0. No JavaScript behaviour in this task.
+  1. **FR-10:** the guide appears only when the pointer has moved **< 5 px for 250 ms** during active capture, and never before. A stroke completed in under 250 ms never shows it.
+  2. **FR-11:** while visible, it renders **every** command reachable from the current trie node in the active context — each with its remaining direction path and its command label, and nothing from any other context.
+  3. **Anchored once at the stroke origin** (the `pointerdown` point), not the tokenizer's advancing anchor. Remaining paths continue along the origin-anchored polyline.
+  4. The partially-matched path is visually distinguished from the alternatives (SRS §5.1).
+  5. **FR-13:** in conditions A and C the guide layer is never created, no matter how long the dwell, and recognition is entirely unaffected.
+  6. Disappears on release or abandonment.
+  7. Renderer takes its DOM by injection and is testable under Node with a shim: tests cover the 250 ms threshold both ways, a link-context bloom showing exactly the 4 link commands, guide-off conditions, and teardown on release.
+  8. `npm run verify` exits 0. **No pruning logic** — that is P4-T2.
 - **Dependencies:** none
-- **Status:** DONE (2026-09-19; 8 links / 6 images / 9 selectable / 9 page markers, all inline SVG, no network. Marker contract data-prism-context matches the resolver independently.)
+- **Status:** TODO
 
-## P3-T2 — Context resolution
+## P4-T2 — Live pruning and latency instrumentation
 
-- **ID:** P3-T2
-- **Goal:** Resolve the active context at button press by walking up the DOM, with strict precedence. This is FR-06, the half of FR-07 that Phase 2 deferred.
-- **Files:** `src/engine/context-resolver.js`, `tests/context-resolver.test.js`
-- **Refs:** `docs/SRS.md` FR-06, A-7 (precedence), FR-07; `docs/VRM.md` FR-06 row; `docs/pipeline/CONTEXT-phase2.md` (the Phase 2/3 split ruling)
+- **ID:** P4-T2
+- **Goal:** Make the guide a mid-stroke preview rather than a static cheat sheet, and prove it is fast enough.
+- **Files:** `src/testbed/guide-prune.js`, `src/testbed/instrumentation.js`, `tests/guide-prune.test.js`, `tests/instrumentation.test.js`
+- **Refs:** `docs/SRS.md` FR-12, NFR-01, NFR-02; `docs/VRM.md` FR-12, NFR-01, NFR-02 rows; `docs/PLAN.md` §Phase 4 risk 1
 - **Approved deps:** none
 - **Acceptance criteria:**
-  1. Given an event target and the current selection state, returns exactly one of `selection`, `image`, `link`, `page`.
-  2. Precedence is **selection > image > link > page** (A-7), applied in that order regardless of DOM nesting depth.
-  3. Walks **up** from the event target to the nearest context marker; an unmarked element resolves to the context of its nearest marked ancestor, falling back to `page`.
-  4. Pressing on a **linked image** resolves to `image`; pressing on **selected text inside a link** resolves to `selection`. Both are explicit tests.
-  5. Selection counts only when the press actually falls **within** the selected range — pressing elsewhere while a selection exists elsewhere on the page resolves normally, not to `selection`.
-  6. Takes its DOM and selection by injection so it is testable under Node with a lightweight shim; no reliance on browser globals at import time.
-  7. Unit tests cover all four contexts, both precedence cases, the unmarked-descendant walk, and the selection-elsewhere case.
-  8. `npm run verify` exits 0.
-- **Dependencies:** none
-- **Status:** DONE (2026-09-19; 41 tests, 100% statements. Precedence applies across the whole ancestor chain, so a nearer link marker still loses to an outer image — the FR-06 linked-image case.)
+  1. **FR-12:** on every emitted token, commands no longer reachable are **removed** and the remaining paths of those still reachable are **shortened**. In page context after `D`, exactly two entries remain — "scroll to bottom" complete and "close tab" via `R` — and the other four are gone.
+  2. **NFR-01:** token-emission and render timestamps are instrumented; a 100-emission run reports the distribution and its **95th percentile ≤ 50 ms**. Paste real numbers; if it misses, say so and name what is slow.
+  3. **NFR-02:** 50 scripted gestures report release-to-execution **≤ 100 ms** for all, and mean per-event cost **≤ 8 ms**.
+  4. Per PLAN's risk-1 mitigation, guide geometry is **pre-laid-out per context at condition start**, not recomputed per token.
+  5. Instrumentation is always-on and cheap, writing to the existing structured log — not a debug flag someone forgets to enable.
+  6. `npm run verify` exits 0.
+- **Dependencies:** P4-T1
+- **Status:** TODO
 
-## P3-T3 — The 16 commands
+## P4-T3 — Questionnaires and Latin-square ordering
 
-- **ID:** P3-T3
-- **Goal:** Implement every cell of the study vocabulary, simulating the ones a web page cannot perform on itself.
-- **Files:** `src/testbed/commands.js`, `tests/commands.test.js`
-- **Refs:** `docs/SRS.md` §3.2 vocabulary table, FR-08, A-2 (define/search open real pages), A-3 (simulation rule); `docs/VRM.md` FR-08 row
+- **ID:** P4-T3
+- **Goal:** NASA-RTLX after each block, SUS at session end, and counterbalancing keyed to participant index.
+- **Files:** `src/testbed/questionnaires.js`, `src/testbed/ordering.js`, `tests/questionnaires.test.js`, `tests/ordering.test.js`
+- **Refs:** `docs/SRS.md` FR-18, FR-20, A-6, NFR-05; `docs/VRM.md` FR-18, FR-20 rows; `docs/protocol/STUDY-PROTOCOL.md` §5, §5.1, §7
 - **Approved deps:** none
 - **Acceptance criteria:**
-  1. All 16 stroke × context cells from the SRS §3.2 table are implemented and addressable by `(context, tokenSequence)`. The table is the authority — copy it exactly, including the two empty image/selection cells for `R`.
-  2. Browser-privileged effects (close tab, new tab, bookmark, save image, open in background tab, open in new window) are **simulated** with a prominent, immediate, observable in-page effect (A-3). State in a comment which are native and which are simulated.
-  3. `define` and `search this` open a real page in a new tab per A-2 — no third-party API, no key. **Guard them behind a flag that is off during automated tests** so the suite never opens tabs.
-  4. Every command returns a structured result — command id, whether it was native or simulated, and what observable effect it produced — so the trial log can record it and the FR-08 checklist can be run.
-  5. Commands are pure functions of `(context, tokens, targetElement)` plus an injected effects object; no direct DOM writes from the module's top level.
-  6. Tests assert all 16 cells resolve to the correct command id, and that the two absent cells (`R` on image, `R` on selection) resolve to nothing rather than to a neighbouring command.
+  1. **FR-18:** six unweighted RTLX scales presented after each **completed** condition block; the six values stored tagged with participant and condition (A-6).
+  2. **SUS** administered once at session end (NFR-05), stored in the same session record.
+  3. **FR-20:** ordering index 1–4 produces four distinct block orders forming a 4 × 4 Latin square. **The four rows in `STUDY-PROTOCOL.md` §5 are the authority — copy them, verify digit by digit, and do not generate your own square.** A fabricated ordering row already reached a document once in this project.
+  4. Ordering index derives from participant index as protocol §5.1 specifies; the experimenter may override it.
+  5. Questionnaire responses join the one-file JSON export alongside trials (FR-19).
+  6. **FR-18's run ordinal is NOT approved** — build without it, and report that you did. Do not edit `docs/SRS.md`.
   7. `npm run verify` exits 0.
-- **Dependencies:** P3-T2
+- **Dependencies:** none
 - **Status:** TODO
 
-## P3-T4 — Condition model
+## P4-T4 — Accessibility and privacy audit
 
-- **ID:** P3-T4
-- **Goal:** The 2 × 2 itself: fixed vs contextual vocabulary, guide present vs absent, switchable live without a reload.
-- **Files:** `src/testbed/conditions.js`, `tests/conditions.test.js`
-- **Refs:** `docs/SRS.md` FR-15, FR-13, A-4 (fixed = page vocabulary everywhere); `docs/VRM.md` FR-13, FR-15 rows; `docs/design/LOFI-LAYOUT.md` §2 (condition definitions), §4
-- **Approved deps:** none
+- **ID:** P4-T4
+- **Goal:** Evidence for NFR-06 and NFR-07 — the two rows that protect participants rather than the technique.
+- **Files:** `tools/audit/a11y.mjs`, `tools/audit/privacy.mjs`, `tools/audit/README.md`, `docs/pipeline/AUDIT-P4.md`
+- **Refs:** `docs/VRM.md` NFR-06, NFR-07 rows; `docs/SRS.md` §5.1, NFR-06, NFR-07; `docs/protocol/CONSENT.md`
+- **Approved deps:** **none.** NFR-06's procedure names axe-core, but this project installs nothing. Write a zero-dependency checker for what can be checked mechanically — computed contrast ratios against AA, focus-visible presence, tab-order reachability, missing labels/alt text — and **state plainly in the report which WCAG criteria your checker cannot cover.** Do not claim an axe-equivalent scan. If you believe the gap is unacceptable, say so and stop rather than installing anything.
 - **Acceptance criteria:**
-  1. Four conditions — A fixed/no-guide, B fixed/guide, C contextual/no-guide, D contextual/guide — each with an unambiguous operational definition matching `LOFI-LAYOUT.md` §2.
-  2. In the **fixed** conditions the **page vocabulary applies everywhere**, regardless of what is under the pointer (A-4) — but the resolved context is still **recorded** (`DECISIONS.md` F-3 ruling). Recording and matching are separate; do not conflate them.
-  3. In guide-absent conditions the guide **never renders**, no matter how long the dwell, and recognition is completely unaffected (FR-13).
-  4. Switching condition applies to all subsequent trials with **no page reload** (FR-15), and cannot change mid-trial.
-  5. Exposes which trie the engine should match against for a given condition and resolved context, so the engine needs no condition logic of its own.
-  6. Tests prove: the same stroke on a link yields the page command in A/B and the link command in C/D; a 10 s dwell in A/C produces no guide signal; switching condition changes behaviour without reconstructing the engine.
-  7. `npm run verify` exits 0. **No guide rendering** — that is Phase 4.
-- **Dependencies:** P3-T2, P3-T3
+  1. Contrast is **computed**, not eyeballed: every foreground/background pair in the testbed and panel reported with its ratio against the 4.5:1 / 3:1 AA thresholds.
+  2. Every experimenter control is confirmed keyboard-operable and focus-visible; report any that are not.
+  3. **NFR-07:** a scripted full session with `fetch`, `XHR`, `sendBeacon` and `WebSocket` stubbed to throw proves 0 network requests; the exported JSON schema is reviewed field by field for PII; starting without consent is attempted and must fail.
+  4. `AUDIT-P4.md` reports results with real numbers, and lists honestly what was **not** checked.
+  5. `npm run verify` exits 0.
+- **Dependencies:** P4-T3
 - **Status:** TODO
 
-## P3-T5 — Trial engine, logging and export
+## P4-T5 — Carried-over fixes
 
-- **ID:** P3-T5
-- **Goal:** Prompting, advancement, the full trial record, the consent gate, and one-file JSON export.
-- **Files:** `src/testbed/trial-engine.js`, `src/testbed/logger.js`, `src/testbed/export.js`, `tests/trial-engine.test.js`, `tests/logger.test.js`
-- **Refs:** `docs/SRS.md` FR-16, FR-17, FR-19, NFR-07; `docs/VRM.md` FR-16, FR-17, FR-19 rows; `docs/protocol/STUDY-PROTOCOL.md` §3, §8 (the field list), §9.3; `docs/pipeline/DECISIONS.md` Q2 (12 atomic values, 11 always populated), Q3 (empty token array is a defined value), Q4 (abandonment scoring)
-- **Approved deps:** none
-- **Acceptance criteria:**
-  1. Presents one prompted command at a time (command name **and** target context) and advances when the participant either completes any gesture or abandons the stroke (FR-16). A 10-trial block presents exactly 10 prompts.
-  2. Logs every trial with FR-17's fields: participant ID, condition, trial number, prompted command, resolved context, emitted token sequence, executed command (or none), correctness, raw stroke path, and timestamps for capture start, guide onset (nullable) and button release.
-  3. An abandoned trial logs an explicit **empty token array** — a defined value, not a missing field (Q3) — and is scored **incorrect** (Q4).
-  4. Trial numbering is **continuous across the whole session** and never resets at a block boundary.
-  5. A consent gate blocks the session from starting until consent is recorded; no trial can run before it (NFR-07). **No PII is collected** — participant identity is an index only.
-  6. Export produces a **single JSON file** containing every trial and questionnaire record, downloaded locally, parsing without error (FR-19). No network request occurs at any point.
-  7. Tests cover: 10 prompts in a 10-trial block, every field populated, the abandonment path, continuous numbering across two blocks, the consent gate refusing to start, and a round-trip parse of the export.
-  8. **The `phase` (practice/test) field is included only if the SRS amendment has been approved** — check `docs/pipeline/DECISIONS.md` for approval before adding it, and report which way you went. Do not edit `docs/SRS.md`.
-  9. `npm run verify` exits 0.
-- **Dependencies:** P3-T4
-- **Status:** TODO
-
-## P3-T6 — Wire the testbed together
-
-- **ID:** P3-T6
-- **Goal:** Join page, resolver, engine, commands, conditions and trial engine into a working testbed, with the experimenter panel per the lo-fi spec.
+- **ID:** P4-T5
+- **Goal:** Clear the defects Phase 3 recorded but did not fix, before a pilot participant meets them.
 - **Files:** `src/testbed/main.js`, `src/testbed/panel.js`, `tests/testbed-integration.test.js`
-- **Refs:** `docs/design/LOFI-LAYOUT.md` §1.1, §3, §4 (binding — including the panel-collapse rule); `docs/SRS.md` FR-15, FR-20, §5.1; `docs/pipeline/DECISIONS.md` F-1, F-2, F-5, F-6
+- **Refs:** `PRISM-HANDOFF.md` Phase 3 §Known limitations; `docs/pipeline/VERIFICATION-P3.md`; `docs/SRS.md` FR-16
 - **Approved deps:** none
 - **Acceptance criteria:**
-  1. Opening `http://localhost:8080/src/testbed/index.html` (via `npm run serve`) gives a working testbed: press, stroke, release, command fires, trial advances, trial logged.
-  2. The engine receives its context from `context-resolver.js` at press — the Phase 2 placeholder is gone.
-  3. Experimenter panel per `LOFI-LAYOUT.md` §4: condition selector, participant ID and ordering index, block controls, export. **Collapsed from a block's first trial to its last**, expandable only between blocks or in a §9 recovery (F-5).
-  4. **Correctness is never displayed** on any surface, at any time (F-1). There is **no "void current trial" control** (F-2). Practice count is a panel value defaulting to 4 (F-6).
-  5. Any block order shown must be one of the four Williams-square rows in `STUDY-PROTOCOL.md` §5 — check it, do not invent one.
-  6. No network requests. Verify with DevTools or by disconnecting; report what you observed.
-  7. An integration test drives a scripted session headlessly through a DOM shim: consent, 3 trials, condition switch, export parse.
-  8. `npm run verify` exits 0.
-- **Dependencies:** P3-T1, P3-T5
+  1. **The banner is reset when a block ends.** It currently keeps painting the last prompt, so the page shows a live-looking trial when nothing is running — this misled both the operator and the lead in Phase 3, and would mislead an experimenter about study state. Add a regression test asserting the banner reads idle after `endBlock`.
+  2. Between blocks the banner states plainly that no block is running.
+  3. Verify no other surface carries stale state across a block boundary — check the panel status line and the prompt region, and report what you checked.
+  4. Do not change scoring, trial counts, the Latin square, or the collapse rule.
+  5. `npm run verify` exits 0.
+- **Dependencies:** none
 - **Status:** TODO
 
-## P3-T7 — Coverage and Phase 3 VRM verification
+## P4-T6 — Determinism and compatibility
 
-- **ID:** P3-T7
-- **Goal:** Measure engine coverage, run every Phase 3 VRM row, and record the evidence.
-- **Files:** `docs/pipeline/VERIFICATION-P3.md`, `package.json`
-- **Refs:** `docs/VRM.md` rows FR-06, FR-08, FR-13, FR-14, FR-15, FR-16, FR-17, FR-19, NFR-09; `docs/pipeline/VERIFICATION-P2.md` (format to follow)
-- **Approved deps:** **none** — use Node's built-in `--experimental-test-coverage`. Do **not** install a coverage tool; if you believe one is needed, stop and report.
+- **ID:** P4-T6
+- **Goal:** NFR-10's replay audit, and as much of NFR-08's matrix as this machine can honestly produce.
+- **Files:** `tools/replay/replay.mjs`, `tools/replay/fixtures/`, `docs/pipeline/COMPATIBILITY-P4.md`
+- **Refs:** `docs/VRM.md` NFR-08, NFR-10 rows; `docs/pipeline/VERIFICATION-P2.md` (the existing harness)
+- **Approved deps:** none
 - **Acceptance criteria:**
-  1. `package.json` gains a `coverage` script using Node's built-in coverage. Do not alter `dependencies`, `devDependencies`, `type`, `private`, or the existing scripts.
-  2. Reports **statement coverage for `src/engine/`** against NFR-09's ≥ 90% bar, with the real numbers pasted in. If it falls short, say so and name the uncovered lines — do not adjust the target.
-  3. Confirms the zero-dependency half of NFR-09: the testbed runs as bare static files with `node_modules` absent.
-  4. One row per Phase 3 VRM requirement: procedure, what was run, observed result, pass/fail, evidence. **Run the commands; paste real output.**
-  5. Rows that need a human in a browser (FR-08's 16-cell checklist, FR-13's 10 s dwell, FR-15's live switch) are marked **AWAITING OPERATOR** with an exact, numbered procedure the operator can follow — do not mark them passed.
-  6. Closes with Phase 3 exit-criteria assessment: can the author run every cell of the 2 × 2 end to end with complete logs?
-  7. Do not modify `docs/SRS.md`, `docs/VRM.md`, `docs/PLAN.md`.
-- **Dependencies:** P3-T6
+  1. **NFR-10:** extend the replay corpus to **200 recognitions** and show 0 divergent outcomes across two runs. Derive fixtures from the real operator session exports where possible rather than inventing strokes.
+  2. Audit a full session export for incomplete trial records; report 0 or name them.
+  3. **NFR-08 is the honest part.** The requirement is 3 browsers × 2 OS, mouse and trackpad. **This machine is Windows 11 only.** Produce the checklist per combination and record exactly which combinations were run, which are **BLOCKED — no macOS available**, and which await an operator. **Do not mark untested combinations as passing, and do not quietly narrow the requirement.**
+  4. `COMPATIBILITY-P4.md` states what a reader must do to complete the matrix.
+  5. `npm run verify` exits 0.
+- **Dependencies:** P4-T2
+- **Status:** TODO
+
+## P4-T7 — Pilot materials and Phase 4 verification
+
+- **ID:** P4-T7
+- **Goal:** Everything needed to run the 3–4 person pilot, plus the Phase 4 VRM record.
+- **Files:** `docs/pipeline/VERIFICATION-P4.md`, `docs/protocol/PILOT-GUIDE.md`
+- **Refs:** `docs/VRM.md` all 11 Phase 4 rows; `docs/protocol/STUDY-PROTOCOL.md`; `docs/pipeline/VERIFICATION-P3.md` (format); `docs/pipeline/CONTEXT.md` (carried-in items)
+- **Approved deps:** none
+- **Acceptance criteria:**
+  1. One row per Phase 4 VRM requirement: procedure, what was run, observed result, pass/fail, evidence. Run the commands; paste real output. Rows needing a human are **AWAITING OPERATOR**, never passed.
+  2. `PILOT-GUIDE.md` is a self-contained runsheet for piloting 3–4 people: setup, what to say, what to watch for, what to record, and how long it should take.
+  3. It must explicitly collect the three things the pilot exists to settle: **the 10–34 px dead band**, **the study input device** (mouse vs trackpad), and whether the **simulated commands feel convincing** (PLAN risk).
+  4. It must also test whether `copy` / `copy-link` / `copy-image` cause confusion, since near-identical names load the measure the study attributes to guidance.
+  5. Closes with the **study-readiness gate**: list every Must-priority FR/NFR from Phases 2–4 and its status, and state plainly whether Phase 5 may begin.
+  6. Do not modify `docs/SRS.md`, `docs/VRM.md`, `docs/PLAN.md`.
+- **Dependencies:** P4-T4, P4-T5, P4-T6
 - **Status:** TODO
 
 ---
@@ -141,5 +130,3 @@ VRM rows due: **FR-06, FR-08, FR-13, FR-14, FR-15, FR-16, FR-17, FR-19, NFR-09**
 ## Incident log
 
 _(one line per incident: task, cause, action)_
-
-- P3-T1 and P3-T2 — the phase-boundary guard in `tests/scaffold.test.js` blocked both, for the **second phase running** (Phase 2 hit it as `src/`, now as `src/testbed/`) → fix task **P3-T0** moved it to the **final** boundary, the Phase 6 extension directory, so it covers Phases 3-5 without further edits, with a comment recording it has been moved twice. Lead error: I knew the guard pointed at `src/testbed/` when I wrote the Phase 3 context and should have moved it pre-emptively.

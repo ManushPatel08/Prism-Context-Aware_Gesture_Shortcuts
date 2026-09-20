@@ -1,0 +1,14 @@
+{
+  "name": "swap-s1-t01-link-r",
+  "description": "FR-07 over recorded human samples: the sample list of real-s1-t01-page-r, identical by construction (samplesFrom), replayed under link. The same stroke resolves to bookmark-link here.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session.json trial 1 (P-05, condition A, practice), replayed under link",
+  "requirements": ["FR-07", "NFR-10"],
+  "context": "link",
+  "samplesFrom": "real-s1-t01-page-r",
+  "expect": {
+    "tokens": ["R"],
+    "command": "bookmark-link",
+    "status": "exact"
+  }
+}

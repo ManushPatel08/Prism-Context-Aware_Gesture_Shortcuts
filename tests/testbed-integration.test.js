@@ -16,6 +16,13 @@
  *   FR-16  one prompt per trial; the trial advances on execution and on
  *          abandonment alike.
  *   FR-17  every logged trial carries the 13 atomic values, 12 populated.
+ *   FR-10  the guide appears on a dwell during capture, and not before it.
+ *   FR-11  it renders every command reachable from the node the stroke is at.
+ *   FR-12  the engine's own token events prune it, on the wired path.
+ *   FR-13  in A and C no layer is created, for any dwell of any length.
+ *   FR-18  a completed logged block ends in the six RTLX scales, stored with
+ *          the participant and the condition; NFR-05's SUS follows at session
+ *          end, and both travel in the one FR-19 file.
  *   FR-19  the exported file parses and holds the session.
  *   FR-20  the block order shown is a row of the protocol §5 Williams square.
  *   NFR-07 nothing starts and nothing is logged before consent.
@@ -24,6 +31,22 @@
  *   F-5    the panel is collapsed for the whole of a block.
  *   P3-T10 a refused action explains itself beside the control that was
  *          pressed, visibly and in a live region (NFR-06).
+ *   P4-T5  a block that has ended leaves no live-looking trial behind — the
+ *          banner reads "no block running" and the status lines drop the block
+ *          they described; and the §5 square is owned by `ordering.js`, with
+ *          the panel importing it rather than the other way round.
+ *   P4-T9  the guide, the pruner, the instrument and the questionnaires are
+ *          wired into the running testbed rather than merely built: the dwell
+ *          blooms a real layer in the shim's DOM, an engine token prunes it,
+ *          and NFR-01 / NFR-02 timings land in the engine's own event log.
+ *   FR-24  press-and-hold blooms the guide with FR-01 unarmed and FR-02 intact;
+ *          a return to the press origin logs one cancel and resets the engine's
+ *          own sequence, so the stroke drawn after it — including one that
+ *          starts in the direction the return travelled — is recognised and
+ *          logged as if it were the first.
+ *
+ * The renderer's dwell timer is injected, so FR-10's 250 ms is the real
+ * threshold while the suite waits for nothing.
  */
 
 import assert from 'node:assert/strict';
@@ -33,8 +56,14 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { CONTEXTS } from '../src/engine/context-resolver.js';
-import { createRecordingEffects, getCommand } from '../src/testbed/commands.js';
+import {
+  commandsForContext,
+  createRecordingEffects,
+  getCommand,
+} from '../src/testbed/commands.js';
 import { parseSessionExport } from '../src/testbed/export.js';
+import { LOG_GUIDE_CANCEL } from '../src/testbed/guide-prune.js';
+import { LOG_EXECUTION, LOG_GUIDE_UPDATE, LOG_STROKE_COST } from '../src/testbed/instrumentation.js';
 import { TRIAL_FIELDS, validateTrialRecord } from '../src/testbed/logger.js';
 import {
   TESTBED_ELEMENT_IDS,
@@ -43,16 +72,23 @@ import {
   createTestbed,
 } from '../src/testbed/main.js';
 import {
-  LOGGED_TRIALS_PER_BLOCK,
   WILLIAMS_SQUARE,
   blockOrderFor,
   orderingIndexFor,
-} from '../src/testbed/panel.js';
+} from '../src/testbed/ordering.js';
+import { LOGGED_TRIALS_PER_BLOCK } from '../src/testbed/panel.js';
+import {
+  INSTRUMENT_RTLX,
+  INSTRUMENT_SUS,
+  RTLX_SCALE_IDS,
+  SUS_ITEM_IDS,
+} from '../src/testbed/questionnaires.js';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const INDEX_HTML = readFileSync(resolve(PROJECT_ROOT, 'src/testbed/index.html'), 'utf8');
 const MAIN_SOURCE = readFileSync(resolve(PROJECT_ROOT, 'src/testbed/main.js'), 'utf8');
 const PANEL_SOURCE = readFileSync(resolve(PROJECT_ROOT, 'src/testbed/panel.js'), 'utf8');
+const ORDERING_SOURCE = readFileSync(resolve(PROJECT_ROOT, 'src/testbed/ordering.js'), 'utf8');
 
 /**
  * Comments explain what the code refuses to do, so they name the very things
@@ -239,6 +275,7 @@ const SHIM_TAGS = Object.freeze({
   'condition-confirm-cancel': 'button',
   'recovery-expand': 'button',
   'recovery-cancel': 'button',
+  'questionnaire-continue': 'button',
 });
 
 /**
@@ -295,6 +332,12 @@ function createHarness(options = {}) {
   const effects = createRecordingEffects();
   const elements = collectElements(doc);
 
+  // FR-10's dwell timer, driven by the test instead of by the host: the
+  // renderer's 250 ms is real, but nothing here waits a quarter of a second.
+  /** @type {{fn: Function} | null} the one timer the renderer has pending */
+  let guideTimer = null;
+  let timerHandle = 0;
+
   let clock = 1_000;
   const app = createTestbed({
     doc,
@@ -302,6 +345,19 @@ function createHarness(options = {}) {
     elements,
     effects,
     now: () => (clock += 10),
+    guideEnv: {
+      setTimer: (fn) => {
+        guideTimer = { fn };
+        timerHandle += 1;
+        return timerHandle;
+      },
+      clearTimer: () => {
+        guideTimer = null;
+      },
+    },
+    ...(Number.isInteger(options.questionnaireBlocks)
+      ? { questionnaireBlocks: options.questionnaireBlocks }
+      : {}),
     exportEnv: {
       document: doc,
       url: win.URL,
@@ -426,6 +482,136 @@ function createHarness(options = {}) {
     radio.fire('change');
   }
 
+  /**
+   * Press, then cross the FR-01 gate (10 px) without reaching the FR-04 token
+   * threshold (34 px): capture is active, and not one token has been emitted,
+   * which is the state FR-10's dwell is measured in.
+   *
+   * @param {object} target the element under the press
+   * @param {{x: number, y: number}} [origin] the press point — the guide's anchor
+   * @returns {{x: number, y: number}} where the pointer now is
+   */
+  function press(target, origin = { x: 300, y: 300 }) {
+    surface.dispatchEvent(pointerEvent('pointerdown', { ...origin, target }));
+    const nudged = { x: origin.x, y: origin.y + 12 };
+    surface.dispatchEvent(pointerEvent('pointermove', { ...nudged, target }));
+    return nudged;
+  }
+
+  /**
+   * Press and nothing else: no movement at all, so FR-01 has not armed. This
+   * is the press-and-hold FR-10 (as amended) has to bloom from.
+   *
+   * @param {object} target the element under the press
+   * @param {{x: number, y: number}} [origin] the press point — the guide's anchor
+   * @returns {{x: number, y: number}} the press point
+   */
+  function hold(target, origin = { x: 300, y: 300 }) {
+    surface.dispatchEvent(pointerEvent('pointerdown', { ...origin, target }));
+    return { ...origin };
+  }
+
+  /**
+   * Move to an absolute point — what a return to the press origin needs, and
+   * what `step` cannot express.
+   *
+   * @param {{x: number, y: number}} to where the pointer goes
+   * @param {object} target the element under the press
+   * @returns {{x: number, y: number}} where it now is
+   */
+  function moveTo(to, target) {
+    surface.dispatchEvent(pointerEvent('pointermove', { ...to, target }));
+    return { ...to };
+  }
+
+  /**
+   * Fire the native context menu at the document, where the FR-02 gate lives,
+   * and report whether anything suppressed it.
+   *
+   * @returns {{prevented: number, defaultPrevented: boolean}} the event
+   */
+  function contextMenu() {
+    const event = {
+      type: 'contextmenu',
+      target: surface,
+      prevented: 0,
+      defaultPrevented: false,
+      preventDefault() {
+        event.prevented += 1;
+        event.defaultPrevented = true;
+      },
+    };
+    doc.dispatchEvent(event);
+    return event;
+  }
+
+  /**
+   * One 40 px step, which emits exactly one token.
+   *
+   * @param {string} token the direction
+   * @param {{x: number, y: number}} from where the pointer is
+   * @param {object} target the element under the press
+   * @returns {{x: number, y: number}} where it now is
+   */
+  function step(token, from, target) {
+    const next = { x: from.x + STEPS[token].dx, y: from.y + STEPS[token].dy };
+    surface.dispatchEvent(pointerEvent('pointermove', { ...next, target }));
+    return next;
+  }
+
+  /**
+   * @param {{x: number, y: number}} at where the pointer is
+   * @param {object} target the element under the press
+   * @returns {void}
+   */
+  function release(at, target) {
+    surface.dispatchEvent(pointerEvent('pointerup', { ...at, target, buttons: 0 }));
+  }
+
+  /**
+   * Hold still for FR-10's dwell: run the renderer's pending timer until it
+   * blooms. A timer that fires before the 250 ms is up re-arms itself, exactly
+   * as a host timer firing early does, so this loops rather than assumes.
+   *
+   * @param {number} [limit] how many firings to allow
+   * @returns {boolean} whether the guide is on screen
+   */
+  function dwell(limit = 100) {
+    for (let index = 0; index < limit && guideTimer !== null; index += 1) {
+      const pending = guideTimer;
+      guideTimer = null;
+      pending.fn();
+      if (app.guide.isVisible()) return true;
+    }
+    return app.guide.isVisible();
+  }
+
+  /** @returns {boolean} FR-13: whether a dwell timer was armed at all */
+  function isDwellArmed() {
+    return guideTimer !== null;
+  }
+
+  /** @returns {object[]} every guide layer in the page */
+  function guideLayers() {
+    return doc.body.children.filter((child) =>
+      String(child.className ?? '').split(' ').includes('prism-guide'),
+    );
+  }
+
+  /**
+   * Answer every item of the questionnaire on screen and submit it.
+   *
+   * @param {number} value the answer to give each item
+   * @returns {Promise<object>} the verdict the schedule returned
+   */
+  async function answerQuestionnaire(value) {
+    const form = app.getQuestionnaireForm();
+    assert.notEqual(form, null, 'a questionnaire must be on screen to answer');
+    const ids = form.getInstrument() === 'RTLX' ? RTLX_SCALE_IDS : SUS_ITEM_IDS;
+    for (const id of ids) form.setAnswer(id, value);
+    return form.submit();
+  }
+
   /** @returns {string[]} every piece of text the live surfaces are showing */
   function visibleText() {
     return doc.body.children
@@ -446,7 +632,17 @@ function createHarness(options = {}) {
     paragraph,
     targetFor,
     stroke,
+    press,
+    hold,
+    moveTo,
+    contextMenu,
+    step,
+    release,
+    dwell,
+    isDwellArmed,
+    guideLayers,
     answerPrompt,
+    answerQuestionnaire,
     consent,
     identify,
     selectCondition,
@@ -536,6 +732,18 @@ test('the square is the protocol §5 table, and only that', () => {
     const column = WILLIAMS_SQUARE.map((row) => row[position]).sort();
     assert.deepEqual(column, ['A', 'B', 'C', 'D']);
   }
+});
+
+test('the square is owned by ordering.js, and the panel only borrows it (P4-T5)', async () => {
+  // No second literal anywhere in the UI module — the row letters appear in
+  // its prose, never in its code (F-4).
+  assert.equal(/\[\s*'A',\s*'B',\s*'D',\s*'C'\s*\]/.test(code(PANEL_SOURCE)), false);
+  assert.match(code(PANEL_SOURCE), /from '\.\/ordering\.js'/);
+  assert.equal(/from '\.\/panel\.js'/.test(code(ORDERING_SOURCE)), false);
+
+  // And it is still one object, however it is reached.
+  const panel = await import('../src/testbed/panel.js');
+  assert.equal(panel.WILLIAMS_SQUARE, WILLIAMS_SQUARE);
 });
 
 test('participant index maps to the ordering index protocol §5.1 gives', () => {
@@ -686,7 +894,10 @@ test('a scripted session runs: consent → 3 trials → condition switch → exp
     // The block ran out of prompts, so it closed itself (FR-16).
     assert.equal(app.isBlockRunning(), false);
     assert.equal(app.panel.isCollapsed(), false, 'expanded again at the block boundary');
-    assert.equal(doc.getElementById('prompt-banner').getAttribute('data-prism-banner'), 'block-end');
+    // P4-T5: the banner is reset at the boundary — "no block running", not a
+    // trial-shaped line left painting after the block is over.
+    assert.equal(doc.getElementById('prompt-banner').getAttribute('data-prism-banner'), 'idle');
+    assert.match(harness.text('prompt-command'), /no block is running/i);
 
     // --- FR-06 / FR-08: the resolver drove the engine, the command ran ------
     const trials = app.logger.getTrials();
@@ -742,6 +953,74 @@ test('a scripted session runs: consent → 3 trials → condition switch → exp
     for (const text of harness.visibleText()) {
       assert.equal(/correct/i.test(text), false, `correctness leaked: ${text}`);
     }
+  } finally {
+    harness.app.destroy();
+  }
+});
+
+test('a block that ends leaves no live-looking trial on any surface (P4-T5)', () => {
+  const harness = createHarness();
+  const { app, doc } = harness;
+  const bannerState = () =>
+    doc.getElementById('prompt-banner').getAttribute('data-prism-banner');
+
+  try {
+    harness.consent();
+    harness.identify(1);
+    doc.getElementById('practice-count').value = '2';
+    doc.getElementById('practice-count').fire('change');
+
+    // Nothing has run yet, and the banner says exactly that (LOFI §3).
+    assert.equal(bannerState(), 'idle');
+    assert.match(harness.text('prompt-command'), /no block is running/i);
+
+    harness.click('start-practice');
+    assert.equal(bannerState(), 'prompt');
+    harness.answerPrompt();
+
+    // A trial is on screen when the operator ends the block early (§9.2).
+    const abandonedPrompt = app.trials.getPrompt();
+    assert.notEqual(abandonedPrompt, null);
+    assert.equal(harness.text('prompt-command'), abandonedPrompt.commandLabel);
+    harness.click('end-block');
+    assert.equal(app.isBlockRunning(), false);
+
+    // The prompt region: reset, and stating plainly that nothing is running.
+    assert.equal(bannerState(), 'idle', 'the banner is reset when a block ends');
+    assert.match(harness.text('prompt-command'), /no block is running/i);
+    assert.match(harness.text('prompt-context'), /block finished/i);
+    assert.equal(harness.text('prompt-practice'), '', 'no PRACTICE n / N survives');
+    for (const text of harness.visibleText()) {
+      assert.equal(
+        text.includes(abandonedPrompt.commandLabel),
+        false,
+        `the ended block's prompt is still on screen: ${text}`,
+      );
+    }
+
+    // The panel status line: no in-block counter, no effect from the block
+    // that is over.
+    assert.match(harness.text('status-block'), /^no block running/);
+    assert.equal(
+      /in block/.test(harness.text('status-trial')),
+      false,
+      'the in-block counter must not outlive the block',
+    );
+    assert.equal(
+      /last effect/.test(harness.text('status-engine')),
+      false,
+      "the ended block's last effect must not be left standing",
+    );
+
+    // A block that simply runs out of prompts resets the same way.
+    harness.click('start-practice');
+    assert.equal(bannerState(), 'prompt');
+    harness.answerPrompt();
+    harness.answerPrompt();
+    assert.equal(app.isBlockRunning(), false);
+    assert.equal(bannerState(), 'idle');
+    assert.match(harness.text('prompt-command'), /no block is running/i);
+    assert.match(harness.text('status-block'), /^no block running/);
   } finally {
     harness.app.destroy();
   }
@@ -1125,4 +1404,378 @@ test('the message region sits with the block controls and stays live (P3-T10)', 
   const ratio = contrastRatio(foreground, background);
   assert.ok(ratio >= 4.5, `${foreground} on ${background} is only ${ratio.toFixed(2)}:1`);
   assert.match(rule[0], /font-weight:\s*[67]00/);
+});
+
+
+/* ------------------------------------------------------------------ *
+ * The guide, wired (FR-10 … FR-13, FR-18, NFR-01, NFR-02 — P4-T9)
+ * ------------------------------------------------------------------ */
+
+test('a wired session: the guide blooms and prunes, never exists in A/C, and a block ends in RTLX', async () => {
+  const harness = createHarness({ questionnaireBlocks: 1 });
+  const { app, doc } = harness;
+
+  try {
+    harness.consent();
+    harness.identify(5);
+
+    // --- a guide-on condition, inside a running block ---------------------
+    harness.selectCondition('B'); // fixed vocabulary, guide present
+    doc.getElementById('practice-count').value = '2';
+    doc.getElementById('practice-count').fire('change');
+    harness.click('start-practice');
+
+    const held = harness.press(harness.surface);
+
+    // FR-10: capture is active and the pointer is still, but the 250 ms has
+    // not elapsed — so nothing has been drawn, and nothing exists to draw in.
+    assert.equal(app.engine.getState(), 'capturing');
+    assert.equal(app.guide.isVisible(), false);
+    assert.equal(harness.guideLayers().length, 0, 'no layer before the dwell');
+
+    // FR-10: the dwell elapses and the guide blooms — once.
+    assert.equal(harness.dwell(), true, 'the dwell blooms the guide');
+    const layers = harness.guideLayers();
+    assert.equal(layers.length, 1, 'exactly one layer, created at bloom');
+
+    // DECISIONS OQ-1: anchored at the pointerdown point, in client px — not at
+    // the tokenizer's anchor and not at the pointer's current position.
+    assert.equal(layers[0].style.left, '300px');
+    assert.equal(layers[0].style.top, '300px');
+    assert.equal(layers[0].getAttribute('data-prism-context'), 'page');
+
+    // FR-11: every command reachable from the current node in the context the
+    // stroke matches against — the page column, because B is fixed (A-4).
+    assert.deepEqual(
+      app.guide.getEntries().map((entry) => entry.command).sort(),
+      commandsForContext('page').map((command) => command.id).sort(),
+    );
+
+    // FR-12, on the engine's own token event: the SRS acceptance criterion
+    // itself — after D exactly two entries remain, the other four are gone.
+    const afterD = harness.step('D', held, harness.surface);
+    assert.deepEqual(app.engine.getSequence(), ['D']);
+    assert.deepEqual(
+      app.pruner.getEntries().map((entry) => entry.command).sort(),
+      ['close-tab', 'scroll-to-bottom'],
+    );
+    assert.equal(harness.guideLayers().length, 1, 'the contents are rebuilt, not the layer');
+    assert.equal(layers[0].style.left, '300px', 'and the anchor never moves (OQ-1)');
+    assert.equal(layers[0].getAttribute('data-prism-prefix'), 'D');
+
+    // SRS §5.1: gone on release — removed from the page, not hidden.
+    harness.release(afterD, harness.surface);
+    assert.equal(app.guide.getLayer(), null);
+    assert.equal(harness.guideLayers().length, 0);
+
+    // FR-17 field 13: the onset exists exactly where a guide was shown.
+    const guided = app.logger.getTrials()[0];
+    assert.equal(typeof guided.guideOnsetAt, 'number');
+    assert.equal(guided.condition, 'B');
+
+    // --- FR-13: in A and C the layer is never created ---------------------
+    harness.click('end-block');
+    for (const condition of ['A', 'C']) {
+      harness.selectCondition(condition);
+      const still = harness.press(harness.surface);
+      assert.equal(app.engine.getState(), 'capturing', `${condition}: capture is unaffected`);
+      assert.equal(harness.isDwellArmed(), false, `${condition}: no dwell timer is even armed`);
+      assert.equal(harness.dwell(), false, `${condition}: however long the dwell, nothing renders`);
+      assert.equal(harness.guideLayers().length, 0, `${condition}: no layer exists`);
+      assert.equal(app.guide.getLayer(), null);
+
+      // …while tokenization, matching and execution stay fully functional.
+      harness.release(harness.step('D', still, harness.surface), harness.surface);
+      assert.equal(app.getLastCommand().commandId, 'scroll-to-bottom');
+      assert.equal(harness.guideLayers().length, 0);
+    }
+
+    // --- FR-18: a completed logged block ends in the six scales -----------
+    harness.selectCondition('D');
+    harness.click('start-block');
+    while (app.trials.getPrompt() !== null) harness.answerPrompt();
+    assert.equal(app.isBlockRunning(), false, 'the block ran to its last trial');
+    assert.equal(
+      app.logger.getTrials().filter((trial) => trial.phase === 'test').length,
+      LOGGED_TRIALS_PER_BLOCK,
+    );
+
+    assert.equal(doc.getElementById('questionnaire-gate').hidden, false);
+    const rtlx = app.getQuestionnaireForm();
+    assert.equal(rtlx.getInstrument(), INSTRUMENT_RTLX);
+    assert.equal(rtlx.getCondition(), 'D', 'tagged with the block just completed');
+    // F-5: a block boundary leaves the panel expanded, and the questionnaire
+    // appearing over it changes nothing about that.
+    assert.equal(app.panel.isCollapsed(), false);
+
+    const verdict = await harness.answerQuestionnaire(55);
+    assert.equal(verdict.recorded, true);
+    assert.equal(rtlx.getState(), 'saved');
+
+    const storedRtlx = app.logger.getQuestionnaires()[0];
+    assert.equal(storedRtlx.instrument, INSTRUMENT_RTLX);
+    assert.equal(storedRtlx.condition, 'D');
+    assert.equal(storedRtlx.participantId, 5);
+    assert.deepEqual(Object.keys(storedRtlx.responses).sort(), [...RTLX_SCALE_IDS].sort());
+
+    // --- NFR-05: the one SUS, at session end ------------------------------
+    assert.equal(doc.getElementById('questionnaire-continue').hidden, false);
+    harness.click('questionnaire-continue');
+    assert.equal(app.getQuestionnaireForm().getInstrument(), INSTRUMENT_SUS);
+    assert.equal((await harness.answerQuestionnaire(4)).recorded, true);
+    harness.click('questionnaire-continue');
+    assert.equal(doc.getElementById('questionnaire-gate').hidden, true, 'dismissed once answered');
+    assert.equal(app.getQuestionnaireForm(), null);
+
+    // --- FR-19: both land in the one file ---------------------------------
+    harness.click('export-button');
+    const parsed = parseSessionExport(harness.exported[0]);
+    assert.deepEqual(
+      parsed.questionnaires.map((record) => record.instrument),
+      [INSTRUMENT_RTLX, INSTRUMENT_SUS],
+    );
+    assert.equal(parsed.questionnaires[0].condition, 'D');
+    assert.equal(parsed.questionnaires[1].condition, null);
+    assert.equal(parsed.trials.length, app.logger.getTrialCount());
+
+    // F-1: nothing the participant saw said whether any of it was right.
+    for (const text of harness.visibleText()) {
+      assert.equal(/correct|incorrect/i.test(text), false, `leaked: ${text}`);
+    }
+  } finally {
+    harness.app.destroy();
+  }
+});
+
+test('pruning is driven by the engine, over layouts prepared at condition start', () => {
+  const harness = createHarness();
+  const { app, doc } = harness;
+
+  try {
+    harness.consent();
+    harness.identify(1);
+
+    // PLAN Phase 4 risk 1: the pre-pass has already run for the condition the
+    // session opened on, before any stroke.
+    const opening = app.pruner.getStats();
+    assert.ok(opening.prepared >= 1, 'prepare() ran at condition start');
+    assert.ok(
+      app.pruner.getPlans().layouts > app.pruner.getPlans().contexts.length,
+      'every reachable prefix of every context is laid out',
+    );
+
+    // A condition switch is a condition start, and so is a block start.
+    harness.selectCondition('D');
+    assert.equal(app.pruner.getStats().prepared, opening.prepared + 1);
+    harness.click('start-practice');
+    assert.equal(app.pruner.getStats().prepared, opening.prepared + 2);
+
+    // The prune is the engine's token event, and the pre-laid-out plan answers.
+    const held = harness.press(harness.link);
+    assert.equal(harness.dwell(), true);
+    assert.equal(app.guide.getEntries().length, 4, 'the four link commands (FR-11)');
+
+    const before = app.pruner.getStats().updates;
+    const afterD = harness.step('D', held, harness.link);
+    const after = app.pruner.getStats();
+    assert.equal(after.updates, before + 1, 'one update per emitted token, and no more');
+    assert.ok(after.hits > 0, 'the update was served from the prepared layouts');
+    assert.deepEqual(
+      app.pruner.getEntries().map((entry) => entry.command),
+      ['open-in-background-tab'],
+    );
+    assert.deepEqual(app.pruner.getPrefix(), ['D']);
+
+    harness.release(afterD, harness.link);
+    assert.equal(app.pruner.getContext(), null, 'the stroke is closed with the release');
+
+    // Nothing polls and nothing tokenizes twice: the wiring is the engine's
+    // own `onToken` hook, and `main.js` creates no tokenizer of its own.
+    assert.match(code(MAIN_SOURCE), /onToken:[\s\S]{0,160}pruner\.onToken\(/);
+    assert.equal(/createTokenizer|setInterval|requestAnimationFrame/.test(code(MAIN_SOURCE)), false);
+    assert.equal(doc.getElementById('questionnaire-gate').hidden, true, 'no block has completed');
+  } finally {
+    harness.app.destroy();
+  }
+});
+
+test('the wired path is instrumented into the engine own event log (NFR-01, NFR-02)', () => {
+  const harness = createHarness();
+  const { app } = harness;
+
+  try {
+    harness.consent();
+    harness.identify(1);
+    harness.selectCondition('D');
+
+    const held = harness.press(harness.surface);
+    assert.equal(harness.dwell(), true);
+    harness.release(harness.step('D', held, harness.surface), harness.surface);
+
+    // One log, not two: the timings sit beside the controller's own `press`,
+    // `arm`, `token` and `execute` entries.
+    const log = app.engine.getLog();
+    assert.ok(log.some((entry) => entry.type === 'token'), 'the engine still logs its tokens');
+    const updates = log.filter((entry) => entry.type === LOG_GUIDE_UPDATE);
+    assert.equal(updates.length, 1, 'one guide-update entry per emitted token (NFR-01)');
+    assert.equal(updates[0].prefix, 'D');
+    assert.equal(updates[0].remaining, 2, 'what survived the prune is what was logged');
+    assert.equal(updates[0].removed, 4);
+    assert.equal(updates[0].budgetMs, 50);
+
+    const executions = log.filter((entry) => entry.type === LOG_EXECUTION);
+    assert.equal(executions.length, 1, 'one release-to-execution entry per gesture (NFR-02)');
+    assert.equal(executions[0].command, 'scroll-to-bottom');
+    assert.equal(executions[0].budgetMs, 100);
+
+    const strokes = log.filter((entry) => entry.type === LOG_STROKE_COST);
+    assert.equal(strokes.length, 1, 'one per-event summary per stroke, never one per sample');
+    assert.ok(strokes[0].events >= 3, 'press, move and release were all timed');
+
+    // The instrument is the pruner's too, so NFR-01 has one distribution.
+    assert.equal(app.pruner.getInstrumentation(), app.instrumentation);
+    assert.equal(app.instrumentation.getGuideUpdateStats().count, 1);
+  } finally {
+    harness.app.destroy();
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * FR-24 end to end — the bloom on a hold, FR-02 intact, and a cancel
+ * that leaves the next stroke free (P4-T12, P4-T13)
+ * ------------------------------------------------------------------ */
+
+test('press-and-hold blooms, the menu survives, and a cancel then D,R logs close-tab', () => {
+  const harness = createHarness({ questionnaireBlocks: 1 });
+  const { app, doc } = harness;
+
+  try {
+    harness.consent();
+    harness.identify(5);
+    harness.selectCondition('D'); // contextual vocabulary, guide present
+    doc.getElementById('practice-count').value = '2';
+    doc.getElementById('practice-count').fire('change');
+    harness.click('start-practice');
+
+    const origin = { x: 300, y: 300 };
+
+    // --- FR-10 as amended: the hold alone blooms, with FR-01 unarmed ------
+    harness.hold(harness.surface, origin);
+    assert.equal(app.engine.getState(), 'pending', 'FR-01 has not armed: nothing moved');
+    assert.equal(harness.dwell(), true, 'press-and-hold blooms the guide');
+    assert.equal(harness.guideLayers().length, 1);
+    assert.equal(app.guide.getEntries().length, 6, 'the whole page column (FR-11)');
+
+    // --- FR-02: a <= 10 px release still opens the native menu ------------
+    const logged = app.logger.getTrialCount();
+    harness.release({ x: origin.x + 4, y: origin.y + 3 }, harness.surface);
+    assert.equal(harness.guideLayers().length, 0, 'the guide is gone at release (SRS §5.1)');
+    assert.equal(app.logger.getTrialCount(), logged, 'an unarmed press is no trial');
+
+    const menu = harness.contextMenu();
+    assert.equal(menu.prevented, 0, 'preventDefault was never called after a bloomed hold');
+    assert.equal(menu.defaultPrevented, false);
+
+    // --- FR-24: out, back to the origin, then a real D,R ------------------
+    harness.hold(harness.surface, origin);
+    assert.equal(harness.dwell(), true, 'the guide is on screen for this stroke');
+    let at = harness.moveTo({ x: origin.x, y: origin.y + 40 }, harness.surface);
+    assert.deepEqual(app.engine.getSequence(), ['D']);
+    assert.deepEqual(app.pruner.getPrefix(), ['D']);
+
+    // Back inside the 10 px radius: the return is itself a token, and the
+    // cancel lands on the sample that carried it.
+    at = harness.moveTo({ x: origin.x, y: origin.y + 2 }, harness.surface);
+    assert.deepEqual(app.engine.getSequence(), [], 'FR-24: the engine sequence is reset');
+    assert.deepEqual(app.pruner.getPrefix(), [], 'FR-24: the prefix is back at the root');
+    assert.equal(app.pruner.getEntries().length, 6, 'the guide re-bloomed the full set');
+
+    const cancels = app.instrumentation.getLogEntriesByType(LOG_GUIDE_CANCEL);
+    assert.equal(cancels.length, 1, 'exactly one guide-cancel is logged');
+    assert.equal(cancels[0].discarded, 'D,U', 'including the token the return emitted');
+    assert.equal(cancels[0].context, 'page');
+
+    at = harness.moveTo({ x: origin.x, y: origin.y + 42 }, harness.surface);
+    at = harness.moveTo({ x: origin.x + 40, y: origin.y + 42 }, harness.surface);
+    assert.deepEqual(app.engine.getSequence(), ['D', 'R']);
+    assert.deepEqual(app.pruner.getPrefix(), ['D', 'R']);
+    harness.release(at, harness.surface);
+
+    assert.equal(app.getLastCommand().commandId, 'close-tab', 'the post-cancel command ran');
+    const trial = app.logger.getTrials()[logged];
+    assert.deepEqual(trial.tokens, ['D', 'R'], 'the logged sequence is the post-cancel one');
+    assert.equal(trial.executedCommand, 'close-tab');
+    assert.equal(app.instrumentation.getLogEntriesByType(LOG_GUIDE_CANCEL).length, 1);
+  } finally {
+    harness.app.destroy();
+  }
+});
+
+test('FR-24/FR-04: returning upward then drawing U,R still runs new-tab', () => {
+  const harness = createHarness({ questionnaireBlocks: 1 });
+  const { app, doc } = harness;
+
+  try {
+    harness.consent();
+    harness.identify(5);
+    harness.selectCondition('D');
+    doc.getElementById('practice-count').value = '2';
+    doc.getElementById('practice-count').fire('change');
+    harness.click('start-practice');
+
+    const origin = { x: 300, y: 300 };
+    const logged = app.logger.getTrialCount();
+
+    // Down and back up: the return travels U, and emits U.
+    harness.hold(harness.surface, origin);
+    harness.moveTo({ x: origin.x, y: origin.y + 40 }, harness.surface);
+    harness.moveTo({ x: origin.x, y: origin.y + 2 }, harness.surface);
+    assert.equal(app.instrumentation.getLogEntriesByType(LOG_GUIDE_CANCEL).length, 1);
+    assert.equal(app.instrumentation.getLogEntriesByType(LOG_GUIDE_CANCEL)[0].discarded, 'D,U');
+    assert.deepEqual(app.engine.getSequence(), []);
+
+    // The gap P4-T12 reported: the fresh stroke starts in the very direction
+    // the return travelled. FR-04 must not swallow it.
+    let at = harness.moveTo({ x: origin.x, y: origin.y - 40 }, harness.surface);
+    assert.deepEqual(app.engine.getSequence(), ['U'], 'the U is emitted, not suppressed');
+    assert.deepEqual(app.pruner.getPrefix(), ['U'], 'and the guide pruned on it');
+
+    at = harness.moveTo({ x: origin.x + 40, y: origin.y - 40 }, harness.surface);
+    assert.deepEqual(app.engine.getSequence(), ['U', 'R']);
+    harness.release(at, harness.surface);
+
+    // …and the command it spells executes, and is what the trial records.
+    assert.equal(app.getLastCommand().commandId, 'new-tab');
+    assert.equal(app.getLastCommand().ok, true);
+    const trial = app.logger.getTrials()[logged];
+    assert.deepEqual(trial.tokens, ['U', 'R']);
+    assert.equal(trial.executedCommand, 'new-tab');
+  } finally {
+    harness.app.destroy();
+  }
+});
+
+test('FR-04 is untouched by the cancel: a wavering descent is still one D', () => {
+  const harness = createHarness();
+  const { app } = harness;
+
+  try {
+    harness.consent();
+    harness.identify(1);
+    harness.selectCondition('D');
+
+    // One uncancelled stroke, three 40 px steps in the same direction: the
+    // duplicate-suppression rule still collapses them to a single token.
+    const held = harness.press(harness.surface);
+    let at = harness.step('D', held, harness.surface);
+    at = harness.step('D', at, harness.surface);
+    at = harness.step('D', at, harness.surface);
+    assert.deepEqual(app.engine.getSequence(), ['D'], 'FR-04 suppresses the repeats');
+
+    harness.release(at, harness.surface);
+    assert.equal(app.getLastCommand().commandId, 'scroll-to-bottom');
+    assert.equal(app.instrumentation.getLogEntriesByType(LOG_GUIDE_CANCEL).length, 0);
+  } finally {
+    harness.app.destroy();
+  }
 });

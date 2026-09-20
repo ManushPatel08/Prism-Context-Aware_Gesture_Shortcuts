@@ -39,13 +39,61 @@
  * stylesheet and inline SVG. Export is Blob → object URL → anchor → revoke,
  * which never touches the network either.
  *
- * NO GUIDE (Phase 4)
+ * THE GUIDE PATH (Phase 4, P4-T9; press-and-hold and the cancel, P4-T12)
  *
- * No dwell timer is wired and `requestGuide()` is never called. FR-17 field 13
- * — guide onset, the one conditional value — is therefore null on every trial
- * this phase logs, which is the truthful record: no guide is rendered yet, so
- * no guide has an onset. Phase 4's renderer is what will ask for permission and
- * so create the onset.
+ *   src/testbed/guide.js          FR-10, FR-11, FR-13 — the dwell and the bloom
+ *   src/testbed/guide-prune.js    FR-12, FR-24 — the rebuild, and the reset
+ *   src/testbed/instrumentation.js NFR-01, NFR-02 — always-on timings
+ *   src/testbed/questionnaires.js FR-18, NFR-05 — RTLX per block, SUS at end
+ *
+ * Three listeners carry it, and none of them re-derives anything the engine
+ * already knows:
+ *
+ *   press    the `pointerdown` point is kept as the guide's anchor and only
+ *            ever that (DECISIONS OQ-1); the pruner's stroke opens on the same
+ *            `matchingContext` the engine was just given, so the prefix is
+ *            tracked from the first token whether or not a dwell ever blooms;
+ *            and the dwell watcher is armed **here**, at the press, not at
+ *            FR-01's arm (FR-10 as amended) — press-and-wait is the natural
+ *            instinct, and arming on the arm hid the guide from exactly the
+ *            hesitant participant it exists for (AUDIT-P4 lead finding).
+ *   move     every sample is fed to the renderer, armed or not. Under 5 px for
+ *            250 ms and it blooms at the node the pruner is holding (FR-11);
+ *            back within 10 px of the press origin and the prefix resets to
+ *            root (FR-24).
+ *   token    the engine's own `onToken` drives the prune (FR-12). There is no
+ *            second tokenizer here, and nothing polls for a change.
+ *
+ * FR-02 IS NOT TOUCHED BY ANY OF THAT, and it is the part to get right. A
+ * release with 10 px or less of movement opens the native context menu *even
+ * when the guide bloomed during the hold*: nothing here calls `preventDefault`,
+ * and the trigger controller's menu gate still sees only distance. Suppressing
+ * the menu once a guide is visible was considered and rejected — it would widen
+ * the measured 10–34 px dead band into "any press held a quarter-second also
+ * loses its menu" (DECISIONS, Approved 1).
+ *
+ * THE CANCEL IS THE ENGINE'S OWN RESET (FR-24)
+ *
+ * A return-to-origin calls `engine.resetSequence(origin)`, so the engine's
+ * tokenizer drops the tokens the path spelled so far — the opposite token that
+ * coming back emits included — and FR-04's duplicate-suppression memory with
+ * them, and re-anchors on the press origin. The stroke is not ended and capture
+ * is not re-armed: the button is still down and the next token is emitted
+ * whatever direction it is, including the direction the return travelled.
+ *
+ * That last part is the whole reason the reset belongs to the engine. Slicing
+ * the engine's sequence here would leave FR-04 still remembering the return's
+ * token, so returning upward and then drawing `U` would emit nothing and the
+ * cancel would silently eat the participant's next stroke. There is therefore
+ * one mechanism, not two: the engine is the authority on the sequence, before
+ * and after a cancel, and what it hands to `onToken`, `onCommand` and
+ * `onResult` is already the part that counts.
+ *
+ * In conditions A and C `conditionModel.isGuideAllowed()` answers false, so the
+ * renderer arms no timer and no layer is ever created — not created, not
+ * hidden (FR-13). FR-17 field 13, the guide onset, is written by the one call
+ * the bloom makes to `conditionModel.requestGuide()`, so it stays null on every
+ * trial where no guide was shown.
  *
  * TESTABILITY
  *
@@ -56,7 +104,7 @@
  */
 
 import { createContextResolver } from '../engine/context-resolver.js';
-import { createEngine } from '../engine/engine.js';
+import { STATE_IDLE, createEngine } from '../engine/engine.js';
 import {
   commandsForContext,
   createCommandRunner,
@@ -70,9 +118,23 @@ import {
   usesFixedVocabulary,
 } from './conditions.js';
 import { downloadSession } from './export.js';
+import { createGuidePruner } from './guide-prune.js';
+import {
+  GUIDE_IDLE,
+  HIDE_ABANDONED,
+  HIDE_RELEASE,
+  createGuideRenderer,
+} from './guide.js';
+import { createInstrumentation } from './instrumentation.js';
 import { PHASE_PRACTICE, PHASE_TEST, createSessionLogger } from './logger.js';
 import {
   BLOCKS_PER_PARTICIPANT,
+  MAX_ORDERING_INDEX,
+  MAX_PARTICIPANT_INDEX,
+  blockOrderFor,
+  orderingIndexFor,
+} from './ordering.js';
+import {
   CONDITION_APPLIED,
   CONDITION_NEEDS_CONFIRM,
   CONDITION_REJECTED,
@@ -81,13 +143,15 @@ import {
   EXPORT_SAVED,
   EXPORT_WORKING,
   LOGGED_TRIALS_PER_BLOCK,
-  MAX_ORDERING_INDEX,
-  MAX_PARTICIPANT_INDEX,
   PANEL_ELEMENT_IDS,
-  blockOrderFor,
   createExperimenterPanel,
-  orderingIndexFor,
 } from './panel.js';
+import {
+  INSTRUMENT_RTLX,
+  INSTRUMENT_SUS,
+  createQuestionnaireSession,
+  renderQuestionnaire,
+} from './questionnaires.js';
 import { createTrialEngine } from './trial-engine.js';
 
 /** The four target contexts a trial may prompt, in SRS §3.2 table order. */
@@ -96,10 +160,21 @@ const TARGET_CONTEXTS = Object.freeze(['page', 'link', 'image', 'selection']);
 /** The secondary button — the trigger is a right-drag (DECISIONS Q1). */
 const SECONDARY_BUTTON = 2;
 
-/** Banner states, LOFI-LAYOUT §3. */
+/**
+ * Banner states, LOFI-LAYOUT §3. A block that has ended leaves the banner in
+ * `idle` — the "no block running" state — carrying the block-finished line as
+ * its second row. Phase 3 carried a defect where the end of a block left the
+ * banner painting trial-shaped text, which read as a live trial when nothing
+ * was running and misled the operator about the state of the study (P4-T5).
+ */
 const BANNER_IDLE = 'idle';
 const BANNER_PROMPT = 'prompt';
-const BANNER_BLOCK_END = 'block-end';
+
+/** The LOFI §3 "no block running" headline — never a command name. */
+const BANNER_IDLE_COMMAND = 'No block is running';
+
+/** What the idle banner says on its second row when nothing has run yet. */
+const BANNER_WAITING = 'Waiting for the experimenter.';
 
 /**
  * Every element `bootstrap()` needs, keyed by the name this module uses. The
@@ -119,6 +194,12 @@ export const TESTBED_ELEMENT_IDS = Object.freeze({
   consentAffirm: 'consent-affirm',
   consentStart: 'consent-start',
   consentStatus: 'consent-status',
+
+  // FR-18 / NFR-05: the participant-facing questionnaire surface. The form
+  // itself is built by `questionnaires.js` into the mount below.
+  questionnaireGate: 'questionnaire-gate',
+  questionnaireMount: 'questionnaire-mount',
+  questionnaireContinue: 'questionnaire-continue',
 
   ...PANEL_ELEMENT_IDS,
 });
@@ -359,6 +440,12 @@ function setHidden(element, hidden) {
  * @param {object} [options.effects] an effects object for `commands.js`;
  *   defaults to `createDomEffects({ openRealPages: false })`
  * @param {object} [options.exportEnv] `{ document, url, createBlob }` for FR-19
+ * @param {object} [options.guideEnv] overrides handed to the guide renderer:
+ *   `{ setTimer, clearTimer, dwellMs, dwellRadiusPx, geometry, getBounds,
+ *   layerParent }`. A-1 lets the *pilot* tune the FR-10 thresholds, and a test
+ *   drives the dwell through its own timer instead of waiting 250 ms.
+ * @param {number} [options.questionnaireBlocks] how many completed blocks a
+ *   session runs before SUS is due (4 in the study, fewer in a pilot)
  * @param {() => number} [options.now] injectable clock
  * @returns {object} the frozen testbed app
  */
@@ -381,7 +468,14 @@ export function createTestbed(options = {}) {
   });
 
   const logger = createSessionLogger({ now });
-  const conditionModel = createConditionModel({ now });
+  const conditionModel = createConditionModel({
+    now,
+    // PLAN Phase 4 risk 1: every context is pre-laid-out once, at condition
+    // start, so the per-token path is a lookup and a DOM swap. This fires only
+    // when a switch actually takes effect, never when one is merely queued
+    // behind a stroke.
+    onChange: () => prepareGuidePlans(),
+  });
   const trials = createTrialEngine({
     logger,
     conditionModel,
@@ -425,17 +519,126 @@ export function createTestbed(options = {}) {
   let orderingIndex = null;
   /** @type {object | null} the last command result, for the status line */
   let lastCommand = null;
+  /** @type {string | null} the condition the block now running was started in */
+  let blockCondition = null;
+
+  /** @type {{x: number, y: number} | null} the `pointerdown` point (OQ-1's anchor) */
+  let pressPoint = null;
+  /** @type {string | null} the column this stroke matches against (A-4) */
+  let strokeContext = null;
+  /** whether the guide, the pruner and the instrument hold an open stroke */
+  let guideStrokeOpen = false;
+  /** @type {number | null} when the secondary button came up (NFR-02) */
+  let releasedAt = null;
+  /** @type {number | null} when the pointer event being handled arrived (NFR-02) */
+  let eventStartedAt = null;
+  /** whether the guide modules exist yet, so an early switch cannot reach them */
+  let guideReady = false;
+  /** @type {object | null} the questionnaire form on screen (FR-18, NFR-05) */
+  let questionnaireForm = null;
+
+  /** One trie instance for recognition and for the guide — one vocabulary. */
+  const trie = createVocabularyTrie();
 
   const engine = createEngine({
     target: elements.surface,
     contextMenuTarget: doc,
-    trie: createVocabularyTrie(),
+    trie,
     now,
     onCommand: ({ context, tokens }) => {
       // FR-08: the command runs here, on release, before the trial is written.
+      // FR-24 needs nothing here — a cancel reset the engine's own sequence, so
+      // these are already the tokens drawn since the return to the origin.
       lastCommand = runner.execute(context, tokens, pressTarget);
     },
+    // FR-12: the engine's own token events drive the prune. Nothing here
+    // tokenizes a second time and nothing polls for a change.
+    onToken: ({ token, sequence }) => pruner.onToken({ token, sequence, at: now() }),
     onResult: (result) => handleResult(result),
+  });
+
+  // --- the guide, the pruner and the instrument (FR-10…FR-13, NFR-01/02) ----
+
+  /**
+   * NFR-01 and NFR-02 land in the engine's own structured log — the log the
+   * controller already writes `press`, `arm`, `token`, `match` and `execute`
+   * into — so one log carries a stroke and what it cost. `getLog()` hands back
+   * that live log, not a copy of it.
+   */
+  const instrumentation = createInstrumentation({
+    log: engine.controller.getLog(),
+    now,
+  });
+
+  const guideEnv =
+    settings.guideEnv === null || typeof settings.guideEnv !== 'object' ? {} : settings.guideEnv;
+
+  /**
+   * The drawable bounds the renderer clamps against (LOFI §2.5), and the same
+   * ones the pruner uses: a survivor clamped differently from the entry it
+   * replaced would appear to jump, which §2.4 forbids.
+   *
+   * Plans laid out by `prepare()` are reusable only where the anchor and the
+   * bounds agree (`layoutSignature`), so on a bounded page a stroke that starts
+   * somewhere new is laid out on the spot and memoised for the rest of the
+   * stroke. That costs speed, never correctness — and correct clamping is worth
+   * more than a cache hit.
+   *
+   * @returns {object | null} the viewport in client px, or null when unknown
+   */
+  function drawableBounds() {
+    if (typeof guideEnv.getBounds === 'function') return guideEnv.getBounds();
+    if (Number.isFinite(win.innerWidth) && Number.isFinite(win.innerHeight)) {
+      return { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight };
+    }
+    return null;
+  }
+
+  const guide = createGuideRenderer({
+    doc,
+    // The real page: the layer is appended to the body and positioned in client
+    // pixels, so it blooms over the article wherever the press landed.
+    layerParent: guideEnv.layerParent ?? doc.body ?? elements.surface,
+    trie,
+    // FR-13 in one line: A and C answer false for every dwell, however long, so
+    // no timer is armed and no layer is ever created. The model answers from
+    // the stroke's own latch, never from a switch that landed mid-stroke.
+    guideAllowed: () => conditionModel.isGuideAllowed(),
+    // FR-11: the node the stroke actually stands at, read once, at bloom.
+    getPrefix: () => pruner.getPrefix(),
+    getBounds: drawableBounds,
+    onShow: (detail) => handleGuideShown(detail),
+    // FR-24: the renderer sees the geometry, the pruner owns the prefix.
+    onCancel: (detail) => handleGuideCancel(detail),
+    now,
+    ...(typeof guideEnv.setTimer === 'function' ? { setTimer: guideEnv.setTimer } : {}),
+    ...(typeof guideEnv.clearTimer === 'function' ? { clearTimer: guideEnv.clearTimer } : {}),
+    ...(Number.isFinite(guideEnv.dwellMs) ? { dwellMs: guideEnv.dwellMs } : {}),
+    ...(Number.isFinite(guideEnv.dwellRadiusPx)
+      ? { dwellRadiusPx: guideEnv.dwellRadiusPx }
+      : {}),
+    ...(guideEnv.geometry ? { geometry: guideEnv.geometry } : {}),
+  });
+
+  const pruner = createGuidePruner({
+    guide,
+    doc,
+    trie,
+    getBounds: drawableBounds,
+    // The session's own instrument, so NFR-01's entries land in the log the
+    // rest of the study reads rather than in a private one.
+    instrumentation,
+    now,
+    ...(guideEnv.geometry ? { geometry: guideEnv.geometry } : {}),
+  });
+  guideReady = true;
+
+  const questionnaires = createQuestionnaireSession({
+    logger,
+    blockCount: Number.isInteger(settings.questionnaireBlocks)
+      ? settings.questionnaireBlocks
+      : BLOCKS_PER_PARTICIPANT,
+    now,
   });
 
   // --- the panel ------------------------------------------------------------
@@ -495,9 +698,17 @@ export function createTestbed(options = {}) {
     refreshStatus();
   }
 
-  /** @returns {void} the "no block running" state of LOFI §3 */
-  function renderIdleBanner() {
-    renderBanner(BANNER_IDLE, 'Waiting for the experimenter', 'start on: —', '');
+  /**
+   * The LOFI §3 "no block running" state, and the only thing the banner shows
+   * between blocks. The headline states plainly that nothing is running, so it
+   * can never be read as a prompt; `note` carries whatever the operator needs
+   * next — the block-finished line, or the wait for the first block.
+   *
+   * @param {string} [note] the second row
+   * @returns {void}
+   */
+  function renderIdleBanner(note = BANNER_WAITING) {
+    renderBanner(BANNER_IDLE, BANNER_IDLE_COMMAND, note, '');
   }
 
   // --- status (LOFI §4) -----------------------------------------------------
@@ -683,13 +894,22 @@ export function createTestbed(options = {}) {
     }
 
     panel.setMessage('');
+    // Nothing participant-facing may outlive the boundary: a questionnaire
+    // still on screen when the next block starts is dismissed here. The
+    // schedule reports an RTLX that was never submitted, so a skipped one is
+    // recorded rather than hidden (§9 data quality).
+    hideQuestionnaire();
     const started = trials.beginBlock({
       prompts,
       phase,
       condition,
       label: `${condition}-${phase}`,
     });
+    blockCondition = condition;
     blockRunning = true;
+    // PLAN risk 1: the condition this block runs under starts here, so its
+    // contexts are pre-laid-out before the first stroke rather than during one.
+    prepareGuidePlans();
     // F-5: collapsed from the block's first trial to its last, practice and
     // logged alike, with no expansion between trials.
     panel.setBlockRunning(true);
@@ -713,6 +933,8 @@ export function createTestbed(options = {}) {
   function handleBlockEnd(summary) {
     blockRunning = false;
     panel.setBlockRunning(false);
+    const ranUnder = blockCondition;
+    blockCondition = null;
 
     // Only a block that ran to its last trial advances the FR-20 pointer. A
     // block ended early is the §9.2 re-run case and keeps the same slot.
@@ -725,16 +947,274 @@ export function createTestbed(options = {}) {
       }
     }
 
-    renderBanner(
-      BANNER_BLOCK_END,
-      'Block finished',
+    // The prompt is gone, so nothing prompt-shaped may survive it: the banner
+    // returns to "no block running" and says what follows (LOFI §3), and the
+    // effect the last trial produced is dropped from the status block rather
+    // than left standing beside a block that is over (P4-T5).
+    lastCommand = null;
+    renderIdleBanner(
       summary.phase === PHASE_PRACTICE
-        ? 'The logged block follows.'
-        : 'The rating questions follow.',
-      '',
+        ? 'Block finished — the logged block follows.'
+        : 'Block finished — the rating questions follow.',
     );
     refreshStatus();
     refreshExportCounts();
+
+    // FR-18, protocol §7: the ratings follow each *completed* condition block,
+    // and only those. A practice block carries none, and a block ended early is
+    // the §9.2 re-run case, which is not a completed block either.
+    if (summary.phase === PHASE_TEST && summary.completed && ranUnder !== null) {
+      questionnaires.blockCompleted(ranUnder);
+      showQuestionnaire(INSTRUMENT_RTLX, ranUnder);
+    }
+  }
+
+  // --- questionnaires (FR-18, NFR-05, FR-19) --------------------------------
+
+  /**
+   * Put one instrument on screen. The form is `questionnaires.js`'s, built into
+   * the page's mount; nothing about it touches the F-5 collapse rule — the
+   * panel is already expanded at a block boundary and stays exactly as it was
+   * (DECISIONS F-5).
+   *
+   * @param {string} instrument RTLX or SUS
+   * @param {string | null} condition the block's condition, for RTLX
+   * @returns {object | null} the form controller
+   */
+  function showQuestionnaire(instrument, condition) {
+    hideQuestionnaire();
+    setHidden(elements.questionnaireGate, false);
+    setHidden(elements.questionnaireContinue, true);
+    questionnaireForm = renderQuestionnaire({
+      document: doc,
+      mount: elements.questionnaireMount,
+      instrument,
+      condition,
+      onSubmit: (submission) => storeQuestionnaire(submission),
+    });
+    if (typeof questionnaireForm.focusFirst === 'function') questionnaireForm.focusFirst();
+    refreshStatus();
+    return questionnaireForm;
+  }
+
+  /** @returns {void} take the questionnaire off screen and unbind it */
+  function hideQuestionnaire() {
+    if (questionnaireForm !== null) {
+      questionnaireForm.destroy();
+      questionnaireForm = null;
+    }
+    setHidden(elements.questionnaireGate, true);
+    setHidden(elements.questionnaireContinue, true);
+  }
+
+  /**
+   * The form's submit handler. Storage is the schedule's, which writes through
+   * `logger.js`, so a questionnaire travels in the same session snapshot as the
+   * trials and lands in the one file export writes (FR-19).
+   *
+   * @param {object} submission `{ instrument, condition, responses }`
+   * @returns {object} the schedule's verdict, which the form renders
+   */
+  function storeQuestionnaire(submission) {
+    const verdict =
+      submission.instrument === INSTRUMENT_RTLX
+        ? questionnaires.submitRtlx(submission.responses, { at: now() })
+        : questionnaires.submitSus(submission.responses, { at: now() });
+    if (verdict.recorded) {
+      const next = questionnaires.getPending();
+      setText(
+        elements.questionnaireContinue,
+        next === INSTRUMENT_SUS ? 'Continue to the last questions' : 'Close and carry on',
+      );
+      setHidden(elements.questionnaireContinue, false);
+      if (typeof elements.questionnaireContinue?.focus === 'function') {
+        elements.questionnaireContinue.focus();
+      }
+      panel.setMessage(
+        submission.instrument === INSTRUMENT_RTLX
+          ? 'Workload ratings stored.'
+          : 'The final questions are stored — the session is complete.',
+        'info',
+      );
+      refreshExportCounts();
+      refreshStatus();
+    }
+    return verdict;
+  }
+
+  /** @returns {void} the participant has read the saved state and moved on */
+  function handleQuestionnaireContinue() {
+    // NFR-05, §10.2 step 12: SUS once, at session end, after the last block's
+    // RTLX — which is exactly when the schedule reports it as due.
+    if (questionnaires.getPending() === INSTRUMENT_SUS) {
+      showQuestionnaire(INSTRUMENT_SUS, null);
+      return;
+    }
+    hideQuestionnaire();
+    if (typeof elements.panelToggle?.focus === 'function') elements.panelToggle.focus();
+  }
+
+  // --- the guide (FR-10 … FR-13, NFR-01, NFR-02) ----------------------------
+
+  /** @returns {void} pre-lay out every context for the condition now starting */
+  function prepareGuidePlans() {
+    if (!guideReady) return;
+    pruner.prepare({ contexts: TARGET_CONTEXTS });
+  }
+
+  /**
+   * @param {object} event a pointer event
+   * @returns {{x: number, y: number} | null} its client point, when it has one
+   */
+  function pointOf(event) {
+    const x = event?.clientX;
+    const y = event?.clientY;
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+  }
+
+  /**
+   * The bloom (FR-10). The model owns the onset, because FR-17 field 13 is
+   * conditional on a guide having been permitted *and* asked for (DECISIONS
+   * Q2) — and the dwell is the only thing that ever asks.
+   *
+   * @param {object} detail the renderer's show detail
+   * @returns {void}
+   */
+  function handleGuideShown(detail) {
+    conditionModel.requestGuide({ at: detail.at, dwellMs: detail.dwellMs });
+  }
+
+  /**
+   * The return-to-origin cancel (FR-24). The renderer measured it; the prefix
+   * belongs to the pruner, which discards the tokens, writes the structured-log
+   * entry and — where a guide is permitted and on screen — repaints the full
+   * reachable set.
+   *
+   * The engine is reset first, and it is a true reset: the sequence goes and
+   * FR-04's duplicate-suppression memory goes with it, so the next token is
+   * emitted whatever direction it is — including the direction the return
+   * itself just travelled. The stroke is not ended and capture is not re-armed.
+   * The tokenizer re-anchors on the press origin, the one anchor the guide has
+   * ever drawn from (DECISIONS OQ-1), which is where the pointer now is.
+   *
+   * @param {object} detail the renderer's cancel detail
+   * @returns {void}
+   */
+  function handleGuideCancel(detail) {
+    const origin = detail?.origin ?? pressPoint;
+    engine.resetSequence(origin === null ? undefined : origin);
+    pruner.cancelToOrigin({
+      at: detail.at,
+      radiusPx: detail.radiusPx,
+      shown: detail.shown,
+    });
+  }
+
+  /**
+   * Open the per-stroke state the guide path holds, including the dwell
+   * watcher: FR-10's window opens at the **press**, not at FR-01's arm, so a
+   * press held still blooms the guide without the pointer ever moving. FR-02 is
+   * untouched by that — a ≤ 10 px release still opens the native menu.
+   *
+   * @param {number} at when the press arrived
+   * @returns {void}
+   */
+  function beginGuideStroke(at) {
+    instrumentation.beginStroke({ at });
+    // The prefix is tracked from the first token whether or not the guide ever
+    // blooms, so a dwell halfway through a stroke finds the node the stroke
+    // actually stands at (FR-11).
+    pruner.beginStroke({ context: strokeContext });
+    if (pressPoint !== null) {
+      // DECISIONS OQ-1: the anchor is this point and only ever this point.
+      // FR-13: in A and C the renderer arms no timer and creates no layer.
+      guide.beginStroke({ context: strokeContext, origin: pressPoint, at });
+    }
+    guideStrokeOpen = true;
+  }
+
+  /**
+   * Close it. SRS §5.1: the guide is gone on release — removed from the DOM,
+   * not hidden — and on abandonment alike (FR-16).
+   *
+   * @param {string} reason release or abandoned
+   * @returns {void}
+   */
+  function closeGuideStroke(reason) {
+    if (!guideStrokeOpen) return;
+    guideStrokeOpen = false;
+    const at = now();
+    guide.endStroke({ reason, at });
+    pruner.endStroke();
+    instrumentation.endStroke({ at, context: strokeContext });
+    strokeContext = null;
+    pressPoint = null;
+    releasedAt = null;
+  }
+
+  /**
+   * Start timing one pointer event (NFR-02's per-event mean). Installed before
+   * the engine attaches, so the engine's own handling is inside the window.
+   *
+   * @returns {void}
+   */
+  function beginEventTiming() {
+    if (!guideStrokeOpen) return;
+    eventStartedAt = instrumentation.beginEvent();
+  }
+
+  /** @returns {void} finish timing it — installed after the engine attaches */
+  function endEventTiming() {
+    if (eventStartedAt === null) return;
+    instrumentation.endEvent(eventStartedAt);
+    eventStartedAt = null;
+  }
+
+  /**
+   * Latch the release instant before the engine commits, so NFR-02 measures
+   * release *to execution* rather than release to the end of the handler.
+   *
+   * @returns {void}
+   */
+  function markRelease() {
+    if (!guideStrokeOpen) return;
+    releasedAt = now();
+    eventStartedAt = releasedAt;
+  }
+
+  /**
+   * Installed after the engine attaches, so the controller has already ingested
+   * this event: the state below is the state the sample produced, and any token
+   * it carried has already pruned.
+   *
+   * @param {object} event the pointermove event
+   * @returns {void}
+   */
+  function handleMove(event) {
+    if (!guideStrokeOpen) {
+      endEventTiming();
+      return;
+    }
+    const activePointer = engine.controller.getPointerId();
+    if (
+      activePointer !== null &&
+      event.pointerId !== undefined &&
+      event.pointerId !== activePointer
+    ) {
+      endEventTiming();
+      return;
+    }
+
+    const point = pointOf(event);
+    // Every sample, from the press onward — the renderer was armed at
+    // `pointerdown` (FR-10 as amended), so there is nothing left to arm here.
+    // Under 5 px for 250 ms it blooms (FR-10); back within 10 px of the origin
+    // it reports the cancel (FR-24). Both readings matter before FR-01's gate
+    // is ever crossed, and the cancel matters in every condition.
+    if (point !== null && guide.getState() !== GUIDE_IDLE) {
+      guide.sample({ x: point.x, y: point.y, at: now() });
+    }
+    endEventTiming();
   }
 
   // --- the press path (FR-06 → FR-07) ---------------------------------------
@@ -753,7 +1233,10 @@ export function createTestbed(options = {}) {
     // must not leave the previous trial's latch standing.
     reconcile();
 
+    const pressedAt = instrumentation.beginEvent();
     pressTarget = event.target ?? null;
+    // DECISIONS OQ-1: the anchor is the `pointerdown` point, and only ever it.
+    pressPoint = pointOf(event);
     lastCommand = null;
     resolution = resolver.resolveDetail(event);
 
@@ -764,7 +1247,10 @@ export function createTestbed(options = {}) {
       // behave exactly as the block will. Nothing is logged, because there is
       // no trial to log it against.
       strokeActive = false;
-      engine.setContext(matchingContextFor(conditionModel.getCondition(), resolution.context));
+      strokeContext = matchingContextFor(conditionModel.getCondition(), resolution.context);
+      engine.setContext(strokeContext);
+      beginGuideStroke(pressedAt);
+      eventStartedAt = pressedAt;
       return;
     }
 
@@ -772,7 +1258,10 @@ export function createTestbed(options = {}) {
     strokeActive = true;
     // A-4: the page column in A/B, the resolved context in C/D. The engine
     // never learns which condition is running.
-    engine.setContext(latch.matchingContext);
+    strokeContext = latch.matchingContext;
+    engine.setContext(strokeContext);
+    beginGuideStroke(pressedAt);
+    eventStartedAt = pressedAt;
     refreshStatus();
   }
 
@@ -784,6 +1273,23 @@ export function createTestbed(options = {}) {
    * @returns {void}
    */
   function handleResult(result) {
+    // One verdict, and it is the engine's: a stroke taken back to its origin
+    // reset the engine's own sequence at the moment of the return (FR-24), so
+    // what arrives here already stands on the tokens drawn since. The latency,
+    // the trial record and the status line all read it.
+
+    // NFR-02: release to execution, on every gesture that was one. An unarmed
+    // press executes nothing, so it has no release-to-execution to measure.
+    if (releasedAt !== null && result.status !== 'unarmed') {
+      instrumentation.recordExecution({
+        releasedAt,
+        executedAt: now(),
+        command: result.command ?? null,
+        context: result.context ?? strokeContext,
+      });
+    }
+    closeGuideStroke(HIDE_RELEASE);
+
     if (!strokeActive) {
       refreshStatus();
       return;
@@ -804,8 +1310,9 @@ export function createTestbed(options = {}) {
    * @returns {void}
    */
   function reconcile() {
+    if (engine.getState() !== STATE_IDLE) return;
+    closeGuideStroke(HIDE_ABANDONED);
     if (!strokeActive) return;
-    if (engine.getState() !== 'idle') return;
     strokeActive = false;
     trials.abandonStroke({ path: engine.getSamples(), releaseAt: now() });
     refreshStatus();
@@ -813,10 +1320,22 @@ export function createTestbed(options = {}) {
 
   /** @returns {void} */
   function handleCancel() {
+    closeGuideStroke(HIDE_ABANDONED);
     if (!strokeActive) return;
     strokeActive = false;
     trials.abandonStroke({ path: engine.getSamples(), releaseAt: now() });
     refreshStatus();
+  }
+
+  /**
+   * The release, after the engine has committed: reconcile a latch the
+   * controller dropped, then close NFR-02's per-event window.
+   *
+   * @returns {void}
+   */
+  function handleRelease() {
+    reconcile();
+    endEventTiming();
   }
 
   // --- consent (NFR-07) -----------------------------------------------------
@@ -897,11 +1416,19 @@ export function createTestbed(options = {}) {
 
   // --- wiring ---------------------------------------------------------------
 
-  // Order matters: this listener must see the press before the controller
-  // does, because the controller latches the context at press.
+  // Order matters, twice over. These three must see the event *before* the
+  // controller: the press latches the context the controller is about to read,
+  // and the two timing marks open NFR-02's window around the engine's own
+  // handling rather than after it.
   elements.surface.addEventListener('pointerdown', handlePress);
+  elements.surface.addEventListener('pointermove', beginEventTiming);
+  elements.surface.addEventListener('pointerup', markRelease);
   engine.attach();
-  elements.surface.addEventListener('pointerup', reconcile);
+  // And these must see it *after*: by now the sample has been ingested, so the
+  // engine's state is the one it produced and any token it carried has pruned.
+  elements.surface.addEventListener('pointerdown', endEventTiming);
+  elements.surface.addEventListener('pointermove', handleMove);
+  elements.surface.addEventListener('pointerup', handleRelease);
   elements.surface.addEventListener('pointercancel', handleCancel);
   if (typeof win.addEventListener === 'function') win.addEventListener('blur', reconcile);
 
@@ -911,11 +1438,24 @@ export function createTestbed(options = {}) {
         () => elements.consentStart.removeEventListener('click', handleConsent))
       : null;
 
+  const unbindContinue =
+    typeof elements.questionnaireContinue?.addEventListener === 'function'
+      ? (elements.questionnaireContinue.addEventListener('click', handleQuestionnaireContinue),
+        () =>
+          elements.questionnaireContinue.removeEventListener(
+            'click',
+            handleQuestionnaireContinue,
+          ))
+      : null;
+
   renderIdleBanner();
   setHidden(elements.consentGate, false);
+  hideQuestionnaire();
   panel.setExportState(EXPORT_IDLE);
   refreshExportCounts();
   refreshStatus();
+  // The condition the session opens on is a condition start too (PLAN risk 1).
+  prepareGuidePlans();
 
   return Object.freeze({
     engine,
@@ -925,6 +1465,13 @@ export function createTestbed(options = {}) {
     conditionModel,
     resolver,
     effects,
+    guide,
+    pruner,
+    instrumentation,
+    questionnaires,
+
+    /** @returns {object | null} the questionnaire form on screen, or null */
+    getQuestionnaireForm: () => questionnaireForm,
 
     /** @returns {object | null} what FR-06 resolved for the last press */
     getResolution: () => resolution,
@@ -952,12 +1499,22 @@ export function createTestbed(options = {}) {
     destroy() {
       engine.detach();
       elements.surface.removeEventListener('pointerdown', handlePress);
-      elements.surface.removeEventListener('pointerup', reconcile);
+      elements.surface.removeEventListener('pointerdown', endEventTiming);
+      elements.surface.removeEventListener('pointermove', beginEventTiming);
+      elements.surface.removeEventListener('pointermove', handleMove);
+      elements.surface.removeEventListener('pointerup', markRelease);
+      elements.surface.removeEventListener('pointerup', handleRelease);
       elements.surface.removeEventListener('pointercancel', handleCancel);
       if (typeof win.removeEventListener === 'function') {
         win.removeEventListener('blur', reconcile);
       }
       if (unbindConsent) unbindConsent();
+      if (unbindContinue) unbindContinue();
+      // The dwell timer and any layer go with it: nothing survives teardown.
+      guide.destroy();
+      pruner.reset();
+      guideStrokeOpen = false;
+      hideQuestionnaire();
       panel.destroy();
       if (typeof effects.destroy === 'function') effects.destroy();
     },

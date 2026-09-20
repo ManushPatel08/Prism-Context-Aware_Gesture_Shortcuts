@@ -1,0 +1,14 @@
+{
+  "name": "swap-s2-t10-image-none",
+  "description": "FR-07 over recorded human samples: the sample list of real-s2-t10-page-none, identical by construction (samplesFrom), replayed under image. The same stroke still emits no token here, so there is nothing to resolve.",
+  "provenance": "real-recontextualised",
+  "source": "tools/replay/fixtures/sessions/P-05_session_1.json trial 10 (P-05, condition C, test), replayed under image",
+  "requirements": ["FR-05", "FR-07", "NFR-10"],
+  "context": "image",
+  "samplesFrom": "real-s2-t10-page-none",
+  "expect": {
+    "tokens": [],
+    "command": null,
+    "status": "prefix"
+  }
+}

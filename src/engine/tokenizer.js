@@ -90,6 +90,9 @@ function readSample(sample) {
  * @property {() => Direction[]} getSequence a copy of the accumulated sequence
  * @property {() => (Direction | null)} getLastToken the most recent token
  * @property {() => void} reset clear the sequence and the anchor (back to idle)
+ * @property {(anchorPoint?: Sample) => void} resetSequence clear the sequence —
+ *   and with it the duplicate-suppression memory — without ending the stroke,
+ *   optionally re-anchoring at `anchorPoint` (FR-24)
  */
 
 /**
@@ -166,6 +169,35 @@ export function createTokenizer({ thresholdPx = DEFAULT_TOKEN_THRESHOLD_PX } = {
     reset() {
       anchor = null;
       sequence.length = 0;
+    },
+
+    /**
+     * FR-24: clear the sequence *mid-stroke*, without ending the stroke.
+     *
+     * The sequence is also FR-04's duplicate-suppression memory — every token
+     * is compared against `sequence[sequence.length - 1]` — so emptying it
+     * clears both at once, and the next token is emitted whatever direction it
+     * is, the direction the last one travelled included. That is precisely what
+     * a return-to-origin needs: the return itself emits an opposite token, and
+     * a cancel that left that token remembered would swallow an identical first
+     * token from the fresh stroke.
+     *
+     * Unlike `reset()` the anchor is *not* dropped, so capture keeps running
+     * and no sample is spent re-anchoring. Pass `anchorPoint` to move it — the
+     * cancel passes the press origin, which is where the pointer has returned
+     * to and the one point the guide is drawn from.
+     *
+     * Nothing else changes: the threshold, the snap and the suppression rule
+     * are exactly as they were.
+     *
+     * @param {Sample} [anchorPoint] where to measure from next; omit to keep
+     *   the current anchor
+     * @returns {void}
+     * @throws {TypeError} when `anchorPoint` is given but is not a finite point
+     */
+    resetSequence(anchorPoint) {
+      sequence.length = 0;
+      if (anchorPoint !== undefined) anchor = readSample(anchorPoint);
     },
   });
 }

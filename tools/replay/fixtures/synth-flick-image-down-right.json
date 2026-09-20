@@ -1,0 +1,18 @@
+{
+  "name": "synth-flick-image-down-right",
+  "description": "A fast flick under a throttled pointer stream: four samples, one of them carrying a 120 px jump. FR-03 keeps every sample, so D,R is still recognised, and on image the sequence resolves to nothing.",
+  "provenance": "synthetic",
+  "requirements": ["FR-03", "FR-04", "NFR-10"],
+  "context": "image",
+  "samples": [
+    { "x": 300, "y": 200, "t": 0 },
+    { "x": 300, "y": 320, "t": 16 },
+    { "x": 450, "y": 318, "t": 32 },
+    { "x": 470, "y": 320, "t": 48 }
+  ],
+  "expect": {
+    "tokens": ["D", "R"],
+    "command": null,
+    "status": "none"
+  }
+}

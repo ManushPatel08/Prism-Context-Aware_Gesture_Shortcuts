@@ -85,14 +85,21 @@
     <title>The quiet arithmetic of a seed library</title>
     <link rel="stylesheet" href="testbed.css" />
     <!--
+      P4-T1's guide overlay. Positions are written inline by `guide.js`; this
+      file only styles what it paints (LOFI §2). Local and relative, like
+      everything else the page loads: no imported sheet, no web font, nothing
+      remote of any kind.
+    -->
+    <link rel="stylesheet" href="guide.css" />
+    <!--
       P3-T6 chrome styling. `testbed.css` belongs to P3-T1 and styles the
       article and the two reserved regions; these rules style only what P3-T6
       added inside them — the consent gate, the panel's controls and the
       collapse state. Same literal palette, no imported stylesheet, no web
-      font, no remote anything. Text pairs used below: #14181f on #ffffff is 15.3:1, #14181f on
-      #eef1f6 is 14.0:1, #48505c on #eef1f6 is 7.3:1, #ffffff on #0b3fb8 is
-      8.6:1, #ffffff on #8a1c1c is 8.3:1 and #8a1c1c on #fbeaea (the refusal
-      field added by P3-T10) is 7.9:1 — all clear WCAG 2.2 AA.
+      font, no remote anything. Text pairs used below: #14181f on #ffffff is 17.79:1, #14181f on
+      #eef1f6 is 15.72:1, #48505c on #eef1f6 is 7.20:1, #ffffff on #0b3fb8 is
+      8.69:1, #ffffff on #8a1c1c is 9.28:1 and #8a1c1c on #fbeaea (the refusal
+      field added by P3-T10) is 7.98:1 — all clear WCAG 2.2 AA.
     -->
     <style>
       [hidden] {
@@ -157,15 +164,17 @@
 
       .consent-status[data-state='error'],
       #export-status[data-state='error'] {
-        color: #8a1c1c; /* 6.5:1 on --surface, 6.0:1 on --pad */
+        color: #8a1c1c; /* 9.28:1 on --surface, 8.19:1 on --pad */
         font-weight: 600;
       }
 
       /* --------------------------------------- prompt banner (LOFI §3) */
 
-      .prompt-banner[data-prism-banner='block-end'] .prompt-command {
-        color: var(--accent);
-      }
+      /*
+       * P4-T9: the rule that styled a `block-end` banner state is gone with the
+       * state itself. A block that ends returns the banner to `idle` (P4-T5),
+       * so `block-end` was never set and the rule never matched.
+       */
 
       #prompt-practice:empty {
         display: none;
@@ -327,7 +336,7 @@
        * P3-T10. The message region sits directly beneath the block buttons
        * (see the markup), so it needs a top margin rather than a bottom one.
        * A refusal must also read as a refusal at a glance: bold 14 px #8a1c1c
-       * on a #fbeaea field (7.9:1 — AA at any size) behind an 8 px bar, not a
+       * on a #fbeaea field (7.98:1 — AA at any size) behind an 8 px bar, not a
        * grey aside the operator scrolls past with a participant sitting there.
        */
       .panel-message {
@@ -339,7 +348,7 @@
         border-color: #8a1c1c;
         border-left-width: 8px;
         background: #fbeaea;
-        color: #8a1c1c; /* 7.9:1 on #fbeaea */
+        color: #8a1c1c; /* 7.98:1 on #fbeaea */
         font-weight: 700;
       }
 
@@ -350,10 +359,162 @@
 
       /* Visible focus for every control this page adds (NFR-06). */
       .experimenter-panel :is(button, input, select):focus-visible,
-      .consent-gate :is(button, input):focus-visible {
+      .consent-gate :is(button, input):focus-visible,
+      .questionnaire-gate :is(button, input):focus-visible {
         outline: 3px solid var(--focus);
         outline-offset: 2px;
         border-radius: 3px;
+      }
+
+      /* ------------------------------ questionnaires (FR-18, NFR-05) */
+
+      /*
+       * The RTLX after each completed logged block, and the one SUS at session
+       * end. `questionnaires.js` builds the form into #questionnaire-mount;
+       * everything below is styling only.
+       *
+       * z-index 34 sits above the content (10) and the banner (30) and below
+       * the panel (35), so the questionnaire covers the participant's reading
+       * surface while the operator can still reach the controls. It changes no
+       * collapse state: a block has already ended when this can appear, so the
+       * panel is expanded and is left exactly as F-5 leaves it.
+       */
+      .questionnaire-gate {
+        position: fixed;
+        inset: 0;
+        z-index: 34;
+        display: flex;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(20, 24, 31, 0.92);
+        overflow-y: auto;
+      }
+
+      .questionnaire-card {
+        width: 100%;
+        max-width: 640px;
+        margin: auto;
+        padding: 24px;
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--ink); /* 17.79:1 on --surface */
+        box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+      }
+
+      .questionnaire__title {
+        margin: 0 0 8px;
+        font-size: 22px;
+      }
+
+      .questionnaire__intro {
+        margin: 0 0 16px;
+        font-size: 15px;
+        line-height: 1.55;
+        color: var(--ink-muted); /* 8.15:1 on --surface */
+      }
+
+      .questionnaire__items {
+        margin: 0;
+        padding: 0 0 0 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .questionnaire__item {
+        padding: 0 0 4px;
+      }
+
+      .questionnaire__label {
+        display: block;
+        font-weight: 700;
+        font-size: 15px;
+      }
+
+      .questionnaire__question {
+        margin: 2px 0 8px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: var(--ink-muted);
+      }
+
+      .questionnaire__scale {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .questionnaire__range {
+        flex: 1 1 200px;
+        min-width: 140px;
+      }
+
+      .questionnaire__anchor {
+        font-size: 13px;
+        color: var(--ink-muted);
+      }
+
+      .questionnaire__value {
+        display: inline-block;
+        margin-top: 6px;
+        font-size: 13px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .questionnaire__group {
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+
+      .questionnaire__choices {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+      }
+
+      .questionnaire__choice {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 14px;
+      }
+
+      .questionnaire__status {
+        margin: 16px 0 0;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .questionnaire__status[data-kind='error'] {
+        color: #8a1c1c; /* 9.28:1 on --surface */
+      }
+
+      .questionnaire__submit,
+      #questionnaire-continue {
+        margin-top: 16px;
+        padding: 9px 16px;
+        border: 1px solid var(--accent);
+        border-radius: 4px;
+        background: var(--accent);
+        color: var(--surface); /* 6.70:1 on --accent */
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .questionnaire__submit[disabled] {
+        background: var(--ink-muted);
+        border-color: var(--ink-muted);
+        cursor: progress;
+      }
+
+      .questionnaire-actions {
+        margin: 0;
       }
 
       /* ----------------------------------------- narrow view (LOFI §1.2) */
@@ -434,20 +595,54 @@
     </div>
 
     <!--
+      QUESTIONNAIRES (FR-18, NFR-05; STUDY-PROTOCOL §7 and §10.2 steps 7, 12).
+      `questionnaires.js` builds the form into the mount below — the six RTLX
+      scales after each completed logged block, and the ten SUS items once, at
+      session end. Both store through `logger.js`, so they travel in the same
+      session snapshot as the trials and land in the one file FR-19 writes.
+
+      Empty and hidden until a block completes. The participant is told nothing
+      about the manipulation here: no condition letter, no correctness, no
+      trial counter (F-1, LOFI §3).
+    -->
+    <div
+      class="questionnaire-gate"
+      id="questionnaire-gate"
+      role="dialog"
+      aria-label="Questions about the block you have just finished"
+      hidden
+    >
+      <div class="questionnaire-card">
+        <div id="questionnaire-mount"></div>
+        <p class="questionnaire-actions">
+          <button type="button" id="questionnaire-continue" hidden>
+            Close and carry on
+          </button>
+        </p>
+      </div>
+    </div>
+
+    <!--
       TRIAL PROMPT BANNER (LOFI-LAYOUT §1.1, §3; FR-16).
       Fixed top band, 56 px, spanning the content column and stopping at the
       panel. It sits outside the content box and carries no context marker, so
       a stroke origin can never land in it. One prompt at a time, naming the
       command and the target context in all four conditions. No trial counter
       for the participant, and no correctness — ever (F-1). `data-prism-banner`
-      carries the §3 state: idle / prompt / block-end.
+      carries the §3 state, and there are two of them: `idle` and `prompt`.
+
+      THE MARKUP BELOW IS THE IDLE STATE, NOT A PLACEHOLDER (P4-T9). It is what
+      `main.js` paints the moment it boots, written out here so the page before
+      script is the page after it. The old placeholder put "Waiting for the
+      experimenter" in the largest line — the command slot — which is exactly
+      the prompt-shaped-text-with-no-block-running defect P4-T5 cleared.
     -->
     <header class="prompt-banner" id="prompt-banner" data-prism-banner="idle">
       <p class="slot-tag">Prompt</p>
       <div class="slot-body" aria-live="polite">
-        <p class="prompt-command" id="prompt-command">Waiting for the experimenter</p>
+        <p class="prompt-command" id="prompt-command">No block is running</p>
         <p class="prompt-meta">
-          <span id="prompt-context">start on: &mdash;</span>
+          <span id="prompt-context">Waiting for the experimenter.</span>
           <span id="prompt-practice"></span>
         </p>
       </div>
@@ -1128,7 +1323,7 @@
               <text
                 x="388"
                 y="70"
-                fill="#8a7a5e"
+                fill="#7a6a4e"
                 font-family="Segoe UI, system-ui, sans-serif"
                 font-size="12"
                 text-anchor="middle"
@@ -1154,7 +1349,7 @@
               <text
                 x="240"
                 y="212"
-                fill="#8a7a5e"
+                fill="#7a6a4e"
                 font-family="Segoe UI, system-ui, sans-serif"
                 font-size="12"
                 text-anchor="middle"
