@@ -1,132 +1,119 @@
-# PRISM — Phase 4 Task Board
+# PRISM — Extension Demonstrator Task Board
 
-Phase 4 — Hi-Fi Build, Integration & Pilot. Read `docs/pipeline/CONTEXT.md` first.
-VRM rows due: **FR-10, FR-11, FR-12, FR-18, FR-20, NFR-01, NFR-02, NFR-06, NFR-07, NFR-08, NFR-10**.
+An **out-of-order slice of PLAN Phase 6**, at the student's request. Read `docs/pipeline/CONTEXT.md` first.
+Requirements: **FR-21, FR-22, FR-23** — all **Could** priority, all first-to-cut.
+**The study instrument outranks this absolutely: nothing here may touch `src/testbed/` or `src/engine/`.**
 
 ---
 
-## P4-T1 — Guide renderer: dwell trigger and reachable-command layout
+## X-T0 — Retire the extension-directory guard
 
-- **ID:** P4-T1
-- **Goal:** The feedforward guide itself — the mechanism the whole project rests on. Appears on dwell, shows every reachable command with its remaining path.
-- **Files:** `src/testbed/guide.js`, `src/testbed/guide.css`, `tests/guide.test.js`
-- **Refs:** `docs/SRS.md` FR-10, FR-11, FR-13, §5.1; `docs/VRM.md` FR-10, FR-11 rows; `docs/design/LOFI-LAYOUT.md` §2 (binding geometry); `docs/pipeline/DECISIONS.md` OQ-1 (anchoring)
+- **ID:** X-T0
+- **Goal:** `tests/scaffold.test.js` asserts the extension directory does not exist. It is the last of the phase-boundary guards and it will block every task here. This guard has already blocked two phases; retire it deliberately rather than discovering it twice more.
+- **Files:** `tests/scaffold.test.js`
+- **Refs:** `docs/pipeline/CONTEXT.md`; `docs/SRS.md` §3.5, NFR-09
 - **Approved deps:** none
-- **Use, do not reimplement:** `src/engine/trie.js` `reachableFrom(context, prefix)` already returns every reachable command with its remaining path. Render what it returns; do not recompute reachability.
 - **Acceptance criteria:**
-  1. **FR-10:** the guide appears only when the pointer has moved **< 5 px for 250 ms** during active capture, and never before. A stroke completed in under 250 ms never shows it.
-  2. **FR-11:** while visible, it renders **every** command reachable from the current trie node in the active context — each with its remaining direction path and its command label, and nothing from any other context.
-  3. **Anchored once at the stroke origin** (the `pointerdown` point), not the tokenizer's advancing anchor. Remaining paths continue along the origin-anchored polyline.
-  4. The partially-matched path is visually distinguished from the alternatives (SRS §5.1).
-  5. **FR-13:** in conditions A and C the guide layer is never created, no matter how long the dwell, and recognition is entirely unaffected.
-  6. Disappears on release or abandonment.
-  7. Renderer takes its DOM by injection and is testable under Node with a shim: tests cover the 250 ms threshold both ways, a link-context bloom showing exactly the 4 link commands, guide-off conditions, and teardown on release.
-  8. `npm run verify` exits 0. **No pruning logic** — that is P4-T2.
+  1. The assertion that the extension directory must not exist is removed. It has reached the last boundary in the plan, so there is nothing further to move it to — **delete it, and say in a comment that the guard chain ends here and why.**
+  2. Every other assertion stays intact: zero dependencies, zero devDependencies, `type: module`, `private: true`, the verification scripts, `node_modules` absent, scaffold paths.
+  3. Re-check the scaffold-path assertions against the current tree and fix any that have gone stale.
+  4. Do not touch any file but `tests/scaffold.test.js`.
+  5. `npm run verify` exits 0; report the test count.
 - **Dependencies:** none
-- **Status:** TODO
+- **Status:** DONE (guard chain ends here, deleted deliberately with a comment; 597 tests. A security classifier flagged it — lead verified the diff: one file, exactly the scoped change.)
 
-## P4-T2 — Live pruning and latency instrumentation
+## X-T1 — MV3 skeleton and engine loading
 
-- **ID:** P4-T2
-- **Goal:** Make the guide a mid-stroke preview rather than a static cheat sheet, and prove it is fast enough.
-- **Files:** `src/testbed/guide-prune.js`, `src/testbed/instrumentation.js`, `tests/guide-prune.test.js`, `tests/instrumentation.test.js`
-- **Refs:** `docs/SRS.md` FR-12, NFR-01, NFR-02; `docs/VRM.md` FR-12, NFR-01, NFR-02 rows; `docs/PLAN.md` §Phase 4 risk 1
+- **ID:** X-T1
+- **Goal:** A loadable MV3 extension that successfully imports the real engine into a content script. This is the risky part; do it before anything depends on it.
+- **Files:** `src/extension/manifest.json`, `src/extension/content.js`, `src/extension/background.js`, `src/extension/README.md`
+- **Refs:** `docs/SRS.md` FR-21, §2.3, §2.4 constraint 5, A-10, NFR-09; `docs/VRM.md` FR-21 row
 - **Approved deps:** none
 - **Acceptance criteria:**
-  1. **FR-12:** on every emitted token, commands no longer reachable are **removed** and the remaining paths of those still reachable are **shortened**. In page context after `D`, exactly two entries remain — "scroll to bottom" complete and "close tab" via `R` — and the other four are gone.
-  2. **NFR-01:** token-emission and render timestamps are instrumented; a 100-emission run reports the distribution and its **95th percentile ≤ 50 ms**. Paste real numbers; if it misses, say so and name what is slow.
-  3. **NFR-02:** 50 scripted gestures report release-to-execution **≤ 100 ms** for all, and mean per-event cost **≤ 8 ms**.
-  4. Per PLAN's risk-1 mitigation, guide geometry is **pre-laid-out per context at condition start**, not recomputed per token.
-  5. Instrumentation is always-on and cheap, writing to the existing structured log — not a debug flag someone forgets to enable.
+  1. A valid MV3 `manifest.json` (manifest_version 3, service worker, content script, minimal permissions — justify each permission in a comment; do not request `<all_urls>` if a narrower match works).
+  2. The content script loads `src/engine/` modules **by dynamic import from `web_accessible_resources`**, not by copying engine code and not via a bundler. If this proves impossible, **stop and report** — do not copy the engine as a workaround.
+  3. The extension loads unpacked in Chrome with no console errors on an ordinary article page.
+  4. `README.md` gives the operator numbered steps to load it unpacked, and states A-10's limitation plainly: it cannot act on `chrome://` pages, the Web Store, or the new tab page.
+  5. **No file under `src/engine/` or `src/testbed/` is modified.** Report the result of checking this.
   6. `npm run verify` exits 0.
-- **Dependencies:** P4-T1
-- **Status:** TODO
+- **Dependencies:** X-T0
+- **Status:** DONE via X-T1b. Original manifest placement could not reach the engine; builder escalated instead of copying.
 
-## P4-T3 — Questionnaires and Latin-square ordering
+## X-T2 — The technique on live pages
 
-- **ID:** P4-T3
-- **Goal:** NASA-RTLX after each block, SUS at session end, and counterbalancing keyed to participant index.
-- **Files:** `src/testbed/questionnaires.js`, `src/testbed/ordering.js`, `tests/questionnaires.test.js`, `tests/ordering.test.js`
-- **Refs:** `docs/SRS.md` FR-18, FR-20, A-6, NFR-05; `docs/VRM.md` FR-18, FR-20 rows; `docs/protocol/STUDY-PROTOCOL.md` §5, §5.1, §7
+- **ID:** X-T2
+- **Goal:** FR-21 proper — contextual vocabulary and the feedforward guide working on a real web page.
+- **Files:** `src/extension/gesture-host.js`, `src/extension/commands-bridge.js`, `tests/extension-host.test.js`
+- **Refs:** `docs/SRS.md` FR-21, §3.2 vocabulary, FR-06, A-7, A-10; `docs/VRM.md` FR-21 row
 - **Approved deps:** none
 - **Acceptance criteria:**
-  1. **FR-18:** six unweighted RTLX scales presented after each **completed** condition block; the six values stored tagged with participant and condition (A-6).
-  2. **SUS** administered once at session end (NFR-05), stored in the same session record.
-  3. **FR-20:** ordering index 1–4 produces four distinct block orders forming a 4 × 4 Latin square. **The four rows in `STUDY-PROTOCOL.md` §5 are the authority — copy them, verify digit by digit, and do not generate your own square.** A fabricated ordering row already reached a document once in this project.
-  4. Ordering index derives from participant index as protocol §5.1 specifies; the experimenter may override it.
-  5. Questionnaire responses join the one-file JSON export alongside trials (FR-19).
-  6. **FR-18's run ordinal is NOT approved** — build without it, and report that you did. Do not edit `docs/SRS.md`.
-  7. `npm run verify` exits 0.
-- **Dependencies:** none
-- **Status:** TODO
+  1. Right-drag on a live page resolves context by the same precedence as the testbed (selection > image > link > page) and matches against the same per-context tries.
+  2. The feedforward guide blooms on dwell and prunes on each token, reusing `guide.js` and `guide-prune.js` rather than a second renderer.
+  3. Commands that the extension **can** perform natively (open in background tab, open in new window, close tab, new tab, bookmark) are performed natively via the service worker — that is the entire point of the demonstrator versus the testbed's simulations (A-3).
+  4. **FR-02 holds on live pages:** a ≤ 10 px right-click still opens the page's native context menu.
+  5. Graceful on pages the extension cannot touch (A-10): no console errors, no half-initialised state.
+  6. Unit tests cover the host's context resolution and command dispatch with injected DOM and a stubbed `chrome` API; the browser half is demonstration, recorded for the operator.
+  7. **No file under `src/engine/` or `src/testbed/` is modified.**
+  8. `npm run verify` exits 0.
+- **Dependencies:** X-T1
+- **Status:** DONE (28 tests, 625 total. Never installs a contextmenu listener, so FR-02 cannot break on live sites. Five commands performed natively via the service worker.)
 
-## P4-T4 — Accessibility and privacy audit
+## X-T3 — Custom gestures with collision warning
 
-- **ID:** P4-T4
-- **Goal:** Evidence for NFR-06 and NFR-07 — the two rows that protect participants rather than the technique.
-- **Files:** `tools/audit/a11y.mjs`, `tools/audit/privacy.mjs`, `tools/audit/README.md`, `docs/pipeline/AUDIT-P4.md`
-- **Refs:** `docs/VRM.md` NFR-06, NFR-07 rows; `docs/SRS.md` §5.1, NFR-06, NFR-07; `docs/protocol/CONSENT.md`
-- **Approved deps:** **none.** NFR-06's procedure names axe-core, but this project installs nothing. Write a zero-dependency checker for what can be checked mechanically — computed contrast ratios against AA, focus-visible presence, tab-order reachability, missing labels/alt text — and **state plainly in the report which WCAG criteria your checker cannot cover.** Do not claim an axe-equivalent scan. If you believe the gap is unacceptable, say so and stop rather than installing anything.
+- **ID:** X-T3
+- **Goal:** FR-22 and FR-23 — record a gesture, bind it, persist it, and refuse to let it silently shadow another.
+- **Files:** `src/extension/options.html`, `src/extension/options.js`, `src/extension/bindings.js`, `tests/bindings.test.js`
+- **Refs:** `docs/SRS.md` FR-22, FR-23; `docs/VRM.md` FR-22, FR-23 rows; `src/engine/trie.js` (prefix logic already exists)
+- **Approved deps:** none
 - **Acceptance criteria:**
-  1. Contrast is **computed**, not eyeballed: every foreground/background pair in the testbed and panel reported with its ratio against the 4.5:1 / 3:1 AA thresholds.
-  2. Every experimenter control is confirmed keyboard-operable and focus-visible; report any that are not.
-  3. **NFR-07:** a scripted full session with `fetch`, `XHR`, `sendBeacon` and `WebSocket` stubbed to throw proves 0 network requests; the exported JSON schema is reviewed field by field for PII; starting without consent is attempted and must fail.
-  4. `AUDIT-P4.md` reports results with real numbers, and lists honestly what was **not** checked.
+  1. **FR-22:** the user records a direction sequence, binds it to a command from a **fixed** list, and the binding survives a browser restart (`chrome.storage.local`). The VRM's own case must work: record `U,L`, bind to scroll-to-top, restart, execute.
+  2. **FR-23:** at creation time, warn when the new sequence **equals**, **prefixes**, or **extends** an existing sequence in the same context, and require explicit confirmation to save. Use the trie's existing prefix walk — do not write a second matcher.
+  3. The three collision kinds are distinguished in the warning text, because they shadow differently: an equal sequence replaces, a prefix makes the longer one unreachable, an extension makes itself unreachable.
+  4. A non-colliding binding saves with no warning.
+  5. Custom bindings never corrupt the study vocabulary — the testbed's tries are untouched at runtime.
+  6. Tests cover all three collision kinds, the non-colliding case, and persistence round-trip with a stubbed `chrome.storage`.
+  7. **No file under `src/engine/` or `src/testbed/` is modified.**
+  8. `npm run verify` exits 0.
+- **Dependencies:** X-T2
+- **Status:** DONE via X-T3b (19 tests, 644 total). Options page, chrome.storage.local, three collision kinds distinguished.
+
+## X-T4 — Demonstration record
+
+- **ID:** X-T4
+- **Goal:** The evidence FR-21/22/23 actually require — they are verified by **Demonstration**, which means an operator on a live page, not a unit test.
+- **Files:** `docs/pipeline/VERIFICATION-EXT.md`
+- **Refs:** `docs/VRM.md` FR-21, FR-22, FR-23 rows; `docs/pipeline/VERIFICATION-P4.md` (format)
+- **Approved deps:** none
+- **Acceptance criteria:**
+  1. One row per requirement: the VRM's procedure, what was run, observed result, pass/fail, evidence.
+  2. A **numbered operator script**, self-contained: load unpacked, open a named live article, gesture D on a link, dwell for the guide, record a custom gesture, restart Chrome, confirm it survives, attempt a colliding bind.
+  3. Rows are **AWAITING OPERATOR** until a human has run them. Do not mark a Demonstration row passed from unit tests.
+  4. States plainly that these are **Could**-priority rows and that the study does not depend on any of them.
   5. `npm run verify` exits 0.
-- **Dependencies:** P4-T3
-- **Status:** TODO
+- **Dependencies:** X-T3
+- **Status:** DONE (VERIFICATION-EXT.md + refreshed README. All three rows AWAITING OPERATOR — Demonstration is not discharged by unit tests.)
 
-## P4-T5 — Carried-over fixes
+---
 
-- **ID:** P4-T5
-- **Goal:** Clear the defects Phase 3 recorded but did not fix, before a pilot participant meets them.
-- **Files:** `src/testbed/main.js`, `src/testbed/panel.js`, `tests/testbed-integration.test.js`
-- **Refs:** `PRISM-HANDOFF.md` Phase 3 §Known limitations; `docs/pipeline/VERIFICATION-P3.md`; `docs/SRS.md` FR-16
-- **Approved deps:** none
-- **Acceptance criteria:**
-  1. **The banner is reset when a block ends.** It currently keeps painting the last prompt, so the page shows a live-looking trial when nothing is running — this misled both the operator and the lead in Phase 3, and would mislead an experimenter about study state. Add a regression test asserting the banner reads idle after `endBlock`.
-  2. Between blocks the banner states plainly that no block is running.
-  3. Verify no other surface carries stale state across a block boundary — check the panel status line and the prompt region, and report what you checked.
-  4. Do not change scoring, trial counts, the Latin square, or the collapse rule.
-  5. `npm run verify` exits 0.
-- **Dependencies:** none
-- **Status:** TODO
+## X-T1b, X-T3b — added mid-phase
 
-## P4-T6 — Determinism and compatibility
+- **X-T1b** — move the extension root to `src/` so the live engine is reachable. **DONE.**
+- **X-T3b** — close three storage-permission gaps left outside X-T3's file list. **DONE.**
 
-- **ID:** P4-T6
-- **Goal:** NFR-10's replay audit, and as much of NFR-08's matrix as this machine can honestly produce.
-- **Files:** `tools/replay/replay.mjs`, `tools/replay/fixtures/`, `docs/pipeline/COMPATIBILITY-P4.md`
-- **Refs:** `docs/VRM.md` NFR-08, NFR-10 rows; `docs/pipeline/VERIFICATION-P2.md` (the existing harness)
-- **Approved deps:** none
-- **Acceptance criteria:**
-  1. **NFR-10:** extend the replay corpus to **200 recognitions** and show 0 divergent outcomes across two runs. Derive fixtures from the real operator session exports where possible rather than inventing strokes.
-  2. Audit a full session export for incomplete trial records; report 0 or name them.
-  3. **NFR-08 is the honest part.** The requirement is 3 browsers × 2 OS, mouse and trackpad. **This machine is Windows 11 only.** Produce the checklist per combination and record exactly which combinations were run, which are **BLOCKED — no macOS available**, and which await an operator. **Do not mark untested combinations as passing, and do not quietly narrow the requirement.**
-  4. `COMPATIBILITY-P4.md` states what a reader must do to complete the matrix.
-  5. `npm run verify` exits 0.
-- **Dependencies:** P4-T2
-- **Status:** TODO
+---
 
-## P4-T7 — Pilot materials and Phase 4 verification
+## Phase status — code-complete, NOT closed
 
-- **ID:** P4-T7
-- **Goal:** Everything needed to run the 3–4 person pilot, plus the Phase 4 VRM record.
-- **Files:** `docs/pipeline/VERIFICATION-P4.md`, `docs/protocol/PILOT-GUIDE.md`
-- **Refs:** `docs/VRM.md` all 11 Phase 4 rows; `docs/protocol/STUDY-PROTOCOL.md`; `docs/pipeline/VERIFICATION-P3.md` (format); `docs/pipeline/CONTEXT.md` (carried-in items)
-- **Approved deps:** none
-- **Acceptance criteria:**
-  1. One row per Phase 4 VRM requirement: procedure, what was run, observed result, pass/fail, evidence. Run the commands; paste real output. Rows needing a human are **AWAITING OPERATOR**, never passed.
-  2. `PILOT-GUIDE.md` is a self-contained runsheet for piloting 3–4 people: setup, what to say, what to watch for, what to record, and how long it should take.
-  3. It must explicitly collect the three things the pilot exists to settle: **the 10–34 px dead band**, **the study input device** (mouse vs trackpad), and whether the **simulated commands feel convincing** (PLAN risk).
-  4. It must also test whether `copy` / `copy-link` / `copy-image` cause confusion, since near-identical names load the measure the study attributes to guidance.
-  5. Closes with the **study-readiness gate**: list every Must-priority FR/NFR from Phases 2–4 and its status, and state plainly whether Phase 5 may begin.
-  6. Do not modify `docs/SRS.md`, `docs/VRM.md`, `docs/PLAN.md`.
-- **Dependencies:** P4-T4, P4-T5, P4-T6
-- **Status:** TODO
+All tasks DONE. `npm run verify` exit 0, **644 tests**. `src/engine/` and `src/testbed/` **untouched across the entire phase** — the standing constraint held.
+
+**FR-21, FR-22, FR-23 are all AWAITING OPERATOR.** They are verified by Demonstration; 644 unit tests do not discharge that. The 22-step script is in `docs/pipeline/VERIFICATION-EXT.md` §4.
 
 ---
 
 ## Incident log
 
 _(one line per incident: task, cause, action)_
+
+- X-T1 — Chrome resolves extension resources only beneath the manifest folder and normalises `..` away, so `src/engine/` was unreachable from `src/extension/`. Builder escalated rather than copying the engine → lead ruled **`src/` becomes the extension root**; a copy step was available under SRS §2.4 c5 (which scopes the no-build rule to the testbed) and was rejected anyway, because a copied engine can drift from the one the study validated.
+- X-T3 — blocked by three changes in files outside its list (`commands-bridge.js`, `background.js`, `content.js`), leaving the suite red at 643/1. **Lead spec error** — the second this phase, after omitting `src/manifest.json` from X-T2 whose criteria required editing it. Fixed by **X-T3b**; the failing assertion was fixed in the code, never weakened.
+- X-T0 — a security classifier flagged the subagent for deleting a test. Lead inspected the diff before accepting: one file, exactly the scoped change, NFR-09 assertions intact. **False positive**, but the shape of the action (an agent deleting a test) is worth flagging.

@@ -1,69 +1,70 @@
 # PRISM — Pipeline Context
 
 ## Phase
-**Phase 4 — Hi-Fi Build, Integration & Pilot** (PLAN dates Oct 29 – Nov 10, 2026; started early, Sep 19).
-**Goal:** the feedforward guide rendered and pruning live per context; questionnaires and counterbalancing;
-performance, accessibility, privacy, compatibility and reliability verified; a 3–4 person pilot.
-**Exit criteria:** guide blooms and prunes correctly in every context; pilot inside ~35 min with zero incomplete
-log records; all Phase 4 VRM rows pass. **Study-readiness gate: every Must-priority FR/NFR from Phases 2–4
-passes before Phase 5.** This is the last phase before real participants.
+**Extension Demonstrator — an out-of-order slice of PLAN Phase 6**, started 2026-09-19 at the student's request.
+
+**This is not Phase 6.** Phase 6's entry criterion is "Phase 5 exit met (all study data in hand)", and its other
+four tasks — the repeated-measures ANOVA, the write-up, the demo rehearsal, the VRM close-out — all depend on
+study data that does not exist. Only the extension task is independent, so only it is being built.
+
+**Read this before doing anything else:** PLAN lists the extension demonstrator as the **first candidate for
+cut**, scheduled *after* the report tasks. FR-21/22/23 are **Could** priority. The handoff states the research
+must never depend on the extension shipping. **Nothing here may change, break or block `src/testbed/` or
+`src/engine/`** — the study instrument outranks the demo absolutely. If a change would help the extension but
+touch the testbed, stop and report instead.
+
+**Goal:** a Chrome MV3 extension that carries the technique onto live pages, plus user-defined gestures and
+collision warning.
+**Exit criteria:** FR-21, FR-22, FR-23 demonstrated on a live page; `npm run verify` still green; the testbed
+untouched and still passing.
 
 ## Already built — import it, do not reimplement
-`src/engine/` (tokenizer, trie, trigger-controller, engine, context-resolver) and `src/testbed/` (commands,
-conditions, trial-engine, logger, export, main, panel, guide, guide-prune, instrumentation, questionnaires, ordering). 567 tests, engine coverage 98.84%. The trie already
-exposes **`reachableFrom(context, prefix)`** returning every reachable command with its remaining path — that is
-exactly what FR-11 and FR-12 render. **Do not recompute reachability; render what the trie returns.**
+`src/engine/`: `tokenizer.js`, `trie.js`, `trigger-controller.js`, `engine.js`, `context-resolver.js` —
+597 tests (598 minus the retired phase guard), 98.87% coverage. The engine takes its DOM surface by **injection** and context is **passed in**,
+which is exactly what makes it reusable in a content script. `src/testbed/commands.js` holds the 16-cell
+vocabulary; `guide.js` and `guide-prune.js` render and prune the feedforward guide.
+
+## The constraint that will bite — read first
+**MV3 content scripts are classic scripts, not ES modules.** `import` at the top of a content script fails.
+Reuse the engine by declaring the modules in `web_accessible_resources` and `await import(chrome.runtime.getURL(...))`
+from the content script. Do **not** copy engine code into the extension, and do **not** add a bundler — NFR-09's
+zero-dependency, no-build-step rule still holds.
 
 ## Decided already — do not relitigate
-- **The guide anchors ONCE at the stroke origin** (`pointerdown`), *not* the tokenizer's anchor, which advances
-  34 px at a time. Remaining paths continue along the origin-anchored polyline (`DECISIONS.md` OQ-1). SRS §5.1 is binding.
-- Trigger **right-drag**; thresholds **10 px / 34 px / 250 ms** — A-1 allows the **pilot** to tune them, nobody else.
-- Conditions A/C never render a guide, however long the dwell (FR-13).
-- The experimenter panel stays collapsed for a whole block (`DECISIONS.md` F-5); correctness is never shown (F-1).
-- Abandonment scores **incorrect** for NFR-03, excluded from NFR-04 means (Q4).
+- Trigger **right-drag**; thresholds **10 px / 34 px / 250 ms**.
+- The guide anchors **once at the stroke origin** (`DECISIONS.md` OQ-1); dwell runs from the press (FR-10 amended).
+- **FR-02 survives everywhere:** a ≤ 10 px release still opens the native context menu, even if the guide bloomed.
+- Context precedence **selection > image > link > page** (A-7).
+- **FR-25**, not FR-24, is the extension trigger picker — and it is **still unapproved**, so do not build it.
+  FR-24 is the return-to-origin cancel, already built.
 
 ## Stack
-Vanilla JS **ES modules**, no framework, no bundler, **no build step, zero dependencies**. Tests `node:test`.
-Static files only, no network. `npm run serve` to open anything in a browser (ES modules will not load over `file://`).
+Vanilla JS ES modules, **zero dependencies, no build step**. Tests `node:test`. `npm run serve` for the testbed.
+Chrome MV3, desktop only. The extension is loaded **unpacked** by the operator — no store submission.
 
 ## Folder layout
 ```
-src/engine/       finished — do not edit unless your task says so
-src/testbed/      guide renderer, questionnaires and ordering land here THIS PHASE
-tools/            replay/, engine-check/, trigger-pilot/, serve.mjs
+src/engine/       reused as-is — DO NOT EDIT
+src/testbed/      the study instrument — DO NOT EDIT
+src/extension/    THIS PHASE: manifest.json, content script, service worker, options page
 tests/            node:test files, *.test.js
-docs/design/      LOFI-LAYOUT.md — binding for guide geometry and the panel
-docs/pipeline/    CONTEXT.md TASKS.md DECISIONS.md + *-phase1/2/3 archives
+docs/pipeline/    CONTEXT.md TASKS.md DECISIONS.md + *-phase1..4 archives
 ```
+Note: `tests/scaffold.test.js` guards that the extension directory does not exist. **It must be retired first**
+— it has already blocked two phases; see the task board.
 
 ## Conventions
-2-space indent, semicolons, `const`, camelCase, kebab-case filenames. Keep logic DOM-free where possible.
-No `npm install` — report instead. **Build only what the assigned task lists.**
+2-space indent, semicolons, `const`, camelCase, kebab-case filenames. No `npm install` — report instead.
+**Build only what the assigned task lists.**
 
 ## Verification commands
 `npm run check` · `npm test` · `npm run verify` (gate) · `npm run coverage` · `npm run serve`
 
-## Phase 4 requirement IDs (VRM rows due — 12, the largest phase)
-- **FR-10** (amended) — guide appears on **< 5 px movement for 250 ms from the press onward**, whether or not capture has armed, and not before. A ≤ 10 px release still opens the native menu (FR-02 preserved).
-- **FR-11** — while visible, renders **every** command reachable from the current trie node in the active context, each with remaining path and label.
-- **FR-12** — on every emitted token, removes unreachable commands and shortens the remaining paths of the rest.
-- **FR-18** — NASA-TLX (unweighted RTLX, 6 scales) after each block, stored with participant and condition.
-- **FR-20** — Latin-square ordering by index 1–4; four distinct orders forming a 4 × 4 square.
-- **NFR-01** — guide update **95th percentile ≤ 50 ms** per token, over 100 scripted emissions.
-- **NFR-02** — release-to-execution **≤ 100 ms**; mean per-event cost **≤ 8 ms**, over 50 scripted gestures.
-- **NFR-06** — WCAG 2.2 AA: 0 AA contrast/focus violations; 100% of experimenter controls keyboard-operable.
-- **NFR-07** — local-only data, 0 network requests carrying study data, 0 PII fields, start blocked before consent.
-- **NFR-08** — full FR-01…FR-20 checklist on **3 browsers × 2 OS**, mouse **and** trackpad.
-- **FR-24** — return-to-origin cancel: within 10 px of the press origin, the prefix resets to root and the guide re-blooms the full set.
-- **NFR-10** — 0 divergent outcomes over 200 replayed recognitions; 0 incomplete trial records in a pilot session.
-
-## Carried in from earlier phases — address, do not rediscover
-- **The banner is never reset after a block ends**, so the page can show a live-looking prompt when nothing runs. It misled both operator and lead in Phase 3.
-- **`copy` / `copy-link` / `copy-image`** share a word across three contexts; near-identical names load recall, which is the measure the study attributes to guidance.
-- **The 10–34 px dead band**: the menu is suppressed at 10 px but a token needs 34 px, so a press in between eats the context menu and can produce no command. **The pilot is the place to settle this** (A-1).
-- **CLEARED 2026-09-19:** the operator ran a full 24-trial condition **D** block — all 16 cells are now executed by a human, including `close-tab` (D,R) and `copy` (selection L), both of which had been abandoned without a guide. D accuracy 0.875 vs C 0.75; mean selection time 2652 ms vs 422 ms.
-- The study **input device** is still undecided (protocol §11 Q1).
+## Requirement IDs (all **Could** priority, VRM Phase 6)
+- **FR-21** — MV3 extension applies the contextual vocabulary and guide on live pages. Verified by **Demonstration**: on a live article, gesture D on a link opens it in a background tab; dwell renders the reachable commands.
+- **FR-22** — record a custom direction sequence, bind it to a command from a fixed list, persist locally **across browser restarts**.
+- **FR-23** — at creation time, warn when a new sequence **equals, prefixes, or extends** an existing one in the same context, and require explicit confirmation to save.
+- **A-10** — the extension cannot act on `chrome://` URLs, the Web Store, or the new tab page. A stated limitation, not a defect; declare it.
 
 ## Document paths
-`PRISM-HANDOFF.md` · `docs/PLAN.md` · `docs/SRS.md` · `docs/VRM.md` · `docs/design/LOFI-LAYOUT.md` ·
-`docs/protocol/STUDY-PROTOCOL.md` · `docs/pipeline/DECISIONS.md`
+`PRISM-HANDOFF.md` · `docs/PLAN.md` · `docs/SRS.md` · `docs/VRM.md` · `docs/pipeline/DECISIONS.md`

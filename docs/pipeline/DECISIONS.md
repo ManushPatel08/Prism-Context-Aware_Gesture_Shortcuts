@@ -278,3 +278,33 @@ insufficient.
 
 
 **Renumbering note, 2026-09-19.** The approved return-to-origin cancel took **FR-24** (it was the next free number in both SRS and VRM). The still-unapproved extension trigger picker is therefore **FR-25**, and its VRM coverage line would become 35 rows, not 34. Any earlier reference in this file to a "FR-24 trigger picker" means FR-25.
+
+---
+
+## Extension demonstrator — X-T1 blocker, 2026-09-19
+
+**Chrome resolves extension resources only beneath the manifest's own folder; `..` is normalised away.** With
+`manifest.json` at `src/extension/`, `src/engine/` is unreachable. Dynamic import from
+`web_accessible_resources` works — the mechanism is fine, the path is not. The builder escalated rather than
+copying the engine, which was the instruction.
+
+**RULING: `src/` becomes the extension root.** `manifest.json` moves to `src/manifest.json`; extension code
+stays in `src/extension/`; `web_accessible_resources` lists `engine/*.js`.
+
+**Options considered and rejected:**
+
+- **A junction or symlink** (the builder's stopgap). Needs elevation on Windows, is platform-specific, and does
+  not survive `git clone`. Unacceptable for something that has to be demonstrated on request.
+- **A copy step into `src/extension/engine/`.** Note this would have been *permitted*: SRS §2.4 constraint 5
+  scopes "no build-step dependencies" to **the testbed**, and the extension is not the testbed. Rejected anyway,
+  because a copied engine can drift from the real one — and then the demonstrator runs a different recogniser
+  than the study validated. That is exactly the failure this phase's brief forbade, arriving by a side door.
+- **Extension root at the project root.** Would place the whole repository inside the extension. Worse on every
+  axis than `src/`.
+
+**What the ruling costs:** cosmetically, the extension's root nominally contains `src/testbed/` as well. Only
+files listed in `web_accessible_resources` are exposed, so nothing leaks, and an unpacked extension is read
+from disk rather than packaged. The gain is that the demonstrator provably loads the **live** engine — no copy,
+no build step, no possible divergence.
+
+**Standing rule, unchanged:** nothing in this phase may modify `src/engine/` or `src/testbed/`.

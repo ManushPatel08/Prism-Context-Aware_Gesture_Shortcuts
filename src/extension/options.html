@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<!--
+  PRISM extension demonstrator — custom gestures options page (SRS FR-22, FR-23).
+
+  The whole of the recorder, the fixed command list, the collision warning and
+  the saved-gesture list. Every decision behind it lives in
+  `src/extension/bindings.js`; this file is markup, and `options.js` is the
+  wiring. There is no third copy of the matcher, the tokenizer or the §3.2
+  table anywhere on this page.
+
+  ACCESSIBILITY, deliberately:
+    · Recording never requires a mouse. The pad takes a pointer drag *and* the
+      arrow keys; four direction buttons do the same job for anyone using a
+      switch or a screen reader, and they are ordinary buttons in the tab
+      order, not key handlers on a div.
+    · Every control has a real <label for>, or a <fieldset><legend> when the
+      control is a group of buttons.
+    · Focus is always visible: a 3 px outline with an offset, never removed.
+    · The recorded sequence, the warning and the status line are live regions,
+      so a change announces itself without stealing focus. The one place focus
+      *is* moved is FR-23's confirmation, because that is a decision the user
+      must make before anything is written.
+    · Nothing on the page conveys meaning by colour alone: the collision kind
+      is a word ("Replaces", "Shadows a longer gesture", "Shadowed"), not a hue.
+
+  NO NETWORK, NO BUILD STEP (NFR-09): one same-directory module script, styles
+  inline, no font link, no image, no framework.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PRISM — custom gestures</title>
+    <style>
+      :root {
+        --ink: #14181d;
+        --ink-soft: #3d454e;
+        --line: #b9c1ca;
+        --surface: #ffffff;
+        --surface-sunken: #f2f4f7;
+        --accent: #0b4f9e;
+        --accent-ink: #ffffff;
+        --warn-bg: #fff3e0;
+        --warn-line: #b35c00;
+        --warn-ink: #5a3000;
+        --error-bg: #fdecea;
+        --error-line: #a5201a;
+        --error-ink: #7c1610;
+        --ok-bg: #e3f3e8;
+        --ok-line: #1c6b3e;
+        --ok-ink: #12522f;
+        --focus: #00317a;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 1.5rem 1rem 3rem;
+        background: var(--surface-sunken);
+        color: var(--ink);
+        font: 16px/1.55 system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+      }
+
+      .page {
+        margin: 0 auto;
+        max-width: 60rem;
+      }
+
+      h1 {
+        font-size: 1.5rem;
+        margin: 0 0 0.25rem;
+      }
+
+      h2 {
+        font-size: 1.15rem;
+        margin: 0 0 0.5rem;
+      }
+
+      .lede {
+        margin: 0 0 1.5rem;
+        max-width: 60ch;
+        color: var(--ink-soft);
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 0.5rem;
+        margin-bottom: 1.25rem;
+        padding: 1rem;
+      }
+
+      fieldset {
+        border: 1px solid var(--line);
+        border-radius: 0.4rem;
+        margin: 0 0 1rem;
+        padding: 0.75rem 0.9rem 1rem;
+      }
+
+      legend {
+        font-weight: 600;
+        padding: 0 0.35rem;
+      }
+
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 0.3rem;
+      }
+
+      .hint {
+        color: var(--ink-soft);
+        font-size: 0.875rem;
+        font-weight: 400;
+        margin: 0.25rem 0 0.6rem;
+      }
+
+      select {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 0.3rem;
+        color: var(--ink);
+        font: inherit;
+        padding: 0.5rem;
+        width: 100%;
+      }
+
+      button {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 0.3rem;
+        color: var(--ink);
+        cursor: pointer;
+        font: inherit;
+        min-height: 2.5rem;
+        padding: 0.45rem 0.9rem;
+      }
+
+      button:hover:not(:disabled) {
+        background: var(--surface-sunken);
+      }
+
+      button[disabled] {
+        color: #5c646d;
+        cursor: not-allowed;
+        opacity: 0.7;
+      }
+
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+
+      button.primary:hover:not(:disabled) {
+        background: #083d7b;
+      }
+
+      button.danger {
+        border-color: var(--error-line);
+        color: var(--error-ink);
+      }
+
+      :is(button, select, [tabindex]):focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      .pad {
+        align-items: center;
+        background: var(--surface-sunken);
+        border: 2px dashed var(--line);
+        border-radius: 0.5rem;
+        display: flex;
+        justify-content: center;
+        min-height: 9rem;
+        padding: 1rem;
+        text-align: center;
+        touch-action: none;
+        user-select: none;
+      }
+
+      .pad[data-recording='true'] {
+        background: #e7effa;
+        border-color: var(--accent);
+        border-style: solid;
+      }
+
+      .pad-text {
+        color: var(--ink-soft);
+        font-size: 0.9rem;
+        margin: 0;
+        max-width: 28ch;
+      }
+
+      .keys {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+      }
+
+      .keys button {
+        flex: 1 1 4.5rem;
+      }
+
+      .sequence {
+        align-items: baseline;
+        border: 1px solid var(--line);
+        border-radius: 0.3rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.75rem;
+        padding: 0.6rem 0.75rem;
+      }
+
+      .sequence-value {
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-size: 1.25rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+      }
+
+      .grid {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: 1fr;
+      }
+
+      @media (min-width: 52rem) {
+        .grid {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.5rem;
+      }
+
+      .note {
+        border-left: 4px solid var(--line);
+        border-radius: 0.3rem;
+        margin: 0 0 1rem;
+        padding: 0.6rem 0.75rem;
+      }
+
+      .note[hidden] {
+        display: none;
+      }
+
+      .note[data-tone='warning'] {
+        background: var(--warn-bg);
+        border-color: var(--warn-line);
+        color: var(--warn-ink);
+      }
+
+      .note[data-tone='error'] {
+        background: var(--error-bg);
+        border-color: var(--error-line);
+        color: var(--error-ink);
+      }
+
+      .note[data-tone='success'] {
+        background: var(--ok-bg);
+        border-color: var(--ok-line);
+        color: var(--ok-ink);
+      }
+
+      .note[data-tone='busy'],
+      .note[data-tone='info'] {
+        background: var(--surface-sunken);
+        border-color: var(--accent);
+        color: var(--ink);
+      }
+
+      .note h3 {
+        font-size: 1rem;
+        margin: 0 0 0.35rem;
+      }
+
+      .collisions {
+        margin: 0.5rem 0 0;
+        padding-left: 1.1rem;
+      }
+
+      .collisions li {
+        margin-bottom: 0.5rem;
+      }
+
+      .collision-kind {
+        display: inline-block;
+        font-weight: 700;
+      }
+
+      .bindings {
+        border-collapse: collapse;
+        width: 100%;
+      }
+
+      .bindings :is(th, td) {
+        border-bottom: 1px solid var(--line);
+        padding: 0.5rem 0.4rem;
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .bindings th {
+        font-size: 0.85rem;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+      }
+
+      .bindings td.tokens {
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+
+      @media (max-width: 30rem) {
+        .bindings :is(thead) {
+          display: none;
+        }
+
+        .bindings :is(tr) {
+          display: grid;
+          gap: 0.15rem;
+          padding: 0.5rem 0;
+        }
+
+        .bindings :is(td) {
+          border: 0;
+          padding: 0.1rem 0;
+        }
+
+        .bindings tr {
+          border-bottom: 1px solid var(--line);
+        }
+      }
+
+      .visually-hidden {
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        height: 1px;
+        overflow: hidden;
+        position: absolute;
+        white-space: nowrap;
+        width: 1px;
+      }
+
+      footer {
+        color: var(--ink-soft);
+        font-size: 0.875rem;
+        max-width: 70ch;
+      }
+
+      code {
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header>
+        <h1>PRISM — custom gestures</h1>
+        <p class="lede">
+          Record a direction sequence, bind it to one of the vocabulary's commands, and it is
+          stored in this browser profile until you delete it — including across restarts
+          (FR-22). If the sequence would shadow one that already exists in the same context,
+          PRISM says how and asks you to confirm before saving anything (FR-23).
+        </p>
+      </header>
+
+      <main>
+        <section class="panel" aria-labelledby="new-heading">
+          <h2 id="new-heading">New gesture</h2>
+
+          <form id="binding-form" novalidate>
+            <div class="grid">
+              <fieldset>
+                <legend>1. Record the sequence</legend>
+
+                <div
+                  class="pad"
+                  id="record-pad"
+                  tabindex="0"
+                  role="group"
+                  aria-labelledby="pad-label"
+                  aria-describedby="pad-help"
+                >
+                  <p class="pad-text" id="pad-help">
+                    Drag here with any mouse button to draw the stroke, or focus this pad and
+                    press the arrow keys. Each 34 px of travel adds one direction — the same
+                    threshold the technique uses on a live page.
+                  </p>
+                </div>
+                <span id="pad-label" class="visually-hidden">Gesture recording pad</span>
+
+                <div class="keys" role="group" aria-label="Add a direction">
+                  <button type="button" data-direction="U">↑ Up</button>
+                  <button type="button" data-direction="D">↓ Down</button>
+                  <button type="button" data-direction="L">← Left</button>
+                  <button type="button" data-direction="R">→ Right</button>
+                </div>
+
+                <div class="actions">
+                  <button type="button" id="undo-token">Undo last direction</button>
+                  <button type="button" id="clear-sequence">Clear</button>
+                </div>
+
+                <p class="sequence">
+                  <span id="sequence-label">Recorded sequence:</span>
+                  <output
+                    class="sequence-value"
+                    id="sequence-value"
+                    for="record-pad"
+                    aria-labelledby="sequence-label"
+                    >—</output
+                  >
+                </p>
+              </fieldset>
+
+              <fieldset>
+                <legend>2. Bind it</legend>
+
+                <label for="context-select">Context</label>
+                <p class="hint" id="context-hint">
+                  Where the stroke must start. PRISM matches a sequence only against the trie of
+                  the context the press landed in (FR-07).
+                </p>
+                <select id="context-select" aria-describedby="context-hint"></select>
+
+                <p style="margin-top: 1rem">
+                  <label for="command-select">Command</label>
+                </p>
+                <p class="hint" id="command-hint">
+                  The fixed list is this context's own commands from the study vocabulary. Your
+                  gesture performs exactly what that command performs.
+                </p>
+                <select id="command-select" aria-describedby="command-hint"></select>
+              </fieldset>
+            </div>
+
+            <div
+              class="note"
+              id="collision-note"
+              data-tone="warning"
+              role="alert"
+              tabindex="-1"
+              hidden
+            >
+              <h3 id="collision-heading">Collision — confirm before saving</h3>
+              <p id="collision-summary"></p>
+              <ul class="collisions" id="collision-list"></ul>
+            </div>
+
+            <div class="actions">
+              <button type="submit" class="primary" id="save-binding">Save gesture</button>
+              <button type="button" class="primary" id="confirm-save" hidden>
+                Save anyway — I understand what it shadows
+              </button>
+              <button type="button" id="cancel-save" hidden>Cancel</button>
+            </div>
+
+            <p class="note" id="form-status" data-tone="info" role="status" hidden></p>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="saved-heading">
+          <h2 id="saved-heading">Saved gestures</h2>
+          <p class="note" id="list-status" data-tone="busy" role="status">Loading saved gestures…</p>
+          <table class="bindings" id="bindings-table" hidden>
+            <caption class="visually-hidden">
+              Custom gestures stored in this browser profile
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Sequence</th>
+                <th scope="col">Context</th>
+                <th scope="col">Command</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody id="bindings-body"></tbody>
+          </table>
+        </section>
+      </main>
+
+      <footer>
+        <p>
+          Custom gestures are stored under a single <code>chrome.storage.local</code> key and are
+          read only by this extension; the study testbed never sees them and its vocabulary is
+          never modified. The demonstrator cannot act on <code>chrome://</code> pages, the Chrome
+          Web Store or the New Tab page (A-10), so a custom gesture will not fire there either.
+        </p>
+      </footer>
+    </div>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

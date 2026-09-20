@@ -73,21 +73,16 @@ test('Phase 1 scaffold files and folders exist', () => {
   }
 });
 
-// Phase-boundary guard. It exists to stop work running ahead of the plan: the
-// directory named below belongs to a later phase, so if it appears early, a task
-// has built past its boundary. MAINTENANCE RULE — this guard is meant to be moved
-// forward, not deleted: when the phase it names actually begins, retarget it at the
-// next unbuilt boundary. It has already been moved twice (`src/` -> `src/testbed/`
-// -> the extension demonstrator). The extension demonstrator is the LAST build
-// boundary in the plan (PLAN §Phase 6; SRS §3.5, FR-21…FR-23), so this placement
-// covers Phases 3, 4 and 5 with no further edits. Both candidate paths are guarded
-// because the extension's location is not fixed by any document yet.
-test('the extension demonstrator does not exist yet (PLAN Phase 6, SRS §3.5)', () => {
-  for (const relativePath of ['src/extension', 'extension']) {
-    assert.equal(
-      existsSync(resolve(PROJECT_ROOT, relativePath)),
-      false,
-      `${relativePath}/ is Phase 6 work (FR-21…FR-23) — Phase 5 builds nothing new`,
-    );
-  }
-});
+// END OF THE PHASE-BOUNDARY GUARD CHAIN — do not reinstate it.
+// A guard used to assert here that the next phase's directory did not exist yet,
+// so that a task building ahead of the plan would fail loudly. It was retargeted
+// twice as the plan advanced (`src/` -> `src/testbed/` -> `src/extension`), and the
+// extension demonstrator (PLAN Phase 6; SRS §3.5, FR-21…FR-23) is the LAST build
+// boundary in the plan. That phase has now started, so there is no later boundary
+// to move the guard to and nothing left for it to protect: retargeting it at any
+// path would guard a phase that does not exist, and leaving it in place would block
+// every task in this phase. It is therefore deleted deliberately, not by accident.
+// The constraints this file really exists for — zero dependencies, zero
+// devDependencies, no node_modules, no build step (SRS §2.4 constraints 5 & 7,
+// NFR-09) — are asserted above and still apply to the extension: it ships as
+// unpacked MV3 sources with no bundler.

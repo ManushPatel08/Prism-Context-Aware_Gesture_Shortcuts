@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "PRISM — contextual gesture shortcuts (demonstrator)",
+  "version": "0.1.0",
+  "description": "Research demonstrator (SRS FR-21): contextual direction-gesture shortcuts with live feedforward guidance. Loaded unpacked from src/; never submitted to the Web Store.",
+  "minimum_chrome_version": "102",
+  "permissions": ["bookmarks", "storage"],
+  "host_permissions": [],
+  "background": {
+    "service_worker": "extension/background.js",
+    "type": "module"
+  },
+  "options_ui": {
+    "page": "extension/options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["extension/content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "engine/tokenizer.js",
+        "engine/trie.js",
+        "engine/trigger-controller.js",
+        "engine/context-resolver.js",
+        "engine/engine.js",
+        "testbed/commands.js",
+        "testbed/instrumentation.js",
+        "testbed/guide.js",
+        "testbed/guide-prune.js",
+        "testbed/guide.css",
+        "extension/gesture-host.js",
+        "extension/commands-bridge.js",
+        "extension/bindings.js"
+      ],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ]
+}

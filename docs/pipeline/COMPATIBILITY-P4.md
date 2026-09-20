@@ -174,10 +174,21 @@ session is not.
 
 ## 3. NFR-08 — the compatibility matrix. Read this section carefully.
 
-**VRM procedure:** "Execute the FR-01…FR-20 acceptance checklist per browser/OS/input combination."
-**Pass criterion:** "100% pass in all 6 combinations, mouse and trackpad."
+**VRM procedure:** "Execute the 21-item testbed acceptance checklist — FR-01…FR-20 **and FR-24**;
+FR-21…FR-23 are the SRS §3.5 extension demonstrator, verified in P6 by Demonstration, and are deliberately
+excluded — once per browser/OS/input combination, recording the browser build, OS build and input device
+per cell."
+**Pass criterion:** "All 21 checks pass in each of the 6 browser/OS combinations, mouse and trackpad
+(12 cells, 252 checks); a check not executed is recorded 'not run', never 'pass'."
 
-That is **3 browsers × 2 OS × 2 input devices = 12 executions of a 20-item checklist = 240 checks.**
+That is **3 browsers × 2 OS × 2 input devices = 12 executions of a 21-item checklist = 252 checks.**
+
+**Suite amended 2026-09-19 (task P4-T14, student-approved).** NFR-08 read "FR-01…FR-20" because FR-20 was
+the last requirement in existence when it was written; FR-24 (return-to-origin cancel) was added afterwards
+and would otherwise have shipped untested on every browser but Chrome/Windows. The checklist in §3.5 gained
+one row, FR-24, and the count moved from 20 to 21 per cell. **FR-21…FR-23 stay out on purpose** — they run
+inside a Chrome MV3 extension, not the testbed, and Phase 6 verifies them. **No verdict in §3.3 changed:
+still 0 of 12 executed and 0 passing.** The extra check makes the outstanding work larger, not smaller.
 
 **0 of the 12 were executed in this task, and 0 are marked passing.** This task cannot run them: a
 checklist of this kind needs a human at a real browser, with a real native context menu, on each
@@ -207,7 +218,7 @@ decision. The grid below uses Chrome / Firefox / Edge and does not pretend Safar
 
 | # | Browser | OS | Input | Status | Why |
 |---|---|---|---|---|---|
-| 1 | Chrome 153 | Windows 11 | mouse | **NOT RUN — awaiting operator** | Browser installed here; needs a human to walk the 20 checks |
+| 1 | Chrome 153 | Windows 11 | mouse | **NOT RUN — awaiting operator** | Browser installed here; needs a human to walk the 21 checks |
 | 2 | Chrome 153 | Windows 11 | trackpad | **NOT RUN — awaiting operator** | Same, on the trackpad |
 | 3 | Edge 153 | Windows 11 | mouse | **NOT RUN — awaiting operator** | Browser installed here |
 | 4 | Edge 153 | Windows 11 | trackpad | **NOT RUN — awaiting operator** | Same, on the trackpad |
@@ -227,7 +238,7 @@ install: 2 · Blocked for want of a Mac: 6.**
 
 `ENGINE-CHECK-P2.md` records two operator runs in **Chrome 153 / Windows 11** (5 cases on a mouse, 1
 on a trackpad) that closed **FR-01, FR-02 and FR-03**. That is real human browser evidence and it is
-not discounted here — but against NFR-08 it is **3 of 20 checks, in 1 of 12 combinations, on
+not discounted here — but against NFR-08 it is **3 of 21 checks, in 1 of 12 combinations, on
 `tools/engine-check/index.html` rather than the testbed**. It does not make combination 1 or 2 pass,
 and it is not entered in §3.3 as partial credit.
 
@@ -259,8 +270,23 @@ device **before** starting, and re-record if the device changes mid-run.
 | FR-18 | Finish a block | RTLX (6 unweighted scales) is administered and stored with participant and condition |
 | FR-19 | Export from the panel, then re-open the file | A `P-xx_*.json` file downloads and parses as a `prism-session-export` |
 | FR-20 | Enter ordering indices 1–4 | Four distinct orders forming a 4 × 4 Latin square |
+| FR-24 | In condition B or D, on body text: press and dwell for the guide, drag **down ≥ 40 px** (past the 34 px token threshold), drag back **within 10 px of the press point** without releasing, then draw a fresh **down ≥ 40 px** and release — full steps below the table | On the return the guide re-blooms to **all 6 page commands** with full remaining paths (prefix back at root, the emitted token discarded); the fresh stroke then executes **Scroll to bottom**, and the exported record's `tokens` is exactly `["D"]` |
 
-Record per cell: `combination · browser build · OS build · input device · date · operator · 20
+**FR-24 step by step** — one pass, one press, no release until step 7:
+
+1. Set condition **B** or **D** in the panel and start a trial. Scroll so there is room to scroll further down.
+2. Press the **secondary button on body text** (page context) and **hold still (< 5 px) for 250 ms**. The guide blooms with **all 6 page commands**: Scroll to bottom `D`, Scroll to top `U`, Back `L`, Forward `R`, Close tab `D,R`, New tab `U,R`. The bloom is centred on the press point — that centre is the origin you must return to.
+3. Still holding, drag **straight down at least 40 px** (34 px is the token threshold; 40 px clears it). One `D` is emitted and the guide **prunes to 2 entries** — Scroll to bottom (nothing left to draw) and Close tab (`R` remaining). If it does not prune, that is an FR-12 failure, not FR-24; record it against FR-12 and continue.
+4. Still holding, drag **back up to the press point**, stopping **inside 10 px of it** — inside the centre of the bloom. Pause there.
+5. **Check the re-bloom:** the guide must return to **all 6 page commands** with their full remaining paths (`D,R` and `U,R` shown in full again), not stay pruned to 2 and not empty. This is the prefix walking back to the trie root.
+6. **Check the tokens were discarded**, not merely that the picture changed: the guide showing all 6 *is* the visible evidence of a root prefix. Confirm it in the log at step 8.
+7. **Fresh stroke, same press:** from the origin drag **straight down at least 40 px** again and **release**. The page must **scroll to the bottom** (`scroll-to-bottom`). If the cancelled leg had survived, the sequence would be `D,U,D` — off-trie — and FR-05 would execute **nothing**; a scroll is therefore the proof that the reset happened.
+8. **Export** (FR-19) and open the JSON: that trial's `tokens` must be exactly `["D"]`, with no `U` and no second `D` from the cancelled leg.
+9. **Repeat steps 2–7 in condition A or C** (guide-absent). **No guide renders at any point** (FR-13), and the fresh `D` must still scroll to the bottom — the reset is engine behaviour, not a guide effect.
+
+On a **trackpad**, run the same nine steps with the platform's secondary-button gesture and expect the return leg to be the fiddly part: a two-finger drag back to within 10 px of its own start is harder than with a mouse, so note how many attempts the return took and whether an overshoot re-emitted a token.
+
+Record per cell: `combination · browser build · OS build · input device · date · operator · 21
 verdicts · notes`. **A check that was not performed is written "not run", never "pass".** Two things
 to watch per device, both carried findings: the **10–34 px dead band** (a press that arms but cannot
 produce a token, which silently eats the menu) and, on trackpads, how far a natural right-click
