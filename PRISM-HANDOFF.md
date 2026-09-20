@@ -511,3 +511,128 @@ the Phase 5 analysis.
 NFR-02), accessibility (NFR-06), privacy (NFR-07), cross-browser (NFR-08), determinism (NFR-10), and the 3–4
 person pilot. The pilot is where the 10–34 px dead band, the study device, and the command-naming risk are all
 settled together with real participants rather than by lead judgement.
+
+---
+
+# Phase 4 + Extension demonstrator — 2026-09-19/20
+
+**Two phases in one entry.** Phase 4 is **code-complete but NOT closed**; the extension demonstrator was then
+built out of PLAN order at the student's request. Neither has passed its exit criteria, because both need a
+human in a browser. Read the "What is actually outstanding" section before planning anything.
+
+**Verification at time of writing:** `npm run verify` exit 0 · **648 tests** · replay 200 fixtures 0 diverged ·
+a11y 302 PASS 0 FAIL · privacy clean · engine coverage 98.87% · zero dependencies, still.
+
+## Phase 4 — Hi-Fi Build, Integration & Pilot (14 tasks)
+
+Built: the feedforward guide (`guide.js`), live pruning (`guide-prune.js`), always-on latency instrumentation,
+NASA-RTLX + SUS (`questionnaires.js`), Williams-square ordering (`ordering.js`), zero-dependency accessibility
+and privacy audit tools, and a 200-fixture replay corpus of which **112 are the operator's real recorded strokes**.
+
+**Four SRS amendments, all student-approved and applied:**
+
+1. **FR-17** gains a trial **phase** field (practice/test) — 13 atomic values, 12 always populated.
+2. **FR-18** gains a **run ordinal** that actually increments on a repeated block.
+3. **FR-10 amended** — the dwell runs **from the press**, not from active capture. Reason: press-and-wait is the
+   natural instinct, and a participant in a guided condition who never discovers the guide is **functionally
+   unguided while counted as guided**, which attenuates the very interaction effect the study exists to measure.
+4. **FR-24 added** — return-to-origin cancel: within 10 px of the press origin the prefix resets to the trie
+   root and the guide re-blooms. VRM coverage **33 → 34 rows**. NFR-08's suite was then extended to cover it
+   (21 checks × 12 cells = 252).
+
+**FR-02 was deliberately NOT amended.** A ≤ 10 px release still opens the native context menu **even if the
+guide bloomed during the hold**. Suppressing it would have widened the measured 10–34 px dead band into "any
+press held a quarter-second also loses its menu". A guide flashing before a menu is cosmetic; eating
+right-clicks is a defect.
+
+## Operator sessions — three 24-trial blocks, same person
+
+| Session | Condition | Accuracy | Mean selection time | Abandoned |
+|---|---|---|---|---|
+| 1 | C — contextual, no guide | 0.750 | 422 ms | 2 |
+| 2 | D — contextual, guide | 0.875 | 2652 ms | 2 |
+| 3 | D — contextual, guide | **0.958** | **1606 ms** | **0** |
+
+**All 16 cells are now executed by a human.** `close-tab` (`D,R`) and `copy` (selection `L`) were abandoned in
+the unguided session and completed once the guide existed.
+
+**This is not evidence.** One participant, repeated exposure, learning fully confounded with condition and
+order. It shows the mechanism works, not that it helps. Directional only.
+
+**A lead finding was corrected by the operator.** The two abandoned two-token trials were first read as a
+*motor* difficulty with the 34 px second segment. The operator said plainly they simply did not know the
+stroke. Recall, not motor — which points at the opposite response: not a threshold to tune, but the condition
+under test. They were in condition C, guide absent, and it failed in the predicted way.
+
+**A second lead finding was walked back.** `copy` / `copy-link` / `copy-image` confusion was recorded three
+times and flagged as a naming defect. Session 3 produced **zero** such errors. It is a recall artifact that
+dissolves with familiarity. The pilot should **measure** it, not assume it.
+
+## Extension demonstrator — out of PLAN order (8 tasks)
+
+**Phase 6 proper cannot start:** its entry criterion is study data in hand, and the ANOVA, write-up, demo
+rehearsal and VRM close-out all depend on it. Only the extension task is independent. FR-21/22/23 are **Could**
+priority and **first on PLAN's cut list**; the research does not depend on the extension shipping.
+
+MV3 extension at `src/` (**not** `src/extension/` — Chrome resolves resources only beneath the manifest folder
+and normalises `..` away, so the engine was otherwise unreachable). A copy step **was** available — SRS §2.4 c5
+scopes the no-build rule to the testbed — and was **rejected**: a copied engine can drift from the one the
+study validated. The demonstrator loads the live engine files.
+
+Permissions are exactly **`["bookmarks", "storage"]`**, each justified in `background.js` with a named spender.
+`chrome.windows.get` is called without `populate` so `"tabs"` stays unnecessary.
+
+**Operator-confirmed in Chrome on a live Wikipedia page:** the real engine loads from `src/engine`, and `D`
+resolves to *open-in-background-tab* on a link versus *scroll-to-bottom* on the page — the contextual switch
+itself, running in an extension. `link U` opens a real new window; the five browser-privileged commands are
+performed natively rather than simulated.
+
+**The standing constraint held: `src/engine/` and `src/testbed/` were untouched across every task of both
+phases.** The study instrument is exactly as it was when it went green.
+
+## What is actually outstanding — all of it needs a human
+
+1. **THE PILOT — 3–4 people.** `docs/protocol/PILOT-GUIDE.md` is self-contained. It exists to settle four
+   things no amount of building can: the **10–34 px dead band** (9 of 32 presses landed in it), the **study
+   input device** (still undecided — the operator finds the mouse more comfortable, which sits awkwardly with
+   §8 calling this a trackpad project), whether the **simulated commands feel convincing**, and whether
+   **naive** users confuse the copy commands. **Timing is the one that can invalidate the study**: a naive
+   participant may take 50 minutes against a ~35-minute budget, and that must be found before 16 people run.
+2. **NFR-08 — 0 of 12 combinations.** 6 BLOCKED, no macOS on this machine; 2 need Firefox installed; 4 are
+   ready and merely await an operator. **Must priority, inside PLAN's study-readiness gate.** Either borrow a
+   Mac, or amend NFR-08 to Windows-only and declare the limitation in the write-up.
+3. **FR-10, FR-11, FR-12, FR-18, NFR-06, NFR-07** — AWAITING OPERATOR in a browser. The **press-and-hold
+   bloom** has never been tried by hand.
+4. **FR-21, FR-22, FR-23** — AWAITING OPERATOR. 22-step script in `docs/pipeline/VERIFICATION-EXT.md` §4,
+   including the Chrome restart FR-22 actually requires.
+5. **Two amendments still unapproved:** the §1.4 OctoPocus page range, and **FR-25** (extension trigger picker
+   — renumbered because FR-24 went to the cancel).
+6. **Undecided:** whether guide onset should record *which kind* of bloom produced it. One field now;
+   unanswerable once 16 sessions have run. It bears on the "enabling, not remedial" claim.
+
+## The gate
+
+**Phase 5 may not begin.** PLAN requires every Must-priority FR/NFR from Phases 2–4 to pass first, and NFR-08
+is at zero. This is not a formality: running 16 participants on a browser/OS combination the suite has never
+passed on is how a study loses its data.
+
+## Known limitations that could affect the user study
+
+- **The 10–34 px dead band.** The menu is suppressed at 10 px but a token needs 34 px, so a press in between
+  eats the context menu and can produce no command. 9 of 32 operator presses landed there — deliberate test
+  gestures, so not an incidence rate, but the band is easy to hit and fails silently. **Pilot decides** (A-1).
+- **Guide discoverability.** The guide arms only after the FR-01 arm gate, so press-and-wait showed nothing —
+  the operator hit this and thought the feature was missing. FR-10 was amended to bloom from the press, but
+  **whether naive users discover it is untested**.
+- **NFR-01/NFR-02 pass in the harness only** — Node + DOM shim, JS cost, browser paint excluded. What is
+  verified is that our code is not the bottleneck, not end-to-end latency.
+- **The trigger pilot remains n=1**, one machine, two of six cells.
+- **The extension cannot act on `chrome://` pages, the Web Store or the new tab page** (A-10 — a Chrome
+  restriction on all extensions), does not run in iframes, and loses to sites that handle right-drag themselves.
+
+## Recommended next step
+
+**Recruit and run the pilot.** Everything else is either operator verification that takes minutes or a decision
+that takes seconds. The pilot is the only outstanding item with real lead time, and it gates Phase 5 — which
+gates the analysis, which gates the write-up, which is due **Dec 4**. The project is currently ~6 weeks ahead
+of PLAN, so this can be done well rather than hurriedly — but that slack only helps if it is spent.
