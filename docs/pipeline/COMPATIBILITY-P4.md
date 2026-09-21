@@ -4,10 +4,15 @@
 **Artifacts:** `tools/replay/replay.mjs`, `tools/replay/fixtures/` (200 fixtures + two copied session
 exports), this file.
 
+**Amended:** 2026-09-21 · **Task:** Y-T1b · §3 and §4 rescoped to the narrowed NFR-08 (Windows 11
+only — 6 cells, 126 checks; SRS NFR-08 amendment note of 2026-09-21 and the VRM NFR-08 row). §1 and
+§2 (NFR-10) are untouched. **No cell was executed and no verdict changed to passing by this
+amendment**; the 6 macOS cells are recorded **CUT** in §3.3b, not passed and not deleted.
+
 | Row | Verdict | One line |
 |---|---|---|
 | **NFR-10** | **PASS** | 200 recognitions, 400 replays per run, **0 divergent outcomes** across two full runs; **0 incomplete trial records** in 28 audited records. |
-| **NFR-08** | **NOT MET — 0 of 12 combinations executed** | No browser checklist was run in this task. 6 combinations are **BLOCKED — no macOS available**, 2 need a browser installed, 4 are ready for an operator. Nothing below is marked passing on evidence that does not exist. |
+| **NFR-08** | **NOT MET — 0 of 6 combinations executed** | Matrix narrowed to Windows 11 on 2026-09-21: **6 cells, 126 checks**. No browser checklist has been run. 4 cells are ready for an operator, 2 also need Firefox installed (re-verified 2026-09-21: still absent). The **6 macOS cells were CUT for want of a Mac and were never executed** (§3.3b) — so **WebKit/Safari is untested** and the surviving coverage is **Blink and Gecko only**. Nothing below is marked passing on evidence that does not exist. |
 
 `docs/VRM.md` is read-only (CONTEXT.md); this file is the verification record, and the matrix is
 updated by the lead.
@@ -174,25 +179,50 @@ session is not.
 
 ## 3. NFR-08 — the compatibility matrix. Read this section carefully.
 
-**VRM procedure:** "Execute the 21-item testbed acceptance checklist — FR-01…FR-20 **and FR-24**;
-FR-21…FR-23 are the SRS §3.5 extension demonstrator, verified in P6 by Demonstration, and are deliberately
-excluded — once per browser/OS/input combination, recording the browser build, OS build and input device
-per cell."
-**Pass criterion:** "All 21 checks pass in each of the 6 browser/OS combinations, mouse and trackpad
-(12 cells, 252 checks); a check not executed is recorded 'not run', never 'pass'."
+**VRM procedure (current text, as narrowed 2026-09-21):** "Execute the 21-item testbed acceptance
+checklist — FR-01…FR-20 **and FR-24**; FR-21…FR-23 are the SRS §3.5 extension demonstrator, verified
+in P6 by Demonstration, and are deliberately excluded — once per browser/input combination on
+**Windows 11 (Chrome, Edge, Firefox)**, recording the browser build, OS build and input device per
+cell."
+**Pass criterion (current text):** "All 21 checks pass in each of the 3 Windows 11 browsers, mouse
+and trackpad (**6 cells, 126 checks**); a check not executed is recorded 'not run', never 'pass'."
 
-That is **3 browsers × 2 OS × 2 input devices = 12 executions of a 21-item checklist = 252 checks.**
+That is **3 browsers × Windows 11 × 2 input devices = 6 executions of a 21-item checklist =
+126 checks.**
 
-**Suite amended 2026-09-19 (task P4-T14, student-approved).** NFR-08 read "FR-01…FR-20" because FR-20 was
-the last requirement in existence when it was written; FR-24 (return-to-origin cancel) was added afterwards
-and would otherwise have shipped untested on every browser but Chrome/Windows. The checklist in §3.5 gained
-one row, FR-24, and the count moved from 20 to 21 per cell. **FR-21…FR-23 stay out on purpose** — they run
-inside a Chrome MV3 extension, not the testbed, and Phase 6 verifies them. **No verdict in §3.3 changed:
-still 0 of 12 executed and 0 passing.** The extra check makes the outstanding work larger, not smaller.
+### 3.0 Two amendments, in order — what this matrix used to be
 
-**0 of the 12 were executed in this task, and 0 are marked passing.** This task cannot run them: a
-checklist of this kind needs a human at a real browser, with a real native context menu, on each
-operating system.
+**Suite amended 2026-09-19 (task P4-T14, student-approved) — 20 checks became 21.** NFR-08 read
+"FR-01…FR-20" because FR-20 was the last requirement in existence when it was written; FR-24
+(return-to-origin cancel) was added afterwards and would otherwise have shipped untested on every
+browser but Chrome/Windows. The checklist in §3.5 gained one row, FR-24, and the count moved from 20
+to 21 per cell — at that time 12 cells, **252 checks**. **FR-21…FR-23 stay out on purpose** — they
+run inside a Chrome MV3 extension, not the testbed, and Phase 6 verifies them. **No verdict changed:
+still 0 executed and 0 passing.** The extra check made the outstanding work larger, not smaller.
+
+**Scope amended 2026-09-21 (task Y-T1, student-approved) — 12 cells became 6.** NFR-08 required
+3 browsers × **2 OS** × 2 input devices = **12 cells, 252 checks**. There is no macOS hardware
+available to this project — no Mac, no VM, no remote or hosted macOS runner (§3.1) — so 6 of those 12
+cells were permanently **BLOCKED** rather than merely outstanding, and a Must-priority requirement
+that can never be executed blocks PLAN's study-readiness gate indefinitely. The SRS and VRM were
+narrowed to **Windows 11 only: 6 cells, 126 checks**, on the stated condition that the loss is
+recorded rather than buried. The 21-item checklist in §3.5 is **unchanged**. **The 6 macOS cells were
+never executed; they are carried below as CUT (§3.3b), not as passed and not deleted.**
+
+**The engine consequence, stated plainly — this is the real cost.** **Chrome and Edge are both
+Blink.** The three surviving browsers therefore cover **two engines: Blink (Chrome, Edge) and Gecko
+(Firefox)** — **not three**. **WebKit/Safari is untested entirely**, and WebKit ships only on
+macOS/iOS Safari, so **no choice of Windows browser can recover it**. NFR-08 exists to show that the
+technique is not an artifact of one browser's event model; two engines on one OS is a materially
+weaker version of that argument than three engines on two. Also untested, and specific to macOS: when
+the platform raises the native context menu relative to the press (Windows raises it late; macOS
+conventionally raises it on press), which is exactly the assumption FR-02's suppression design rests
+on, and the platform's trackpad secondary-click gestures (two-finger tap, ctrl-click). If either
+behaves differently on macOS, the **trigger** fails, not the guidance. This is a **declared
+limitation, not an oversight**, and the write-up must carry it as one.
+
+**0 of the 6 were executed in this task, and 0 are marked passing.** This task cannot run them: a
+checklist of this kind needs a human at a real browser, with a real native context menu.
 
 ### 3.1 What this machine is
 
@@ -205,41 +235,82 @@ operating system.
 | macOS | **none. There is no Mac, no VM and no remote Mac in this project.** |
 | Input | a mouse and a laptop trackpad are both present (ENGINE-CHECK-P2 used both) |
 
-### 3.2 A structural point the requirement hides
+**Re-verified 2026-09-21 (Y-T1b), because the "2 cells need Firefox installed" claim below must not
+be copied forward unchecked:**
 
-A literal 3 × 2 grid needs three browsers that exist on **both** operating systems: that is
-**Chrome, Firefox and Edge**. **Safari cannot be in the grid** — it does not exist on Windows — even
-though Safari is the browser most macOS participants would actually use. Whoever completes this
-matrix must either accept Chrome/Firefox/Edge and lose Safari coverage, or change the requirement to
-something like "3 browsers per OS, Safari on macOS", which is a change to NFR-08 and therefore a lead
-decision. The grid below uses Chrome / Firefox / Edge and does not pretend Safari was considered.
+| | Checked how | Result on 2026-09-21 |
+|---|---|---|
+| OS build | `[Environment]::OSVersion` | **10.0.26200** — unchanged |
+| Chrome | file version of `chrome.exe` | **153.0.8010.52** — installed, unchanged |
+| Edge | file version of `msedge.exe` | **153.0.4234.48** — installed; **build moved** from the 153.0.4234.32 recorded on 2026-09-19, so the operator must re-record the build at run time rather than trust this table |
+| Firefox | `firefox.exe` under Program Files, Program Files (x86) and LocalAppData, plus `HKLM:\SOFTWARE\Mozilla\Mozilla Firefox` | **still not installed** — all four probes negative. **The "2 cells need Firefox installed" statement is still accurate.** |
+| macOS | — | **still none.** Nothing has changed; this is why the 6 macOS cells were cut. |
 
-### 3.3 The matrix
+### 3.2 A structural point the requirement hid — and what the narrowing did to it
 
-| # | Browser | OS | Input | Status | Why |
-|---|---|---|---|---|---|
-| 1 | Chrome 153 | Windows 11 | mouse | **NOT RUN — awaiting operator** | Browser installed here; needs a human to walk the 21 checks |
-| 2 | Chrome 153 | Windows 11 | trackpad | **NOT RUN — awaiting operator** | Same, on the trackpad |
-| 3 | Edge 153 | Windows 11 | mouse | **NOT RUN — awaiting operator** | Browser installed here |
-| 4 | Edge 153 | Windows 11 | trackpad | **NOT RUN — awaiting operator** | Same, on the trackpad |
-| 5 | Firefox | Windows 11 | mouse | **NOT RUN — browser not installed** | Needs a Firefox install first (an operator action; this task installs nothing) |
-| 6 | Firefox | Windows 11 | trackpad | **NOT RUN — browser not installed** | Same |
-| 7 | Chrome | macOS | mouse | **BLOCKED — no macOS available** | No Mac in this project |
-| 8 | Chrome | macOS | trackpad | **BLOCKED — no macOS available** | " |
-| 9 | Firefox | macOS | mouse | **BLOCKED — no macOS available** | " |
-| 10 | Firefox | macOS | trackpad | **BLOCKED — no macOS available** | " |
-| 11 | Edge | macOS | mouse | **BLOCKED — no macOS available** | " |
-| 12 | Edge | macOS | trackpad | **BLOCKED — no macOS available** | " |
+**Before the narrowing:** a literal 3 × 2 grid needed three browsers that exist on **both** operating
+systems: that is **Chrome, Firefox and Edge**. **Safari could not be in the grid** — it does not
+exist on Windows — even though Safari is the browser most macOS participants would actually use. So
+even the full 12-cell matrix would never have touched WebKit.
 
-**Executed: 0 · Passing: 0 · Awaiting an operator on an installed browser: 4 · Needs a browser
-install: 2 · Blocked for want of a Mac: 6.**
+**After the narrowing this is no longer a choice, it is a fact of the record:** the matrix is Windows
+only, so it is **Chrome, Edge and Firefox = Blink, Blink, Gecko**. **WebKit/Safari is untested**, and
+it is unreachable from this machine by any browser selection. Restoring it needs both a Mac *and* a
+further amendment adding Safari to the browser set (see §4). The matrix below does not pretend Safari
+was considered, and no claim about Safari, WebKit or macOS may be drawn from it.
+
+### 3.3 The matrix — the 6 cells that remain
+
+Cell numbers 1–6 are unchanged from the original 12-cell matrix, so a reader comparing the two
+versions can line them up. 21 checks per cell × 6 cells = **126 checks**.
+
+| # | Browser | OS | Input | Engine | Status | Why |
+|---|---|---|---|---|---|---|
+| 1 | Chrome 153 | Windows 11 | mouse | Blink | **NOT RUN — awaiting operator** | Browser installed here; needs a human to walk the 21 checks |
+| 2 | Chrome 153 | Windows 11 | trackpad | Blink | **NOT RUN — awaiting operator** | Same, on the trackpad |
+| 3 | Edge 153 | Windows 11 | mouse | Blink | **NOT RUN — awaiting operator** | Browser installed here |
+| 4 | Edge 153 | Windows 11 | trackpad | Blink | **NOT RUN — awaiting operator** | Same, on the trackpad |
+| 5 | Firefox | Windows 11 | mouse | Gecko | **NOT RUN — browser not installed** | Needs a Firefox install first (an operator action; this task installs nothing). **Re-checked 2026-09-21: still not installed** (§3.1) |
+| 6 | Firefox | Windows 11 | trackpad | Gecko | **NOT RUN — browser not installed** | Same; re-checked 2026-09-21 |
+
+**Executed: 0 of 6 · Passing: 0 · Checks executed: 0 of 126 · Ready now, awaiting only an operator:
+4 (cells 1–4, Chrome and Edge) · Needs software installed first: 2 (cells 5–6, Firefox) · Cut: 6
+(§3.3b).**
+
+**No cell above is marked passing, and none may be** until a named operator has walked all 21 checks
+of §3.5 on that exact browser build, OS build and input device. A check that was not performed is
+written "not run", never "pass".
+
+### 3.3b The 6 cells that were CUT — recorded, not deleted
+
+These cells existed in the requirement from Phase 1 until **2026-09-21**. They were **removed by a
+dated amendment for want of macOS hardware** (SRS NFR-08 note of 2026-09-21; VRM NFR-08 note),
+**not** because they passed and **not** because they were found unnecessary. **None of them was ever
+executed: 0 of 126 checks were run in these 6 cells, and no result of any kind exists for them.**
+They are kept here so that no reader mistakes the narrowed matrix for the project's original
+coverage.
+
+| # | Browser | OS | Input | Engine | Status | Record |
+|---|---|---|---|---|---|---|
+| 7 | Chrome | macOS | mouse | Blink | **CUT 2026-09-21 — never executed** | Was BLOCKED (no Mac in this project) for its whole life; 0 of 21 checks run |
+| 8 | Chrome | macOS | trackpad | Blink | **CUT 2026-09-21 — never executed** | " |
+| 9 | Firefox | macOS | mouse | Gecko | **CUT 2026-09-21 — never executed** | " |
+| 10 | Firefox | macOS | trackpad | Gecko | **CUT 2026-09-21 — never executed** | " |
+| 11 | Edge | macOS | mouse | Blink | **CUT 2026-09-21 — never executed** | " |
+| 12 | Edge | macOS | trackpad | Blink | **CUT 2026-09-21 — never executed** | " |
+
+**Cut: 6 cells, 126 checks, 0 ever executed, 0 passing.** Original scope 12 cells / 252 checks;
+current scope 6 cells / 126 checks; **executed to date 0**. Note that these 6 cells would still not
+have covered **WebKit** — Safari was never in the grid (§3.2) — so cutting them cost macOS coverage
+on Blink and Gecko, while WebKit was missing before and after.
 
 ### 3.4 The browser evidence that does exist, and why it is not a pass
 
 `ENGINE-CHECK-P2.md` records two operator runs in **Chrome 153 / Windows 11** (5 cases on a mouse, 1
 on a trackpad) that closed **FR-01, FR-02 and FR-03**. That is real human browser evidence and it is
-not discounted here — but against NFR-08 it is **3 of 21 checks, in 1 of 12 combinations, on
-`tools/engine-check/index.html` rather than the testbed**. It does not make combination 1 or 2 pass,
+not discounted here — but against NFR-08 it is **3 of 21 checks, in 1 of the 6 surviving combinations
+(2 of 12 before the narrowing), on `tools/engine-check/index.html` rather than the testbed**. It does
+not make combination 1 or 2 pass,
 and it is not entered in §3.3 as partial credit.
 
 ### 3.5 The checklist to execute, per combination
@@ -294,40 +365,77 @@ drifts.
 
 ---
 
-## 4. What a reader must still do to complete NFR-08
+## 4. What a reader must still do
 
-1. **Decide the browser set** (§3.2). Chrome / Firefox / Edge fills the literal 3 × 2 grid; Safari
-   needs the requirement reworded. Lead decision.
-2. **Install Firefox** on the Windows machine and re-run cells 5 and 6. Nothing else is missing here.
-3. **Run cells 1–6 on this machine** — 6 executions of §3.5, mouse and trackpad, ~30–40 min each.
-   These are the only cells that are merely waiting for a person.
-4. **Obtain a Mac** — a borrowed laptop, a university lab machine or a hosted macOS runner — and run
-   cells 7–12. **There is no substitute available in this project**; a Chromium build on Windows does
-   not answer any macOS question, and no emulation of macOS is available or licensed.
-5. **Fill in §3.3 with the actual verdicts**, one cell at a time, and keep the "not run" wording for
-   whatever remains.
-6. **Re-run the audit on the pilot export** (§2) once the pilot has produced one, and record the
-   questionnaire and guided-condition coverage the two operator sessions lack.
+### 4.1 To close NFR-08 as it now stands — 6 cells, 126 checks, 0 done
+
+1. **Run cells 1–4 on this machine** — Chrome and Edge, mouse and trackpad, 4 executions of §3.5,
+   ~30–40 min each. **Both browsers are installed** (§3.1); these cells are waiting for a person and
+   nothing else. Re-record the browser build at run time — Edge moved between 2026-09-19 and
+   2026-09-21.
+2. **Install Firefox** on the Windows machine, then run cells 5 and 6 (mouse and trackpad).
+   **Re-verified 2026-09-21: Firefox is still not installed**, so these 2 cells need software before
+   they need an operator. Nothing else is missing for them.
+3. **Fill in §3.3 with the actual verdicts**, one cell at a time, recording `combination · browser
+   build · OS build · input device · date · operator · 21 verdicts · notes`, and keep the "not run"
+   wording for whatever remains.
+4. **Re-run the audit on the pilot export** (§2) once the pilot has produced one, and record the
+   questionnaire and guided-condition coverage the two operator sessions lack. (This is NFR-10 work,
+   not NFR-08, but it is the other thing this file leaves open.)
+
+### 4.2 To complete the **original 12** — what it would take, and what it still would not prove
+
+The 6 macOS cells of §3.3b are cut from the requirement, not solved. A future reader who wants the
+coverage back needs:
+
+1. **The machine:** a **macOS machine** — a borrowed laptop, a university lab machine or a hosted
+   macOS runner. **There is no substitute**: a Chromium build on Windows answers no macOS question,
+   and no emulation of macOS is available or licensed to this project. Getting a Mac is the whole of
+   the blocker; everything else follows from it.
+2. **The browsers:** **Chrome, Firefox and Edge on macOS**, each on **mouse and trackpad** — cells
+   7–12, in the numbering of §3.3b.
+3. **The checks:** the **same 21-item checklist in §3.5**, unchanged — FR-01…FR-20 and FR-24 —
+   6 more executions, **126 further checks**, bringing the original total back to 252. Watch FR-01,
+   FR-02 and FR-24 in particular: the platform raises the native context menu at a different moment,
+   and trackpad secondary-click is a different gesture (two-finger tap, ctrl-click), so the trigger
+   path is where a macOS difference would surface.
+4. **Then re-amend the SRS and VRM**, which now say Windows 11 only; restoring the cells is as much a
+   documented amendment as cutting them was.
+5. **And to answer WebKit at all, add Safari** — which was **never** in the 12 either, because Safari
+   does not exist on Windows and so cannot sit in a 3 × 2 grid (§3.2). Completing the original 12
+   would give macOS coverage on Blink and Gecko; it would **still leave WebKit untested**. That needs
+   a further amendment to the browser set, e.g. "3 browsers per OS, Safari on macOS", which is a lead
+   decision.
 
 ## 5. What it costs to ship the study without this matrix
 
-- **The row cannot be recorded as passing.** If NFR-08 carries Must priority, the Phase 5 gate in
-  CONTEXT.md — "every Must-priority FR/NFR from Phases 2–4 passes before Phase 5" — is not satisfied,
-  and the honest entry in `docs/VRM.md` is *not met*, not *narrowed to Windows*.
-- **The macOS risk is concentrated in exactly the mechanism the study depends on.** The trigger is a
+- **The row still cannot be recorded as passing.** NFR-08 carries Must priority, so the Phase 5 gate
+  — "every Must-priority FR/NFR from Phases 2–4 passes before Phase 5" — is not satisfied. **The
+  2026-09-21 narrowing did not change this**: it reduced the outstanding work from 12 cells to 6, and
+  **0 of those 6 have been executed**. "Narrowed to Windows 11" is a statement about scope, never a
+  substitute for a result; the honest VRM entry remains *not started / not met*.
+- **The macOS risk did not go away when the cells did.** Cutting cells 7–12 removed them from the
+  requirement, not from reality: macOS remains **untested, not refuted**, and the write-up must
+  declare it as a limitation rather than pass over it in silence. The risk is concentrated in exactly
+  the mechanism the study depends on. The trigger is a
   secondary-button drag, and platforms differ in *when* the context menu is raised relative to the
   press (Windows raises it late in the press; macOS conventionally raises it on press). FR-02's whole
   suppression design assumes the engine sees enough of the drag first. On this evidence base that is
   **untested, not refuted** — and if it fails on macOS, the trigger, not the guidance, is what breaks.
   Trackpad right-click gestures differ by platform too (two-finger tap, ctrl-click), which is a second
   untested path into the same mechanism.
+- **The engine claim must shrink with the matrix.** Even fully executed, the narrowed NFR-08 evidences
+  **two engines on one OS — Blink (Chrome, Edge) and Gecko (Firefox)** — not three on two.
+  **WebKit/Safari is untested**, so the report may not say "works across browsers" without naming the
+  three it means.
 - **Any generalisation in the write-up must be narrowed to the tested configuration.** If the study
   runs on Chrome/Windows 11 only, the report may claim the results hold for Chrome on Windows 11 with
   the device actually used — and must say that is all it claims. Stating or implying cross-browser or
   cross-platform validity would be unevidenced.
 - **The risk is small only if the study is fixed to one machine.** Running every participant on this
   Windows machine, on one device, removes the practical exposure but not the requirement: NFR-08 is
-  about the software's compatibility claim, and it stays open until someone runs the 12 cells.
+  about the software's compatibility claim, and it stays open until someone runs the **6** cells that
+  now constitute it.
 
 ---
 
@@ -350,6 +458,10 @@ modified by another task while this one ran); they are not this task's and are n
 
 - **No browser was opened in this task.** §3 contains no observation of any browser; §3.4 cites
   `ENGINE-CHECK-P2.md` and nothing else.
+- **No browser was opened in the 2026-09-21 amendment either (Y-T1b).** That amendment rescoped §3
+  and §4 to the narrowed NFR-08 and re-checked the machine inventory (§3.1) by reading executable
+  file versions and the Firefox registry key — **installation probes, not checklist runs**. **It
+  executed no check and changed no cell to passing;** the count is still 0 of 6.
 - **The audited sessions are operator sessions, not a pilot** (§2), conditions A and C only, with no
   questionnaire records.
 - **`real-s2-t11-page-d` is excluded from the browser-vs-Node agreement count** (§1.3).
