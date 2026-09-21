@@ -1,70 +1,57 @@
 # PRISM — Pipeline Context
 
 ## Phase
-**Extension Demonstrator — an out-of-order slice of PLAN Phase 6**, started 2026-09-19 at the student's request.
+**Write-up groundwork — the results-independent half of PLAN Phase 6**, started 2026-09-20 because the pilot
+cannot run yet and this work is immune to whatever it finds.
 
-**This is not Phase 6.** Phase 6's entry criterion is "Phase 5 exit met (all study data in hand)", and its other
-four tasks — the repeated-measures ANOVA, the write-up, the demo rehearsal, the VRM close-out — all depend on
-study data that does not exist. Only the extension task is independent, so only it is being built.
+**Not the whole of Phase 6.** The ANOVA, Results and Discussion all need study data that does not exist. Only
+framing, related work, method and limitations are fully determined now.
 
-**Read this before doing anything else:** PLAN lists the extension demonstrator as the **first candidate for
-cut**, scheduled *after* the report tasks. FR-21/22/23 are **Could** priority. The handoff states the research
-must never depend on the extension shipping. **Nothing here may change, break or block `src/testbed/` or
-`src/engine/`** — the study instrument outranks the demo absolutely. If a change would help the extension but
-touch the testbed, stop and report instead.
+**Goal:** a draft the student rewrites in their own voice, with the structure, numbers and citations already
+correct and sourced.
+**Exit:** sections drafted, every factual claim traceable to a document in this repo, nothing fabricated.
 
-**Goal:** a Chrome MV3 extension that carries the technique onto live pages, plus user-defined gestures and
-collision warning.
-**Exit criteria:** FR-21, FR-22, FR-23 demonstrated on a live page; `npm run verify` still green; the testbed
-untouched and still passing.
+## THE RULE THAT MATTERS MOST — read before writing a word
+**Invent nothing.** This is academic writing for a graded course; a fabricated citation or an overstated result
+is worse than a missing section.
 
-## Already built — import it, do not reimplement
-`src/engine/`: `tokenizer.js`, `trie.js`, `trigger-controller.js`, `engine.js`, `context-resolver.js` —
-597 tests (598 minus the retired phase guard), 98.87% coverage. The engine takes its DOM surface by **injection** and context is **passed in**,
-which is exactly what makes it reusable in a content script. `src/testbed/commands.js` holds the 16-cell
-vocabulary; `guide.js` and `guide-prune.js` render and prune the feedforward guide.
+- **Cite only what is already verified** in `docs/memos/prior-art.md` and `docs/SRS.md` §1.4. Do **not** add a
+  reference from memory, however confident you are. If a claim needs a source that is not in those two files,
+  write `[CITATION NEEDED — not verified in this project]` and move on.
+- **There are no results.** No study has run. Three operator sessions exist (one person, the author, learning
+  confounded with condition) and they are **not evidence**. Never present them as findings.
+- Where a number is quoted, it must come from a verification record in `docs/pipeline/` and be traceable.
+- **The project's own history contains two corrections the lead had to make** after overstating findings. Do not
+  add a third.
 
-## The constraint that will bite — read first
-**MV3 content scripts are classic scripts, not ES modules.** `import` at the top of a content script fails.
-Reuse the engine by declaring the modules in `web_accessible_resources` and `await import(chrome.runtime.getURL(...))`
-from the content script. Do **not** copy engine code into the extension, and do **not** add a bundler — NFR-09's
-zero-dependency, no-build-step rule still holds.
+## Source documents — the factual basis
+- `docs/SRS.md` — requirements, assumptions A-1…A-10, §1.4 references
+- `docs/protocol/STUDY-PROTOCOL.md` — the method, verbatim: conditions, Williams square, trial counts, RTLX/SUS
+- `docs/memos/prior-art.md` — the verified prior-art position and the OctoPocus citation
+- `docs/pipeline/PILOT-RESULTS.md`, `ENGINE-CHECK-P2.md`, `VERIFICATION-P2/P3/P4.md`, `AUDIT-P4.md`,
+  `COMPATIBILITY-P4.md` — every measured number
+- `PRISM-HANDOFF.md` — the framing (§3), the honest weaknesses (§11), the phase records
 
-## Decided already — do not relitigate
-- Trigger **right-drag**; thresholds **10 px / 34 px / 250 ms**.
-- The guide anchors **once at the stroke origin** (`DECISIONS.md` OQ-1); dwell runs from the press (FR-10 amended).
-- **FR-02 survives everywhere:** a ≤ 10 px release still opens the native context menu, even if the guide bloomed.
-- Context precedence **selection > image > link > page** (A-7).
-- **FR-25**, not FR-24, is the extension trigger picker — and it is **still unapproved**, so do not build it.
-  FR-24 is the return-to-origin cancel, already built.
+## The framing — do not weaken it
+`PRISM-HANDOFF.md` §3 is explicit. **Weak (rejected):** "feedforward guidance helps people learn gestures" —
+circular. **Strong (use):** *feedforward guidance is what makes context-dependent vocabularies possible at all.*
+The predicted result is an **interaction effect, not a main effect**.
 
-## Stack
-Vanilla JS ES modules, **zero dependencies, no build step**. Tests `node:test`. `npm run serve` for the testbed.
-Chrome MV3, desktop only. The extension is loaded **unpacked** by the operator — no store submission.
+The prior-art position narrowed in Phase 1 and the write-up must say so: crxMouse's Super Drag already maps the
+same direction to different commands by content type, so **"no browser extension varies commands by cursor
+context" is false**. What survives: none pairs *multi-token stroke* vocabularies that swap by context with
+*live branching feedforward that prunes as the stroke advances*.
 
 ## Folder layout
-```
-src/engine/       reused as-is — DO NOT EDIT
-src/testbed/      the study instrument — DO NOT EDIT
-src/extension/    THIS PHASE: manifest.json, content script, service worker, options page
-tests/            node:test files, *.test.js
-docs/pipeline/    CONTEXT.md TASKS.md DECISIONS.md + *-phase1..4 archives
-```
-Note: `tests/scaffold.test.js` guards that the extension directory does not exist. **It must be retired first**
-— it has already blocked two phases; see the task board.
+`docs/report/` — THIS PHASE. Markdown only; no PDF (the student's stated preference).
 
 ## Conventions
-2-space indent, semicolons, `const`, camelCase, kebab-case filenames. No `npm install` — report instead.
-**Build only what the assigned task lists.**
+Markdown. UK or US spelling consistently, student's choice — pick one and hold it. Cite as the SRS §1.4 entries
+do. Mark every gap `[TODO: needs study data]` so the student can see at a glance what is waiting on results.
 
 ## Verification commands
-`npm run check` · `npm test` · `npm run verify` (gate) · `npm run coverage` · `npm run serve`
-
-## Requirement IDs (all **Could** priority, VRM Phase 6)
-- **FR-21** — MV3 extension applies the contextual vocabulary and guide on live pages. Verified by **Demonstration**: on a live article, gesture D on a link opens it in a background tab; dwell renders the reachable commands.
-- **FR-22** — record a custom direction sequence, bind it to a command from a fixed list, persist locally **across browser restarts**.
-- **FR-23** — at creation time, warn when a new sequence **equals, prefixes, or extends** an existing one in the same context, and require explicit confirmation to save.
-- **A-10** — the extension cannot act on `chrome://` URLs, the Web Store, or the new tab page. A stated limitation, not a defect; declare it.
+`npm run verify` must still pass — this phase writes prose, not code, and must not disturb the tree.
 
 ## Document paths
-`PRISM-HANDOFF.md` · `docs/PLAN.md` · `docs/SRS.md` · `docs/VRM.md` · `docs/pipeline/DECISIONS.md`
+`PRISM-HANDOFF.md` · `docs/PLAN.md` · `docs/SRS.md` · `docs/VRM.md` · `docs/protocol/STUDY-PROTOCOL.md` ·
+`docs/memos/prior-art.md` · `docs/pipeline/*`
