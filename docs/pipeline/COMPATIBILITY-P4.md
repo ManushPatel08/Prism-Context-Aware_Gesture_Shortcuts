@@ -9,10 +9,18 @@ only — 6 cells, 126 checks; SRS NFR-08 amendment note of 2026-09-21 and the VR
 §2 (NFR-10) are untouched. **No cell was executed and no verdict changed to passing by this
 amendment**; the 6 macOS cells are recorded **CUT** in §3.3b, not passed and not deleted.
 
+**Amended:** 2026-09-21 · **Task:** Y-T3 · **Firefox has since been installed on this machine**
+(156.0, `C:\Program Files\Mozilla Firefox\firefox.exe`, re-verified in this task — §3.1). The
+inventory, the matrix rows for cells 5–6 and §4.1 are corrected accordingly: **all 6 cells are now
+runnable and none is blocked on software.** **Installing a browser readies a cell; it does not
+verify one.** **No check was executed in this task and no cell changed to passing — the count is
+still 0 of 6 executed, 0 of 126 checks.** §1, §2, §3.3b and the Blink/Gecko-only engine consequence
+are untouched.
+
 | Row | Verdict | One line |
 |---|---|---|
 | **NFR-10** | **PASS** | 200 recognitions, 400 replays per run, **0 divergent outcomes** across two full runs; **0 incomplete trial records** in 28 audited records. |
-| **NFR-08** | **NOT MET — 0 of 6 combinations executed** | Matrix narrowed to Windows 11 on 2026-09-21: **6 cells, 126 checks**. No browser checklist has been run. 4 cells are ready for an operator, 2 also need Firefox installed (re-verified 2026-09-21: still absent). The **6 macOS cells were CUT for want of a Mac and were never executed** (§3.3b) — so **WebKit/Safari is untested** and the surviving coverage is **Blink and Gecko only**. Nothing below is marked passing on evidence that does not exist. |
+| **NFR-08** | **NOT MET — 0 of 6 combinations executed** | Matrix narrowed to Windows 11 on 2026-09-21: **6 cells, 126 checks**. No browser checklist has been run. **All 6 cells are ready for an operator and none is blocked on software** — Firefox was installed on 2026-09-21 and re-verified in this task (§3.1); that readied 2 cells, it verified nothing. The **6 macOS cells were CUT for want of a Mac and were never executed** (§3.3b) — so **WebKit/Safari is untested** and the surviving coverage is **Blink and Gecko only**. Nothing below is marked passing on evidence that does not exist. |
 
 `docs/VRM.md` is read-only (CONTEXT.md); this file is the verification record, and the matrix is
 updated by the lead.
@@ -228,23 +236,35 @@ checklist of this kind needs a human at a real browser, with a real native conte
 
 | | |
 |---|---|
-| OS | Windows 11, build 10.0.26200 — **the only OS available** |
-| Chrome | 153.0.8010.52 — installed |
-| Edge | 153.0.4234.32 — installed |
-| Firefox | **not installed** (no `firefox.exe` under Program Files, Program Files (x86) or LocalAppData) |
-| macOS | **none. There is no Mac, no VM and no remote Mac in this project.** |
-| Input | a mouse and a laptop trackpad are both present (ENGINE-CHECK-P2 used both) |
+**Current inventory — every row re-verified on 2026-09-21 (Y-T3), not copied forward.** All three
+browsers of the narrowed matrix are present, so **no cell is blocked on software any more**.
 
-**Re-verified 2026-09-21 (Y-T1b), because the "2 cells need Firefox installed" claim below must not
-be copied forward unchecked:**
-
-| | Checked how | Result on 2026-09-21 |
+| | State on **2026-09-21** | Checked how |
 |---|---|---|
-| OS build | `[Environment]::OSVersion` | **10.0.26200** — unchanged |
-| Chrome | file version of `chrome.exe` | **153.0.8010.52** — installed, unchanged |
-| Edge | file version of `msedge.exe` | **153.0.4234.48** — installed; **build moved** from the 153.0.4234.32 recorded on 2026-09-19, so the operator must re-record the build at run time rather than trust this table |
-| Firefox | `firefox.exe` under Program Files, Program Files (x86) and LocalAppData, plus `HKLM:\SOFTWARE\Mozilla\Mozilla Firefox` | **still not installed** — all four probes negative. **The "2 cells need Firefox installed" statement is still accurate.** |
-| macOS | — | **still none.** Nothing has changed; this is why the 6 macOS cells were cut. |
+| OS | Windows 11, build **10.0.26200** — **the only OS available** | `[Environment]::OSVersion` |
+| Chrome | **153.0.8010.52** — installed (`C:\Program Files\Google\Chrome\Application\chrome.exe`) | file version of `chrome.exe` |
+| Edge | **153.0.4234.48** — installed (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`); **the build moved** from the 153.0.4234.32 recorded on 2026-09-19 | file version of `msedge.exe` |
+| Firefox | **156.0 — installed** (`C:\Program Files\Mozilla Firefox\firefox.exe`); installed by the operator between the 2026-09-21 Y-T1b check and this one | file version of `firefox.exe`, plus `HKLM:\SOFTWARE\Mozilla\Mozilla Firefox` → `CurrentVersion = 156.0 (x64 en-US)` |
+| macOS | **none. There is no Mac, no VM and no remote Mac in this project.** Nothing has changed; this is why the 6 macOS cells were cut (§3.3b). | — |
+| Input | a mouse and a laptop trackpad are both present (ENGINE-CHECK-P2 used both) | — |
+
+**Read this table as a readiness inventory, never as a result.** Having a browser installed makes a
+cell *runnable*; it does not execute a single one of its 21 checks. **0 of 6 cells executed, 0 of
+126 checks** (§3.3) — unchanged by the Firefox install.
+
+**Browser versions drift, and one already has.** Edge moved from 153.0.4234.32 to 153.0.4234.48
+between 2026-09-19 and 2026-09-21, and Chrome, Edge and Firefox all auto-update. The operator
+**must record the actual build reported by the browser at run time** (`chrome://version`,
+`edge://version`, `about:support`) in the cell's record, and must not copy a version out of this
+table.
+
+**Inventory history, so the correction is visible:**
+
+| Date | Chrome | Edge | Firefox | Cells blocked on software |
+|---|---|---|---|---|
+| 2026-09-19 (P4-T6) | 153.0.8010.52 | 153.0.4234.32 | not installed | 2 (cells 5–6) |
+| 2026-09-21 (Y-T1b re-check) | 153.0.8010.52 | 153.0.4234.48 | still not installed | 2 (cells 5–6) |
+| **2026-09-21 (Y-T3, current)** | **153.0.8010.52** | **153.0.4234.48** | **156.0 — installed** | **0 — all 6 runnable** |
 
 ### 3.2 A structural point the requirement hid — and what the narrowing did to it
 
@@ -270,12 +290,17 @@ versions can line them up. 21 checks per cell × 6 cells = **126 checks**.
 | 2 | Chrome 153 | Windows 11 | trackpad | Blink | **NOT RUN — awaiting operator** | Same, on the trackpad |
 | 3 | Edge 153 | Windows 11 | mouse | Blink | **NOT RUN — awaiting operator** | Browser installed here |
 | 4 | Edge 153 | Windows 11 | trackpad | Blink | **NOT RUN — awaiting operator** | Same, on the trackpad |
-| 5 | Firefox | Windows 11 | mouse | Gecko | **NOT RUN — browser not installed** | Needs a Firefox install first (an operator action; this task installs nothing). **Re-checked 2026-09-21: still not installed** (§3.1) |
-| 6 | Firefox | Windows 11 | trackpad | Gecko | **NOT RUN — browser not installed** | Same; re-checked 2026-09-21 |
+| 5 | Firefox 156 | Windows 11 | mouse | Gecko | **NOT RUN — awaiting operator** | **Firefox installed 2026-09-21 and verified in Y-T3** (§3.1); the cell is now runnable and needs a human to walk the 21 checks. The install readied it; it executed nothing |
+| 6 | Firefox 156 | Windows 11 | trackpad | Gecko | **NOT RUN — awaiting operator** | Same, on the trackpad |
 
 **Executed: 0 of 6 · Passing: 0 · Checks executed: 0 of 126 · Ready now, awaiting only an operator:
-4 (cells 1–4, Chrome and Edge) · Needs software installed first: 2 (cells 5–6, Firefox) · Cut: 6
+6 (all cells — Chrome, Edge and Firefox are all installed, §3.1) · Blocked on software: 0 · Cut: 6
 (§3.3b).**
+
+**The Firefox install moved 2 cells from "blocked on software" to "awaiting operator". It moved
+nothing into "passing".** Readiness and verification are different states: the executed count was
+0 of 6 before the install and is **0 of 6 after it**, and the check count was 0 of 126 before and is
+**0 of 126 after**. Recording a readied cell as anything but "not run" would be a false pass.
 
 **No cell above is marked passing, and none may be** until a named operator has walked all 21 checks
 of §3.5 on that exact browser build, OS build and input device. A check that was not performed is
@@ -369,17 +394,25 @@ drifts.
 
 ### 4.1 To close NFR-08 as it now stands — 6 cells, 126 checks, 0 done
 
+**Nothing needs installing first.** Chrome 153, Edge 153 and Firefox 156 are all present on this
+machine (§3.1, re-verified 2026-09-21), so **all 6 cells are waiting for a person and nothing else**.
+Do not go looking for a Firefox download; it is already there.
+
 1. **Run cells 1–4 on this machine** — Chrome and Edge, mouse and trackpad, 4 executions of §3.5,
-   ~30–40 min each. **Both browsers are installed** (§3.1); these cells are waiting for a person and
-   nothing else. Re-record the browser build at run time — Edge moved between 2026-09-19 and
+   ~30–40 min each. Re-record the browser build at run time — Edge moved between 2026-09-19 and
    2026-09-21.
-2. **Install Firefox** on the Windows machine, then run cells 5 and 6 (mouse and trackpad).
-   **Re-verified 2026-09-21: Firefox is still not installed**, so these 2 cells need software before
-   they need an operator. Nothing else is missing for them.
-3. **Fill in §3.3 with the actual verdicts**, one cell at a time, recording `combination · browser
+2. **Run cells 5 and 6** — Firefox, mouse and trackpad, 2 more executions of §3.5. Firefox was
+   installed on 2026-09-21 and verified in Y-T3; **that install made these cells runnable, it did
+   not verify them** — they stand at "not run" exactly like cells 1–4 until an operator walks the
+   21 checks.
+3. **Record the build the browser itself reports, per cell** — `chrome://version`, `edge://version`,
+   `about:support` — rather than the versions in §3.1. All three browsers auto-update and Edge has
+   already moved once since this file was written, so the inventory is a readiness snapshot, not the
+   build you ran on.
+4. **Fill in §3.3 with the actual verdicts**, one cell at a time, recording `combination · browser
    build · OS build · input device · date · operator · 21 verdicts · notes`, and keep the "not run"
    wording for whatever remains.
-4. **Re-run the audit on the pilot export** (§2) once the pilot has produced one, and record the
+5. **Re-run the audit on the pilot export** (§2) once the pilot has produced one, and record the
    questionnaire and guided-condition coverage the two operator sessions lack. (This is NFR-10 work,
    not NFR-08, but it is the other thing this file leaves open.)
 
@@ -462,6 +495,12 @@ modified by another task while this one ran); they are not this task's and are n
   and §4 to the narrowed NFR-08 and re-checked the machine inventory (§3.1) by reading executable
   file versions and the Firefox registry key — **installation probes, not checklist runs**. **It
   executed no check and changed no cell to passing;** the count is still 0 of 6.
+- **No browser was opened in the Y-T3 amendment either (2026-09-21).** It re-verified the inventory
+  (§3.1) the same way — `chrome.exe`, `msedge.exe` and `firefox.exe` file versions plus
+  `HKLM:\SOFTWARE\Mozilla\Mozilla Firefox` — and found **Firefox 156.0 now installed**. Reading a
+  file version is an **installation probe, not a checklist run**: the amendment executed **no check**
+  and changed **no cell to passing**. It moved cells 5–6 from "blocked on software" to "awaiting
+  operator" only; **0 of 6 executed, 0 of 126 checks**, before and after.
 - **The audited sessions are operator sessions, not a pilot** (§2), conditions A and C only, with no
   questionnaire records.
 - **`real-s2-t11-page-d` is excluded from the browser-vs-Node agreement count** (§1.3).
