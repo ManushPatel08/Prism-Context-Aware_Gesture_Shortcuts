@@ -1,7 +1,9 @@
-# PRISM — Write-up groundwork Task Board
+# PRISM — Final Task Board (write-up groundwork + close-out)
 
-The results-independent half of PLAN Phase 6, started 2026-09-20 because the pilot cannot run yet and this work
-is immune to whatever it finds. Read `docs/pipeline/CONTEXT.md` first.
+**ALL TASKS DONE. NOTHING IS DISPATCHABLE.** Jump to "BOARD STATUS" at the foot of this file before planning
+anything. Read `docs/pipeline/CONTEXT.md` first, and `PRISM-HANDOFF.md` for the full history.
+
+Covers the write-up groundwork (W-T*) and the 2026-09-21 scope cut and close-out (Y-T*).
 
 **This is not Phase 6.** The ANOVA, Results and Discussion need study data that does not exist. Only framing,
 related work, method and limitations are determined now.
@@ -58,3 +60,34 @@ _(one line per incident: task, cause, action)_
 
 - **W-T1 — the project's own headline claim is false.** `PRISM-HANDOFF.md` line 30 says "Four strokes cover sixteen commands." SRS §3.2 reaches 16 via **six** distinct stroke shapes — `D`, `U`, `L`, `R`, plus the two-token `D,R` and `U,R` (page 6 + link 4 + image 3 + selection 3 = 16). The builder went to the table, counted, and wrote the accurate version rather than repeating the brief. Lead verified. **The claim must be corrected wherever it is restated, including the proposal**; a reviewer checking it against the vocabulary table would find it immediately.
 - **LEAD — dispatched W-T1 and W-T2 before writing this board**, so a resume would have found no task file for the slice at all. Second board lapse of the session (Phase 4 statuses were the first). Reconstructed 2026-09-20.
+
+---
+
+## Y-T1 … Y-T3 — scope cut and close-out, added after this board was written
+
+Dispatched 2026-09-21 without being added here first — the **third** board lapse of the session, logged below.
+Reconstructed from their reports.
+
+- **Y-T1** — narrow **NFR-08** to Windows 11 (6 cells, 126 checks, down from 12/252) in SRS and VRM, stating
+  in the requirement itself that Chrome and Edge are both Blink, so coverage becomes **Blink and Gecko only —
+  WebKit/Safari untested**. **DONE.**
+- **Y-T1b** — bring `COMPATIBILITY-P4.md` in line: 6 macOS cells recorded **CUT and never executed**, not
+  deleted. Re-checked the machine rather than copying it forward, and caught that Edge had updated. **DONE.**
+- **Y-T2** — close out **all 34 VRM rows**: every row now carries a status *and* a pointer to the record
+  proving it; zero rows without one. 10 passed · 15 partial · 3 awaiting operator · 3 awaiting study data ·
+  2 passed (harness only) · 1 not met. **DONE.**
+- **Y-T3** — record Firefox **156.0** installed, so all 6 NFR-08 cells are runnable. Count deliberately
+  unchanged at **0 of 6 executed** — installing a browser readies a cell, it does not verify one. **DONE.**
+
+---
+
+## BOARD STATUS — nothing dispatchable
+
+**Every buildable, verifiable and decidable item in this project is complete.** The only remaining work needs
+human participants or the student's own judgement; see `CONTEXT.md` §"What the student owes".
+
+If you are resuming and looking for a task: **there isn't one.** Say so rather than inventing work. Do not
+start Phase 5 — it is gated on a pilot that has not run.
+
+Verification at close: `npm run verify` exit 0 · 665 tests · replay 200 fixtures 0 diverged · a11y 0 FAIL ·
+privacy 0 violations · engine coverage 98.87%.
