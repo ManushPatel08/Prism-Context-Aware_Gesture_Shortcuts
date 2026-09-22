@@ -636,3 +636,116 @@ passed on is how a study loses its data.
 that takes seconds. The pilot is the only outstanding item with real lead time, and it gates Phase 5 — which
 gates the analysis, which gates the write-up, which is due **Dec 4**. The project is currently ~6 weeks ahead
 of PLAN, so this can be done well rather than hurriedly — but that slack only helps if it is spent.
+
+---
+
+# Scope cut, VRM close-out and write-up groundwork — 2026-09-21
+
+Work done while the pilot could not run. **No phase completed here.** Phase 4 remains code-complete and
+un-exited; Phase 5 has not begun and is still gated.
+
+## CORRECTION — a factual error in this document
+
+**§2 of this handoff says "Four strokes cover sixteen commands." That is false, and it has been false since
+the project began.** SRS §3.2 reaches 16 commands through **six distinct stroke shapes** — `D`, `U`, `L`, `R`,
+plus the two-token `D,R` and `U,R`. Counting the table: page 6 + link 4 + image 3 + selection 3 = 16.
+
+The charitable reading is "four *directions*", with the two-token strokes as compounds of them — defensible if
+said that way. Stated as "four strokes", it is wrong, and it is the kind of line a reviewer checks against the
+vocabulary table on the same page.
+
+Found by a builder drafting the related-work section, which went to SRS §3.2 and counted rather than repeating
+the brief it was given. **The claim must be corrected wherever it is restated, including `PrismProposal.pdf`.**
+
+## NFR-08 narrowed to Windows 11 — a deliberate scope cut
+
+NFR-08 required the acceptance suite to pass on **3 browsers × 2 OS**. No macOS machine exists on this project,
+so 6 of its 12 cells were permanently BLOCKED and the requirement could never pass — blocking PLAN's
+study-readiness gate indefinitely.
+
+**Narrowed to Windows 11 only: 6 cells, 126 checks.** The 21-item checklist (FR-01…FR-20 and FR-24) is unchanged.
+
+**What the cut costs, stated in the requirement itself rather than buried:** Chrome and Edge are both **Blink**,
+so surviving engine coverage is **Blink and Gecko only — WebKit/Safari is untested**, and WebKit is macOS-only.
+SRS §2.3 already scopes the controlled study to Chrome, so this limits **generalisability claims**, not study
+validity — but that is a precise distinction, not a clean bill of health, and both the SRS and VRM notes say so.
+
+The 6 macOS cells are recorded **CUT and never executed**, not deleted, so the original intent stays visible.
+**This limitation belongs in the write-up.**
+
+## VRM closed out — all 34 rows
+
+Every row previously read `Not started`, including requirements verified phases earlier. Each row now carries a
+status **and a pointer to the record that proves it**; zero rows lack one.
+
+| Status | Rows |
+|---|---|
+| passed | 10 |
+| **partial** | **15** |
+| awaiting operator | 3 |
+| awaiting study data | 3 |
+| passed (harness only) | 2 |
+| not met | 1 |
+
+Statuses follow the records, **including against the lead's own brief twice**: FR-08's last two cells *were*
+completed in the operator's condition D session (all 16 executed — still partial, because no single 16-cell
+checklist run exists), and condition **D** was run twice, so only **B** is unselected for FR-15.
+
+NFR-01/NFR-02 read **passed (harness only)** — Node + DOM shim, JS cost, **browser paint excluded**. Nothing is
+marked passed on unit tests where the VRM specifies Demonstration or Analysis.
+
+## Write-up groundwork drafted — `docs/report/`
+
+The results-independent half of PLAN Phase 6, **1,011 lines** across three files:
+`01-framing-and-related-work.md`, `02-method.md`, `03-limitations.md`.
+
+- **18** `[TODO: needs study data]` markers. No study has run and the drafts never imply otherwise.
+- **6** `[CITATION NEEDED — not verified in this project]` markers, including **NASA-TLX and SUS** — neither has
+  a verified source in SRS §1.4 or `prior-art.md`, so neither was cited from memory. **The student must look
+  these up.**
+- Method is verbatim-accurate to `STUDY-PROTOCOL.md`. Limitations carry real numbers with sources.
+- The narrowed prior-art position is stated honestly: crxMouse already varies commands by content type, so
+  "no browser extension varies commands by cursor context" is **false and is not claimed**.
+
+## Machine state
+
+Firefox **156.0** installed, so **all 6 NFR-08 cells are now runnable** — none blocked on software.
+Chrome **153.0.8010.52**, Edge **153.0.4234.48**, Windows **10.0.26200**.
+**The count is unchanged: 0 of 6 cells executed, 0 of 126 checks.** Installing a browser readies a cell; it
+does not verify one. Browser builds drift — Edge moved once already — so the operator records the actual build
+at run time.
+
+## Verification
+
+`npm run verify` exit 0 · **665 tests** · replay 200 fixtures 0 diverged · a11y 302 PASS 0 FAIL ·
+privacy 0 violations · engine coverage 98.87% · zero dependencies.
+
+The privacy checker gained **enumerated-field verification** after the new `guideTrigger` field tripped its
+free-text heuristic. It now checks values against constants imported from source, and its negative control
+injects a person's name into the real export and confirms the checker fails on it.
+
+## The gate — Phase 5 still may not begin
+
+| Blocker | State |
+|---|---|
+| **Pilot, 3–4 people** | **Not run.** The gate. |
+| **NFR-08** | 0 of 6 cells — runnable now, but unexecuted |
+| Consent contact, recruiting room | Unfilled — blocks scheduling |
+
+**Do the pilot before NFR-08.** A-1 places threshold tuning in the pilot's hands; if it moves the 10 px or
+34 px values, all 126 compatibility checks need re-running.
+
+## Outstanding for the student
+
+1. Fill the consent contact and recruiting room (~10 min) — nothing can be scheduled without them.
+2. Run the pilot (3–4 people).
+3. NFR-08: 6 cells, 126 checks (~1–2 h).
+4. Operator runs (~25 min): press-and-hold bloom, a 10 s dwell in A or C, **condition B specifically**, and the
+   extension's 22-step script. These close many of the 15 VRM partials.
+5. The six `[CITATION NEEDED]` markers.
+6. Correct "four strokes cover sixteen commands" wherever it appears, including the proposal.
+
+## Recommended next step
+
+The pilot. Every remaining item is serial behind it, and it is the only one with real lead time. The project is
+roughly six weeks ahead of PLAN, which makes this comfortable rather than tight — but only if the pilot happens.
