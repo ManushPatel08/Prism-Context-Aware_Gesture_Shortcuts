@@ -918,3 +918,39 @@ None. Three findings logged, no defects.
 ## Recommended next step
 
 **Run the pilot.** It is no longer blocked by anything, and it is the only action that moves the board.
+
+---
+
+# 2026-09-23 — the extension made fully real, packaged and ready to submit
+
+**Phase:** still Phase 4 close-out. **Phase 5 remains gated on the pilot, which has not run.**
+
+## Done
+
+- **Every one of the 16 extension commands is real** (W-T19, W-T20). Back/Forward use browser history. Save image
+  is a real download (`downloads` permission). Copy image puts PNG bytes on the clipboard (`host_permissions`
+  http/https; one cookie-less re-fetch, disclosed). **The study testbed keeps every simulation** (SRS A-3);
+  `src/testbed/` and `src/engine/` are untouched throughout.
+- **Stale content script after update/reload** is handled (W-T19): a reload prompt appears, listeners are
+  released, and native right-click returns.
+- **Guide near viewport edges** (W-T21, W-T22): plates stay on screen. Arms shorten along their own direction,
+  with a 34 px minimum; the origin never moves.
+- **Truthful status messages** (W-T23): Back/Forward check the Navigation API, and Copy/Copy link confirm the
+  clipboard write before saying "Copied".
+- **Privacy audit now covers `src/extension/`** (W-T17), with narrow allowlist entries and a negative control.
+- **`npm run pack`** builds a deterministic `dist/prism-extension-1.0.0.zip` (W-T18).
+- The student confirmed everything working on Wikipedia and stackoverflow.com.
+
+**Tests: 723 passing.** Two permissions were added; see `DECISIONS.md` (2026-09-23).
+
+## Lesson recorded
+
+The card's reload arrow re-reads the folder the extension was loaded from. **Develop with Load unpacked on
+`src/`**; load an unzipped copy of the current `dist/` ZIP only as the final pre-submission check.
+
+## Still open
+
+Web Store submission (host PRIVACY.md, screenshots, upload). P1 accessibility rows (11, 21, 23, 24). Consent
+freeze. Whether the study machine is offline. **The pilot.** Citations. After the pilot: NFR-08 (0 of 126) and
+the slot timetable. The testbed guide could clip at viewport edges the same way the extension did; check for it
+in the pilot and fix before the study if seen.
