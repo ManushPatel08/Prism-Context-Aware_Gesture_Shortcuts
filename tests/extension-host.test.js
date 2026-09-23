@@ -57,6 +57,8 @@ import {
   MANIFEST_PERMISSIONS,
   MESSAGE_COMMAND,
   NATIVE_COMMAND_IDS,
+  NAVIGATION_EVENTS,
+  NAVIGATION_WATCH_MS,
   RELOAD_NOTICE,
   createCommandBridge,
   createContextGuard,
@@ -1078,7 +1080,7 @@ test('a refused geometry falls back to a plain create, never to no window', asyn
  * `createDomEffects` as the base, the page's history passed to the extension
  * effects, and the context guard installed on the window.
  *
- * @param {object} [options] `{ runtimeId, sendMessage }`
+ * @param {object} [options] `{ runtimeId, sendMessage, navigation, historyLength, onGo, clipboard }`
  * @returns {object} the harness
  */
 function createLiveHarness(options = {}) {
@@ -1092,8 +1094,10 @@ function createLiveHarness(options = {}) {
   });
   const historyCalls = [];
   page.win.history = {
+    length: options.historyLength ?? 1,
     go(delta) {
       historyCalls.push(delta);
+      if (typeof options.onGo === 'function') options.onGo(delta, page.win);
     },
   };
 
@@ -1126,7 +1130,16 @@ function createLiveHarness(options = {}) {
     onInvalidated: () => guard?.invalidate(),
   });
   const base = createDomEffects({ doc: page.doc, win: page.win, openRealPages: true });
-  const effects = createExtensionEffects({ base, dispatch, announcer, history: page.win.history });
+  const effects = createExtensionEffects({
+    base,
+    dispatch,
+    announcer,
+    history: page.win.history,
+    // W-T23: null = no Navigation API, the observed fallback.
+    navigation: options.navigation ?? null,
+    win: page.win,
+    clipboard: options.clipboard ?? null,
+  });
   const runner = createCommandRunner({ effects, getSelectionText: () => '' });
   const bridge = createCommandBridge({ runner, dispatch, announcer, getSelectionText: () => '' });
 
@@ -1163,6 +1176,7 @@ function createLiveHarness(options = {}) {
     messages,
     historyCalls,
     base,
+    effects,
     host,
     guard,
     shown,
@@ -1187,8 +1201,38 @@ function gestureListeners(harness) {
   );
 }
 
+/**
+ * A Navigation API stub.
+ *
+ * @param {object} state `{ canGoBack, canGoForward, entries }`
+ * @returns {object} the stub
+ */
+function createNavigationStub({ canGoBack = false, canGoForward = false, entries = 1 } = {}) {
+  return {
+    canGoBack,
+    canGoForward,
+    entries: () => Array.from({ length: entries }, (_, index) => ({ index })),
+  };
+}
+
+/**
+ * @param {object} harness the live harness
+ * @returns {boolean} whether any success wording for Back/Forward was ever shown
+ */
+function claimedNavigation(harness) {
+  return harness.shown.some((detail) => /^Went (back|forward)/.test(detail.message ?? ''));
+}
+
+/**
+ * @param {object} harness the live harness
+ * @returns {number} navigation-event listeners still on the window
+ */
+function navigationListeners(harness) {
+  return NAVIGATION_EVENTS.reduce((sum, type) => sum + harness.win.listenerCount(type), 0);
+}
+
 test('extension Back calls history.go(-1) though the session has no entries', () => {
-  const harness = createLiveHarness();
+  const harness = createLiveHarness({ navigation: createNavigationStub({ canGoBack: true, entries: 2 }) });
   // The testbed's guard would refuse: nothing in-session to step over.
   assert.deepEqual(harness.base.historyBudget(), { backBudget: 0, forwardBudget: 0 });
 
@@ -1198,22 +1242,146 @@ test('extension Back calls history.go(-1) though the session has no entries', ()
   assert.equal(back.effect.type, 'history');
   assert.equal(back.effect.native, true);
   assert.equal(back.effect.delta, -1);
+  assert.equal(back.effect.navigated, true);
   assert.equal('blocked' in back.effect, false, 'a live-site Back is never blocked');
   assert.equal(harness.surface.getElement().textContent, 'Back — Went back one page.');
   harness.host.stop();
 });
 
 test('extension Forward calls history.go(+1), native and unblocked', () => {
-  const harness = createLiveHarness();
+  const harness = createLiveHarness({ navigation: createNavigationStub({ canGoForward: true, entries: 2 }) });
   const forward = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: 40, dy: 0 }] });
   assert.equal(forward.commandId, 'forward');
   assert.deepEqual(harness.historyCalls, [1]);
   assert.equal(forward.effect.native, true);
   assert.equal(forward.effect.delta, 1);
+  assert.equal(forward.effect.navigated, true);
   assert.equal('blocked' in forward.effect, false);
   // The study's own budget was neither consulted nor changed.
   assert.deepEqual(harness.base.historyBudget(), { backBudget: 0, forwardBudget: 0 });
   assert.equal(harness.surface.getElement().textContent, 'Forward — Went forward one page.');
+  harness.host.stop();
+});
+
+test('W-T23 canGoForward false: R does not call history.go and says there is nothing ahead', () => {
+  const harness = createLiveHarness({ navigation: createNavigationStub({ canGoForward: false, entries: 1 }) });
+  const forward = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: 40, dy: 0 }] });
+  assert.equal(forward.commandId, 'forward');
+  assert.deepEqual(harness.historyCalls, [], 'history.go is never called');
+  assert.equal(forward.effect.ok, true);
+  assert.equal(forward.effect.native, true);
+  assert.equal(forward.effect.navigated, false);
+  assert.equal(harness.surface.getElement().textContent, 'Forward — nothing to go forward to.');
+  assert.equal(claimedNavigation(harness), false);
+  harness.clock.advance(NAVIGATION_WATCH_MS * 2);
+  assert.equal(claimedNavigation(harness), false);
+  harness.host.stop();
+});
+
+test('W-T23 canGoBack false: Back does not call history.go and says there is nothing behind', () => {
+  const harness = createLiveHarness({ navigation: createNavigationStub({ canGoBack: false, entries: 1 }) });
+  const back = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: -40, dy: 0 }] });
+  assert.equal(back.commandId, 'back');
+  assert.deepEqual(harness.historyCalls, []);
+  assert.equal(back.effect.navigated, false);
+  assert.equal(harness.surface.getElement().textContent, 'Back — nothing to go back to.');
+  assert.equal(claimedNavigation(harness), false);
+  harness.host.stop();
+});
+
+test('W-T23 canGoBack false with unlisted (cross-origin) entries still tries, and believes only what it sees', async () => {
+  // Arrived from another origin: history.length 2, the API lists 1 entry.
+  const harness = createLiveHarness({
+    historyLength: 2,
+    navigation: createNavigationStub({ canGoBack: false, entries: 1 }),
+  });
+  const back = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: -40, dy: 0 }] });
+  assert.deepEqual(harness.historyCalls, [-1], 'the cross-origin page behind may be reachable');
+  assert.equal(back.effect.pending, true);
+  assert.equal(claimedNavigation(harness), false);
+  harness.win.dispatch({ type: 'beforeunload' });
+  assert.deepEqual(await back.effect.done, { navigated: true, via: 'beforeunload' });
+  assert.equal(harness.surface.getElement().textContent, 'Back — Went back one page.');
+  harness.host.stop();
+});
+
+test('W-T23 fallback (no Navigation API): nothing observed means "nothing", never success', async () => {
+  const harness = createLiveHarness();
+  const forward = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: 40, dy: 0 }] });
+  assert.deepEqual(harness.historyCalls, [1]);
+  assert.equal(forward.effect.pending, true);
+  assert.equal(harness.surface.getElement().getAttribute('data-prism-status'), 'pending');
+  assert.equal(navigationListeners(harness), NAVIGATION_EVENTS.length);
+
+  harness.clock.advance(NAVIGATION_WATCH_MS - 1);
+  assert.equal(harness.shown.at(-1).tone, 'pending', 'still watching at 399 ms');
+  harness.clock.advance(1);
+  assert.deepEqual(await forward.effect.done, { navigated: false, via: null });
+  assert.equal(harness.surface.getElement().textContent, 'Forward — nothing to go forward to.');
+  assert.equal(claimedNavigation(harness), false);
+  assert.equal(navigationListeners(harness), 0, 'the watch removes its listeners');
+
+  // A late event does not rewrite the answer.
+  harness.win.dispatch({ type: 'popstate' });
+  assert.equal(claimedNavigation(harness), false);
+  harness.host.stop();
+});
+
+for (const type of NAVIGATION_EVENTS) {
+  test(`W-T23 fallback (no Navigation API): an observed ${type} means success`, async () => {
+    const harness = createLiveHarness();
+    const back = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: -40, dy: 0 }] });
+    assert.deepEqual(harness.historyCalls, [-1]);
+    assert.equal(claimedNavigation(harness), false, 'nothing claimed before it is seen');
+    harness.clock.advance(NAVIGATION_WATCH_MS - 50);
+    harness.win.dispatch({ type });
+    assert.deepEqual(await back.effect.done, { navigated: true, via: type });
+    assert.equal(harness.surface.getElement().textContent, 'Back — Went back one page.');
+    assert.equal(navigationListeners(harness), 0);
+    harness.clock.advance(NAVIGATION_WATCH_MS);
+    assert.equal(harness.shown.some((detail) => /^nothing/.test(detail.message ?? '')), false);
+    harness.host.stop();
+  });
+}
+
+test('W-T23 fallback: a navigation fired synchronously by history.go is still seen', async () => {
+  const harness = createLiveHarness({ onGo: (_delta, win) => win.dispatch({ type: 'popstate' }) });
+  const back = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: -40, dy: 0 }] });
+  assert.deepEqual(await back.effect.done, { navigated: true, via: 'popstate' });
+  assert.equal(harness.surface.getElement().textContent, 'Back — Went back one page.');
+  harness.host.stop();
+});
+
+test('W-T23 copy says "Copied" only once the clipboard promise resolves', async () => {
+  let release;
+  const texts = [];
+  const clipboard = {
+    writeText(text) {
+      texts.push(text);
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  };
+  const harness = createLiveHarness({ clipboard });
+  const effect = harness.effects.copyText({ text: 'Some copied words', kind: 'selection-text' });
+  assert.deepEqual(texts, ['Some copied words']);
+  assert.equal(effect.pending, true);
+  assert.equal(harness.shown.some((detail) => detail.title === 'Copied'), false, 'not before it resolves');
+  release();
+  assert.deepEqual(await effect.done, { copied: true });
+  assert.equal(harness.surface.getElement().textContent, 'Copied — Some copied words — on the clipboard.');
+  harness.host.stop();
+});
+
+test('W-T23 a refused clipboard write says "Copy failed" and never "Copied"', async () => {
+  const clipboard = { writeText: async () => Promise.reject(new Error('NotAllowedError: not focused')) };
+  const harness = createLiveHarness({ clipboard });
+  const effect = harness.effects.copyText({ text: 'https://example.com/target', kind: 'link-url' });
+  const outcome = await effect.done;
+  assert.equal(outcome.copied, false);
+  assert.equal(harness.shown.at(-1).title, 'Copy failed');
+  assert.equal(harness.shown.some((detail) => detail.title === 'Copied'), false);
   harness.host.stop();
 });
 

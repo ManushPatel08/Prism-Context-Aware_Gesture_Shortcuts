@@ -756,6 +756,43 @@ export function createStatusAnnouncer({ doc, win } = {}) {
 // --- the effects override ---------------------------------------------------
 
 /**
+ * How long, ms, a Back/Forward whose outcome the Navigation API cannot vouch
+ * for waits to *see* the page move before saying "nothing to go back to".
+ *
+ * `history.go` is asynchronous: the browser queues the traversal and, when
+ * there is an entry to move to, fires `popstate` (same-document) or
+ * `beforeunload` (cross-document — it runs before any network request) within
+ * a task or two, normally well under 50 ms even on a busy page. 400 ms is
+ * roughly eight times that, for a main thread loaded with a heavy site's own
+ * scripts, and still short enough that the "nothing" answer reads as the
+ * gesture's own result rather than an unrelated message (and sits well inside
+ * the 2600 ms the status line stays up). An event arriving later than this is
+ * a page that is leaving anyway; the toast it would correct is going with it.
+ */
+export const NAVIGATION_WATCH_MS = 400;
+
+/**
+ * The window events that prove a traversal actually happened: `popstate` for
+ * a same-document entry (hash / pushState), `beforeunload` and `pagehide` for
+ * a cross-document one (bfcache restore or network load).
+ *
+ * @type {ReadonlyArray<string>}
+ */
+export const NAVIGATION_EVENTS = Object.freeze(['popstate', 'beforeunload', 'pagehide']);
+
+/** The longest copied-text preview shown in the status line, characters. */
+const COPY_PREVIEW_CHARS = 48;
+
+/**
+ * @param {string} text copied text
+ * @returns {string} one line of it, truncated for the status surface
+ */
+function previewOf(text) {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > COPY_PREVIEW_CHARS ? `${line.slice(0, COPY_PREVIEW_CHARS - 1)}…` : line;
+}
+
+/**
  * Wrap the testbed's browser effects so that *opening a tab* goes through the
  * service worker rather than `window.open`.
  *
@@ -763,24 +800,53 @@ export function createStatusAnnouncer({ doc, win } = {}) {
  * testbed, but they get there through `window.open`, which a live page's popup
  * blocker may refuse. `chrome.tabs.create` cannot be popup-blocked and needs no
  * permission, so the demonstrator uses it. Back and Forward use the page's real
- * history when `history` is given (below). Everything else — scroll,
- * clipboard, and the one remaining simulation — is the testbed's own effect,
- * untouched.
+ * history when `history` is given (below). Copy text says "Copied" only once
+ * the clipboard promise resolves (W-T23; the testbed's adapter announces it
+ * before). Everything else — scroll and the one remaining simulation — is the
+ * testbed's own effect, untouched.
+ *
+ * BACK AND FORWARD NEVER CLAIM A MOVE THAT DID NOT HAPPEN (W-T23)
+ *   `navigation.canGoBack/canGoForward` true   `history.go(±1)`, "Went back
+ *                                              one page." — an entry exists.
+ *   false, and the Navigation API sees every    `history.go` is NOT called;
+ *   entry (`entries().length >= history.length`) "Back — nothing to go back to."
+ *   anything else — no Navigation API, or a    `history.go(±1)`, then "Went …"
+ *   `false` that may only mean the entry is    only if `popstate`/`beforeunload`/
+ *   cross-origin (the API lists same-origin    `pagehide` fires within
+ *   entries only: arriving from a search       NAVIGATION_WATCH_MS; otherwise
+ *   engine leaves `canGoBack` false though     "nothing to go back to".
+ *   Back works)
+ * Navigation is never delayed to show a toast; one that does not survive the
+ * page change is fine.
  *
  * @param {object} options
  * @param {object} options.base the testbed `createDomEffects()` adapter
  * @param {(request: object) => Promise<object>} options.dispatch the dispatcher
  * @param {object} [options.announcer] the status surface
- * @param {{go: Function}} [options.history] the page's real `window.history`.
- *   When given, Back and Forward call `history.go(-1 | +1)` directly instead of
- *   the testbed's session-guarded `historyGo`. That guard exists so a study
- *   participant can never Back out of the testbed and lose an unexported log
- *   (FR-17, FR-19); on a live website it means Back and Forward never
- *   navigate. The testbed's guard is untouched — it is bypassed only on the
- *   effects object the extension uses.
+ * @param {{go: Function, length?: number}} [options.history] the page's real
+ *   `window.history`. When given, Back and Forward call `history.go(-1 | +1)`
+ *   directly instead of the testbed's session-guarded `historyGo`. That guard
+ *   exists so a study participant can never Back out of the testbed and lose an
+ *   unexported log (FR-17, FR-19); on a live website it means Back and Forward
+ *   never navigate. The testbed's guard is untouched — it is bypassed only on
+ *   the effects object the extension uses.
+ * @param {object | null} [options.navigation] the Navigation API object;
+ *   defaults to the content script's `navigation` (Chrome 102+, the manifest's
+ *   minimum), read when the effects are built, not at module load
+ * @param {object | null} [options.win] the window, for the navigation events and
+ *   the watch timer; defaults to the content script's `window`
+ * @param {object | null} [options.clipboard] `navigator.clipboard`; defaults to the global
  * @returns {object} an effects object satisfying `EFFECT_METHODS`
  */
-export function createExtensionEffects({ base, dispatch, announcer = null, history = null } = {}) {
+export function createExtensionEffects({
+  base,
+  dispatch,
+  announcer = null,
+  history = null,
+  navigation = globalThis.navigation ?? null,
+  win = globalThis.window ?? null,
+  clipboard = globalThis.navigator?.clipboard ?? null,
+} = {}) {
   if (base === null || typeof base !== 'object') {
     throw new TypeError('createExtensionEffects: base effects are required');
   }
@@ -796,30 +862,174 @@ export function createExtensionEffects({ base, dispatch, announcer = null, histo
     if (announcer !== null && typeof announcer.announce === 'function') announcer.announce(detail);
   }
 
+  /**
+   * What the Navigation API says about an entry in one direction.
+   *
+   * @param {boolean} back the direction
+   * @returns {'yes' | 'no' | 'unknown'} `no` only when the API sees the whole list
+   */
+  function entryAhead(back) {
+    if (navigation === null || typeof navigation !== 'object') return 'unknown';
+    try {
+      const flag = back ? navigation.canGoBack : navigation.canGoForward;
+      if (flag === true) return 'yes';
+      if (flag !== false) return 'unknown';
+      // `entries()` lists this frame's same-origin entries only. When it is
+      // as long as the whole joint history, `false` is the whole truth; when
+      // shorter, the missing entry may be a cross-origin page Back can reach.
+      const listed = typeof navigation.entries === 'function' ? navigation.entries().length : -1;
+      const total = history.length;
+      return Number.isInteger(total) && listed >= total ? 'no' : 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  /** @returns {boolean} whether navigation events can be watched for */
+  function canObserve() {
+    return (
+      win !== null &&
+      typeof win?.addEventListener === 'function' &&
+      typeof win?.removeEventListener === 'function' &&
+      typeof win?.setTimeout === 'function'
+    );
+  }
+
   return {
     scrollTo: (payload) => base.scrollTo(payload),
     historyGo(payload) {
       if (history === null || typeof history?.go !== 'function') return base.historyGo(payload);
       const back = payload?.delta < 0;
       const delta = back ? -1 : 1;
-      // Whether the browser has an entry to move to cannot be read reliably
-      // from a page (`history.length` does not say where in the list we are),
-      // and `history.go` at either end of the list is a harmless no-op.
-      history.go(delta);
-      say({
-        tone: 'success',
-        title: back ? 'Back' : 'Forward',
-        message: `Went ${back ? 'back' : 'forward'} one page.`,
+      const title = back ? 'Back' : 'Forward';
+      const way = back ? 'back' : 'forward';
+      const went = { tone: 'success', title, message: `Went ${way} one page.` };
+      const nothing = { tone: 'error', title, message: `nothing to go ${way} to.` };
+      const effect = { type: EFFECT_HISTORY, ok: true, native: true, delta };
+      const ahead = entryAhead(back);
+
+      if (ahead === 'no') {
+        say(nothing);
+        return {
+          ...effect,
+          navigated: false,
+          summary: `No page to go ${way} to (navigation.canGo${back ? 'Back' : 'Forward'} is false); history.go not called`,
+        };
+      }
+
+      if (ahead === 'yes') {
+        history.go(delta);
+        say(went);
+        return { ...effect, navigated: true, summary: `Navigated ${way} one page (history.go(${delta}))` };
+      }
+
+      // Unknown: ask, and believe only what is seen.
+      if (!canObserve()) {
+        history.go(delta);
+        say({ tone: 'success', title, message: `asked the browser to go ${way}.` });
+        return {
+          ...effect,
+          navigated: null,
+          summary: `Asked history.go(${delta}); no window to confirm it on`,
+        };
+      }
+
+      let settle;
+      const done = new Promise((resolve) => {
+        settle = resolve;
       });
+      let settled = false;
+      let timer = null;
+
+      /**
+       * @param {boolean} navigated whether a traversal was seen
+       * @param {string | null} via the event that proved it
+       * @returns {void}
+       */
+      function finish(navigated, via) {
+        if (settled) return;
+        settled = true;
+        for (const type of NAVIGATION_EVENTS) win.removeEventListener(type, onNavigate, true);
+        if (timer !== null && typeof win.clearTimeout === 'function') win.clearTimeout(timer);
+        timer = null;
+        say(navigated ? went : nothing);
+        settle({ navigated, via });
+      }
+
+      /**
+       * Only listens; never calls preventDefault, so nothing is delayed.
+       *
+       * @param {{type: string}} event the navigation event
+       * @returns {void}
+       */
+      function onNavigate(event) {
+        finish(true, event?.type ?? null);
+      }
+
+      // Listening before the call, so a traversal can never outrun the watch.
+      for (const type of NAVIGATION_EVENTS) win.addEventListener(type, onNavigate, true);
+      say({ tone: 'pending', title, message: `going ${way}…` });
+      timer = win.setTimeout(() => {
+        timer = null;
+        finish(false, null);
+      }, NAVIGATION_WATCH_MS);
+      try {
+        history.go(delta);
+      } catch {
+        finish(false, null);
+      }
+
       return {
-        type: EFFECT_HISTORY,
-        ok: true,
-        native: true,
-        delta,
-        summary: `Navigated ${back ? 'back' : 'forward'} one page (history.go(${delta}))`,
+        ...effect,
+        pending: true,
+        done,
+        summary: `Asked history.go(${delta}); "went ${way}" only if a navigation is observed within ${NAVIGATION_WATCH_MS} ms`,
       };
     },
-    copyText: (payload) => base.copyText(payload),
+
+    copyText(payload) {
+      const text = typeof payload?.text === 'string' ? payload.text : '';
+      // Nothing to copy, or no async clipboard: the testbed adapter's own
+      // synchronous path, whose result is known when it returns.
+      if (text.length === 0 || clipboard === null || typeof clipboard?.writeText !== 'function') {
+        return base.copyText(payload);
+      }
+      const preview = previewOf(text);
+      say({ tone: 'pending', title: 'Copying', message: preview });
+      let writing;
+      try {
+        writing = Promise.resolve(clipboard.writeText(text));
+      } catch (error) {
+        writing = Promise.reject(error);
+      }
+      const done = writing.then(
+        () => {
+          say({ tone: 'success', title: 'Copied', message: `${preview} — on the clipboard.` });
+          return { copied: true };
+        },
+        (error) => {
+          const reason = reasonOf(error);
+          say({
+            tone: 'error',
+            title: 'Copy failed',
+            message: `nothing was copied — the browser refused the clipboard write (${reason})`,
+          });
+          return { copied: false, reason };
+        },
+      );
+      return {
+        type: EFFECT_CLIPBOARD,
+        ok: true,
+        native: true,
+        pending: true,
+        method: 'async-clipboard',
+        kind: payload.kind,
+        characters: text.length,
+        preview,
+        summary: `Copying ${payload.kind} to the clipboard (${text.length} characters)`,
+        done,
+      };
+    },
     simulate: (payload) => base.simulate(payload),
 
     openTab(payload) {
