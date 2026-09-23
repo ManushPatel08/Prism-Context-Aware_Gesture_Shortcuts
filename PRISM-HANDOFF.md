@@ -571,7 +571,7 @@ dissolves with familiarity. The pilot should **measure** it, not assume it.
 ## Extension demonstrator — out of PLAN order (8 tasks)
 
 **Phase 6 proper cannot start:** its entry criterion is study data in hand, and the ANOVA, write-up, demo
-rehearsal and VRM close-out all depend on it. Only the extension task is independent. FR-21/22/23 are **Could**
+rehearsal and VRM close-out all depend on it. Only the extension task is independent. FR-21/22/23 were **Could** at the time (raised to **Should** on 2026-09-22)
 priority and **first on PLAN's cut list**; the research does not depend on the extension shipping.
 
 MV3 extension at `src/` (**not** `src/extension/` — Chrome resolves resources only beneath the manifest folder
@@ -749,3 +749,172 @@ injects a person's name into the real export and confirms the checker fails on i
 
 The pilot. Every remaining item is serial behind it, and it is the only one with real lead time. The project is
 roughly six weeks ahead of PLAN, which makes this comfortable rather than tight — but only if the pilot happens.
+
+---
+
+# 2026-09-22 — the M-4/M-5 human pass, and NFR-07 closed
+
+**Phase:** still Phase 4 close-out. **Phase 5 remains gated on the pilot, which has not run.**
+This session executed the accessibility and privacy work that had been sitting unrun since Phase 4,
+and closed one Must-priority requirement.
+
+## Requirements met
+
+- **NFR-07 — PASSED.** The DevTools network capture the VRM procedure names, unrun since Phase 4, was
+  taken. A **complete session** — load, practice block, logged block, questionnaire, export;
+  participant P-16, ordering index 4, block order [D] → A → C → B — ran in a throwaway Chrome
+  (`--disable-extensions`, fresh `--user-data-dir`) and produced **20 entries, every origin
+  `http://localhost:8080`, every status 200, zero non-localhost.** Artefact:
+  `docs/pipeline/nfr07-capture-2026-09-22.har`, **parsed and validated by the lead**, not accepted on
+  a screenshot. VRM counts moved `passed` 10 → 11, `partial` 15 → 14; total unchanged at 34.
+
+- **NFR-06 — advanced, still PARTLY MET.** **24 of 31 rows pass, 0 fail**
+  (`docs/pipeline/M4-M5-RESULT-SHEET.md`). Nine of the eleven criteria `AUDIT-P4.md` §3.1 listed as
+  undecidable-by-checker now have verdicts: 400 % reflow, text spacing, focus order, focus appearance
+  and obscuring, rendered target size, forced-colour widgets, guide over images, and motion in **both**
+  branches of `prefers-reduced-motion`.
+
+## The two findings that change how the study must be run
+
+1. **A third-party extension was executing inside the testbed page.** The console recorded
+   `[jobright] helper runtime activation matched` on `/src/testbed/index.html`, with four extensions
+   active in the everyday profile. An injected content script shares the event stream that **FR-01,
+   FR-02 and FR-24** are measured on, so a contending extension can produce what looks like a PRISM
+   defect. **No study data is affected — no study session has run.** Mitigated in the protocol (Z-T1):
+   §10.1 now carries a mandatory clean-profile rule, recorded per session on the data-quality log.
+
+2. **The condition radios cannot meet WCAG 2.5.8's 24 × 24 minimum and never will.** The composite
+   target (input ∪ label) is **22.4 px tall** — the label line-height governs, 1.6 px short. They pass
+   **solely** via the spacing exception. Rendered centre-to-centre is **28.39 px**, not the 24 px
+   `AUDIT-P4.md` §1.7 inferred from declared geometry, so the exception holds with margin rather than
+   at the boundary. **Standing constraint: any CSS change tightening that row gap below 24 px
+   centre-to-centre fails 2.5.8 outright.** Conversely `#consent-affirm` was never a 20 px target —
+   its bound label is hit-testable across **482 × 49.6 px**, so that WARN is resolved.
+
+## Amendments applied (student-authorised in-session, recorded in `DECISIONS.md`)
+
+- **`docs/VRM.md`** — NFR-07 row and status counts, as above.
+- **`COMPATIBILITY-P4.md` §3.5** — the FR-17 checklist item said **13 values**; SRS FR-17 and the VRM
+  have required **14** since `guideTrigger` was added under X-T6. An operator walking the list as
+  written would have inspected the wrong field list **in all six cells** and left FR-17 *partial*
+  after all 126 checks. **21 checks per cell and 126 total are unchanged; 0 of 6 cells remain
+  executed.** This matters beyond bookkeeping: **no `press-hold` value has ever appeared in any
+  export**, and FR-17's 14th field is where that would first surface.
+
+## Requirements still open
+
+- **NFR-06** — four rows unrun: the RTLX sliders in forced colours (they render only after a completed
+  block, and none was run in high contrast), and three screen-reader rows (consent-gate text, RTLX
+  scales, trial-prompt announcements). **The refusal message *is* spoken** — the highest-consequence
+  assistive-technology failure the testbed could have had, on the one screen every participant must
+  clear, and it does not have it. **NVDA is not installed on this machine; Narrator was substituted,
+  and that substitution is recorded rather than glossed.**
+- **NFR-08** — unchanged at **not met, 0 of 6 cells, 0 of 126 checks.** Now correct to execute.
+- **FR-21/22/23** — unchanged, awaiting the 22-step operator run.
+- **NFR-03/04/05, and the pilot-dependent rows** — unchanged, awaiting the study.
+
+## Known limitations that could affect the user study
+
+- **Two environmental facts can defeat NFR-07 in practice and are unanswered:** whether the study
+  machine is offline during sessions, and **whether the Downloads folder — where exports land — is
+  cloud-synced.** OneDrive is present on this machine. No test in this repository can detect either;
+  both are recorded in the VRM row itself rather than buried.
+- The `favicon.ico` 404 puts a red console error in every session. Harmless, but it should not be
+  mistaken for a fault mid-session.
+
+## Incidents
+
+None. `npm run verify` exit 0 · **665 tests** · replay 200 fixtures, 0 diverged · a11y 302 PASS /
+25 WARN / **0 FAIL** · privacy 0 violations.
+
+## Recommended next step
+
+**Unchanged, and now down to two minutes of work.** Fill the two contacts in `CONSENT.md` line 48 —
+`PILOT-GUIDE.md:76` refuses to seat anyone without the consent text, pilot included — **then run the
+pilot.** Every remaining item is serial behind it. Everything the lead can do without participants
+has now been done.
+
+---
+
+# 2026-09-22 (second entry) — the extension demonstrator verified; *awaiting operator* is now empty
+
+**Phase:** still Phase 4 close-out. **Phase 5 remains gated on the pilot.**
+
+## Requirements met
+
+**FR-21, FR-22, FR-23 — all PASSED.** `VERIFICATION-EXT.md` §4's 22-step operator script was executed
+end to end in **Chrome 153.0.8010.53 / Windows 11 25H2 (26200.9168)**. §4.4 no longer reads "(not
+run)" on every field. **No browser had ever been opened on this extension before today** — the prior
+evidence was 28 harness cases against a DOM shim with a fake `chrome`, and §2.1 forbids closing a
+**Demonstration** row on unit tests.
+
+- **FR-21** — background-tab open with the article keeping focus; guide bloomed with **exactly four**
+  reachable link commands; prune without re-anchor; FR-24 cancel ran nothing; **FR-02 survived both a
+  ≤ 10 px right-click and a dwell-bloom released without movement**; A-10 observed on `chrome://`.
+- **FR-22** — the binding **survived a real browser restart**, replacing Appendix C's simulated
+  process boundary. Execution proved through the merged trie.
+- **FR-23** — warning counts **1 / 2 / 0**, including **both collision kinds at once** on `D`/page/Back,
+  and **both cancellations wrote nothing**.
+
+**VRM:** `passed` 11 → **14**, **`awaiting operator` 3 → 0**, total unchanged at 34. **Every
+Demonstration row now rests on a human at a real browser.** Recorded in `DECISIONS.md` (Z-T4).
+
+## Where Phase 4 actually stands now
+
+**The remaining gap is the pilot, and almost nothing else.** Of the 14 *partial* rows, **nine**
+(FR-08, FR-10, FR-11, FR-12, FR-13, FR-15, FR-17, FR-18, FR-19) plus NFR-10's log half convert the
+moment real participants use the instrument. Outside the pilot only **NFR-08** (0 of 126 checks) and
+four unrun NFR-06 rows remain.
+
+**Consent contacts are filled (Z-T3). Nothing blocks the pilot.**
+
+## Known limitations
+
+- The run used the **everyday profile** (six other extensions). Fine for these rows, and arguably the
+  more realistic condition; **not** acceptable for study sessions — `STUDY-PROTOCOL.md` §10.1.
+- **Pointing device is the one blank left** in §4.4.
+- **Chrome drifted `.52` → `.53`** against the compatibility inventory — the second drift on this
+  machine. Read builds per cell when NFR-08 runs.
+
+## Web Store readiness — the account is purchased and most of the work is done
+
+**Superseded later the same day.** Everything this section originally listed as blocking has been
+done, under the **tenth student-approved amendment** (`DECISIONS.md`, tasks W-T10 / W-T12 / W-T14):
+
+- **Icons** — 16/32/48/128 px, generated with Node + `zlib`, **zero dependencies** (NFR-09 intact),
+  verified by re-parsing every IHDR and CRC and by hashing across runs.
+- **Manifest** — `description` rewritten, `version` 1.0.0, `icons` added. **Exactly three keys changed**;
+  `permissions`, `content_scripts`, `web_accessible_resources`, `background`, `options_ui` and
+  `minimum_chrome_version` are byte-identical. **The shipped build differs from the verified build in
+  metadata only**, so the 2026-09-22 browser run describes what ships.
+- **Privacy policy and listing copy** — `docs/extension/PRIVACY.md`, `docs/extension/STORE-LISTING.md`.
+- **The docs now know about it** — PLAN Phase 6 carries a Web Store submission work item scheduled
+  **first in the phase**; SRS §3.5 describes the extension as demonstrator *and* distributed build;
+  **FR-21/22/23 `Could` → `Should`**; **VRM untouched at 34 rows.**
+
+**Still owed by the student:** host `PRIVACY.md` at a public URL, capture screenshots, pack `src/` as
+a ZIP, and submit. **Submit early** — broad host access draws an in-depth review measured in weeks.
+
+**Two things found while doing this, both recorded in `M4-M5-RESULT-SHEET.md`:**
+
+1. **The extension sends user-selected text to third parties.** `content.js:201` builds
+   `createDomEffects({ openRealPages: true })`, so selection `D` opens `en.wiktionary.org` and
+   selection `U` opens `duckduckgo.com` with the selection URI-encoded. User-initiated and disclosed
+   in the privacy policy. **NFR-07 is unaffected** — `testbed/main.js:518` sets
+   **`openRealPages: false`** under the A-2 guard, so the study instrument announces the URL instead.
+2. **`tools/audit/privacy.mjs` has never scanned `src/extension/`.** Its scan list is 20 files, all
+   testbed and engine. Every privacy assurance this project holds is about the study instrument; the
+   part now going public has been outside the audit its whole life.
+
+**Schedule consequence, stated because it is easy to miss.** PLAN's scope-cut list had "drop
+FR-21/22/23" as cuts 1 and 2. They are now built, verified and being published, so those rungs are
+gone: the list can recover roughly **9 hours instead of 14**, and **the cheap, study-neutral cuts are
+the ones that were spent.** The next slip lands directly on study instrumentation.
+
+## Incidents
+
+None. Three findings logged, no defects.
+
+## Recommended next step
+
+**Run the pilot.** It is no longer blocked by anything, and it is the only action that moves the board.

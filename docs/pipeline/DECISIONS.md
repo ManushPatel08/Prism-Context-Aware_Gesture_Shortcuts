@@ -315,3 +315,186 @@ from disk rather than packaged. The gain is that the demonstrator provably loads
 no build step, no possible divergence.
 
 **Standing rule, unchanged:** nothing in this phase may modify `src/engine/` or `src/testbed/`.
+
+---
+
+# 2026-09-22 — Z-T2: two amendments after the M-4/M-5 human pass
+
+Both authorised by the student in-session ("you can do every task from your end"), recorded here
+because this project does not amend a read-only document without a written record.
+
+## 1. `docs/VRM.md` — NFR-07 moved from *partial* to *passed*
+
+**What changed.** The NFR-07 row and the status-count table (`passed` 10 → 11, `partial` 15 → 14;
+total unchanged at **34**, arithmetic re-checked).
+
+**Why.** The row was *partial* for exactly one reason: "the DevTools network capture the procedure
+names has never been taken." It has now been taken. A **complete session** — load, practice block,
+logged block, questionnaire, export; participant P-16, ordering index 4, block order [D] → A → C → B
+— ran in a throwaway Chrome (`--disable-extensions`, fresh `--user-data-dir`) and produced **20
+entries, every origin `http://localhost:8080`, every status 200, zero non-localhost**. The artefact
+is `docs/pipeline/nfr07-capture-2026-09-22.har`; the lead **parsed and validated it** rather than
+accepting a screenshot of the DevTools panel.
+
+**What this deliberately does not claim.** Two environmental facts sit outside the requirement's own
+procedure and can defeat it in practice, and both are recorded in the row rather than buried: whether
+the **study machine is offline** during sessions, and whether the **Downloads folder is cloud-synced**
+— exports land there, OneDrive is present on this machine, and the question is **unanswered**. NFR-07
+is passed on the application's behaviour, which is what the requirement is about; the environment is a
+protocol matter, now being handled (Z-T1).
+
+**Why the first capture did not count.** An earlier capture in the everyday profile found **four
+extensions active**, one of which was the tool performing the capture — the observer inside the
+observation. It also caught `[jobright] helper runtime activation matched` on
+`/src/testbed/index.html`: a third-party extension **executing a content script inside the testbed
+page**, sharing the event stream that FR-01, FR-02 and FR-24 are measured on. That finding is why the
+clean-profile rule is being written into the protocol, and why the pre-pass was recorded as a strong
+pre-check and nothing more.
+
+## 2. `COMPATIBILITY-P4.md` §3.5 — FR-17 checklist item corrected, 13 values → 14
+
+**What changed.** The FR-17 row of the 21-item NFR-08 checklist. It said "every record has 13 values".
+SRS FR-17 and the VRM row have required **14** since field 14, `guideTrigger`, was added under X-T6;
+only §3.5 was left behind. The item now names 14 values, the **paired-null rule** for
+`guideOnsetAt`/`guideTrigger`, and the two legal values (`press-hold`, `mid-stroke`).
+
+**Why it could not wait.** An operator walking §3.5 as written would have inspected the wrong field
+list **in all six cells** and left FR-17 *partial* after all 126 checks — the checks would have been
+run correctly and still proved the wrong thing.
+
+**What it is not.** Not a scope change. **21 checks per cell, 126 in all, unchanged.** No cell changed
+status; **0 of 6 remain executed.** This corrects a check that had not yet been run.
+
+**The reason it matters beyond bookkeeping:** **no `press-hold` value has ever appeared in any export**,
+scripted or human (`AUDIT-P4.md` Addendum X-T11: 20 `mid-stroke`, 84 `null`). FR-17's 14th field is
+where that would first surface, and until now nothing was asking the operator to look.
+
+---
+
+# 2026-09-22 — "Four strokes cover sixteen commands": STUDENT RULING — it stays **four**
+
+**Ruling:** the headline claim in `PRISM-HANDOFF.md` §2 stands as written. **No change to the handoff
+or to the proposal.** This **supersedes** the W-T1 incident finding of 2026-09-20, which recorded the
+claim as false, and the M-3 / T10 task that followed from it. Both are closed as **ruled on, not
+actioned**.
+
+**Why the ruling is defensible, stated so the record is not just an assertion.** "Stroke" is being
+used to mean a **directional primitive**, and there are exactly four: `D`, `U`, `L`, `R`. Every one of
+the sixteen commands is reached using only those four directions — fourteen as a single token, and
+two (`D,R` close tab, `U,R` new tab) as a pair of them. **No fifth direction and no non-directional
+shape exists anywhere in the vocabulary.** The sentence's actual argument is about *learning load* —
+you learn four directions, not sixteen shapes — and under that reading it is true. The report draft
+already states the same fact in the same terms: *"Four directions across four contexts reach sixteen
+commands."*
+
+**The counter-reading, recorded rather than suppressed.** If "stroke" is read as *one continuous path
+from press to release*, the vocabulary contains **six** distinct paths, because `D,R` and `U,R` are
+single drags with a corner in them, not two separate strokes. A reviewer comparing the sentence
+against the SRS §3.2 table may land on that reading.
+
+**One-word mitigation available, not taken.** Changing "strokes" to **"directions"** — *"Four
+directions cover sixteen commands"* — is true under both readings and costs nothing. **Offered and
+left to the student**; the claim is not being changed without instruction.
+
+**Consequence for the pipeline docs.** `NEXT.md` T10 and `MANUAL-STEPS.md` M-3 are withdrawn. The
+W-T1 incident line in `TASKS.md` remains as the historical record of the finding, annotated with this
+ruling. Nothing in the report drafts needs changing — `01-framing:36` already says "directions".
+
+---
+
+# 2026-09-22 — Z-T4: FR-21, FR-22, FR-23 moved to *passed* after the §4 operator run
+
+**`docs/VRM.md` amended.** Three rows moved from **awaiting operator** to **passed**, counts updated
+(`passed` 11 → 14, `awaiting operator` 3 → 0; total unchanged at **34**, arithmetic re-checked), and a
+stale narrative paragraph rewritten.
+
+**Why.** `VERIFICATION-EXT.md` §4's 22-step script was executed end to end on 2026-09-22 in Chrome
+**153.0.8010.53** on Windows 11 **25H2 build 26200.9168**. §4.4 no longer reads "(not run)". These are
+**Demonstration** rows, and §2.1 forbids closing them on unit tests; the prior evidence was 28 harness
+cases against a DOM shim with a fake `chrome`. A human has now driven the real thing.
+
+**What was actually demonstrated, not merely asserted:**
+
+- **FR-21** — background-tab open with focus retained; guide bloomed with **exactly four** reachable
+  link commands; prune without re-anchor; FR-24 cancel running nothing; **FR-02 surviving both a
+  ≤ 10 px right-click and a dwell-bloom released without movement**; A-10 observed on `chrome://`.
+- **FR-22** — binding survived **a real browser restart**, not a second constructor handed a fake
+  `chrome.storage.local` (Appendix C's simulated boundary). Execution proved via the merged trie.
+- **FR-23** — warning counts **1 / 2 / 0**, including **both collision kinds at once** (equal +
+  prefix) on `D`/page/Back, and **both cancellations wrote nothing**.
+
+**The step-18 control came out stronger than the script specifies.** §4 asks for a null result —
+redraw `U,L` after deleting the binding, nothing happens. What was captured instead: **the guide lost
+the `L` entry**, with the before/after rendered reachable set differing in exactly that one element.
+Absence resting on a visible change beats absence inferred from inaction, and it rules out the
+confound the control exists for (the study's own `U` firing on the way through).
+
+**Recorded limitations, so the row is not read as more than it is:**
+
+1. **The run used the everyday profile**, which carries six other extensions. Acceptable here —
+   FR-21/22/23 are about this extension's behaviour on live pages, and a loaded profile is the more
+   realistic condition. **Not** acceptable for study sessions (`STUDY-PROTOCOL.md` §10.1).
+2. **Pointing device not yet recorded** in §4.4 — the one blank left on the sheet.
+3. **Chrome drifted again**: `.52` in the `COMPATIBILITY-P4.md` §3.1 inventory, **`.53`** at run time.
+   Second drift on this machine. Reinforces §4.1's rule to read the build per cell for NFR-08.
+4. **Doc mismatch:** §4 step 15 says press "Confirm and save"; the button reads **"Save anyway — I
+   understand what it shadows"**. Same action, stale wording.
+
+**What this does not do.** It does not advance Phase 4's exit or unlock Phase 5. These three rows are
+**`Could` priority and the study does not depend on them** (§5). Their real value now is that the
+extension is verified before any Chrome Web Store submission.
+
+---
+
+# 2026-09-22 — W-T12/W-T14: the TENTH amendment. The Web Store release becomes a deliverable
+
+**Student-authorised in-session**, choosing **option (a)** of
+`docs/pipeline/AMENDMENT-PROPOSAL-WEBSTORE.md` after buying a Chrome Web Store developer account.
+
+## What changed
+
+- **`docs/PLAN.md` Phase 6** — a **Chrome Web Store submission** work item (2 h), scheduled **first in
+  the phase, not last**, with the artefact checklist: icons (**done**), privacy policy at a public URL
+  (**drafted**, needs hosting), per-permission justifications (**drafted**), screenshots (**still
+  owed**), ZIP packed from **`src/`, not `src/extension/`**.
+- **`docs/SRS.md` §3.5** — the extension is now described as the demonstrator for FR-21…FR-23 **and** a
+  publicly distributed build, recording that **the published build differs from the verified build in
+  metadata only** (icons, description, version 1.0.0) so the 2026-09-22 browser run still describes
+  what ships.
+- **FR-21, FR-22, FR-23 priority `Could` → `Should`.** They are already *passed*, so raising the
+  priority closes nothing and opens nothing; it makes the priority honest.
+- **`docs/VRM.md` untouched. Still 34 rows.**
+
+## The decision inside the decision: no new requirement
+
+The obvious way to "make it a deliverable" is a requirement reading *the extension shall be published
+on the Chrome Web Store*. **That was rejected, deliberately.** Such a row can only be closed by
+**Google**, whose review for broad host permissions runs to weeks and can return change requests or a
+rejection.
+
+**This project has already paid for that mistake.** NFR-08 was written as 3 browsers × 2 operating
+systems; six of its twelve cells proved **permanently blocked** for want of a Mac, the requirement had
+to be narrowed on 2026-09-21, and the write-up now carries a declared WebKit limitation. **A
+requirement whose verification depends on something the project does not control becomes a row that
+cannot close.** With 73 days to the 2026-12-04 deadline and the study not yet run, tying the schedule
+to a third party's queue buys risk and no academic gain — the contribution is the interaction effect,
+not the distribution channel.
+
+**So PLAN carries it, and PLAN exits on a completed *submission*, not on approval.**
+
+## The follow-up that was necessary, and why it is logged
+
+W-T12 stayed strictly inside its brief and therefore left **the amended documents contradicting
+themselves** — SRS §3.5's table said `Should` while §5.1 still said "(Could)", §1.2 still said
+"demonstration only", PLAN's scope-cut list still offered FR-21/22/23 as the first things to cut, and
+`src/extension/README.md` — **a file that ships inside the ZIP** — still told readers the extension is
+"never submitted to the Chrome Web Store".
+
+**The builder was right to stop and report rather than widen its own scope**, and the lead was wrong
+to have scoped W-T12 so tightly that a correct execution left the document incoherent. W-T14 completes
+it. **Recorded because the process lesson is the point: an amendment is not done when the target line
+changes, it is done when nothing in the corpus contradicts it.**
+
+**Scope-cut consequence, stated plainly:** cuts 1 and 2 of PLAN's scope-cut list were "drop
+FR-21/22/23". Those are now built, browser-verified and being published, so **the project has two
+fewer levers** if it falls behind. Whatever slack the plan had, it has less now.

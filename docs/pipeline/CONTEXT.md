@@ -17,7 +17,7 @@ and the 2026-09-21 scope cut and close-out. Read it before assuming anything abo
 |---|---|
 | Phases 1–3 | **Complete**, pushed |
 | Phase 4 — guide, audits, pilot | **Code-complete, NOT exited** — the pilot has not run |
-| Extension demonstrator | **Built**, out of PLAN order; FR-21/22/23 await an operator |
+| Extension demonstrator | **Built and VERIFIED in a browser 2026-09-22** — FR-21/22/23 all passed; priority raised `Could` → `Should`; now a publicly distributed build (tenth amendment) |
 | Write-up groundwork | Framing, method, limitations drafted in `docs/report/` |
 | **Phase 5 — the study** | ⛔ **GATED. May not begin.** |
 
