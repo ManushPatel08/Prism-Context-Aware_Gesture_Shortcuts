@@ -1,7 +1,7 @@
 # PRISM — Privacy Policy
 
 **Applies to:** PRISM — contextual gesture shortcuts (demonstrator), extension version 0.1.0
-**Last updated:** 22 September 2026
+**Last updated:** 23 September 2026
 
 ---
 
@@ -24,15 +24,19 @@ than written from memory.
 
 ## 1. The short version
 
-- The extension **makes no network requests of its own.** There is no server, no backend, no API, no
-  analytics, no telemetry, no crash reporting, no remote configuration and no remote endpoint of any
-  kind. There is no account and nothing to sign in to.
+- There is no server, no backend, no API, no analytics, no telemetry, no crash reporting, no remote
+  configuration and no remote endpoint of any kind. There is no account and nothing to sign in to.
+- The extension makes **one kind of network request of its own, and only when you ask for it**: when
+  you draw **Copy image** on a picture, it re-fetches that one picture from the address the page
+  already loaded it from, so that the picture itself can be put on your clipboard (§5). No cookies
+  are sent with that request, and the bytes go only to your local clipboard.
 - **No personal data is collected, transmitted, sold or shared.** None is collected at all.
 - The **only** thing it stores is the **custom gesture bindings you create yourself**, in
   `chrome.storage.local` on your own machine.
-- Two things leave the page, and only because you asked for them with a gesture: **clipboard copies**
-  (§5), and the **Define / Search this** commands, which open a new tab at a public website with your
-  selected text in the URL (§6). Both are described in full below rather than left out.
+- Three things leave the page, and only because you asked for them with a gesture: **clipboard
+  copies** (§5), **Save image**, which saves the picture you gestured on to your Downloads folder
+  (§3), and the **Define / Search this** commands, which open a new tab at a public website with your
+  selected text in the URL (§6). All are described in full below rather than left out.
 
 ---
 
@@ -59,7 +63,7 @@ everything in it.
 
 ---
 
-## 3. The two permissions, and exactly what each is spent on
+## 3. The permissions, and exactly what each is spent on
 
 ### `bookmarks`
 
@@ -79,17 +83,41 @@ script's `localStorage` belongs to the website you are visiting, so it is per-si
 data, and invisible to the options page. `chrome.storage.local` is the only store the options page
 and the content script can share.
 
+### `downloads`
+
+Spent by **one command**: **Save image**, the **`D` gesture on an image**. `background.js` calls
+`chrome.downloads.download({ url, filename, saveAs: false })` with the address of the image you
+gestured on (or, for an inline SVG figure, a `data:` address built from its own markup, which
+involves no request), so the file is saved straight to your browser's default Downloads folder
+without a Save-As dialog. The file name is made from the image's description or address and cleaned
+of anything that is not safe in a file name. The browser makes the download request, exactly as it
+would for "Save image as…"; the file appears in Chrome's own downloads list, and you can delete it
+like any other download.
+
+To report truthfully whether the file actually finished, the worker also looks up **that one
+download's** state (`chrome.downloads.search` by its id, and `onChanged` filtered to that id). It
+never lists, reads, opens, deletes or otherwise touches any other entry in your download history.
+
+### Host access: `http://*/*` and `https://*/*`
+
+Spent by **one command**: **Copy image**, the **`L` gesture on an image** (§5). A web page is not
+allowed to read the pixels of a picture that came from another website, so the content script
+cannot turn such a picture into clipboard data itself. The extension's background worker can, but
+only for websites it holds host permission for — and the picture can be on any website, which is why
+the grant is broad. It is used for exactly one request: a `fetch` of the address of the picture you
+gestured on, inside the Copy image handler in `background.js`, described in §5. The host permission
+is **not** used to read, change or inject into any page; the content script's page access is
+described separately in §4.
+
 ### Nothing else is requested
 
-`host_permissions` in the manifest is **empty**. There is no `tabs`, `downloads`, `cookies`,
-`history`, `identity`, `management`, `webRequest`, `scripting` or `clipboardRead` permission.
+There is no `tabs`, `cookies`, `history`, `identity`, `management`, `webRequest`, `scripting`,
+`clipboardRead` or `clipboardWrite` permission.
 
 The extension does open, close and create tabs and windows, but those APIs are ungated and buy no
 access to your data: the tab it closes is the one the gesture came from, identified by the message
 sender, and when it reads the geometry of your current window in order to size a new one, it does so
-without `populate`, so no tab list, URL or title is returned to it. One command (Save image) is
-therefore only **announced on screen, not performed** — implementing it would need the `downloads`
-permission, and a permission nothing uses should not be requested.
+without `populate`, so no tab list, URL or title is returned to it.
 
 ---
 
@@ -114,9 +142,10 @@ Web Store or the new tab page, and it checks the page's scheme itself before sta
   service worker** containing the page URL, which the worker prints to the extension's own console
   log. That message is local to your browser; it is not stored and it is not sent anywhere;
 - for the commands that need a privileged API (open link in a background tab, open link in a new
-  window, bookmark link, new tab, close tab), sends the link's URL and title to **its own service
-  worker** over Chrome's internal messaging so the worker can perform the action. This is
-  in-browser messaging, not a network request.
+  window, bookmark link, new tab, close tab, save image, copy image), sends the link's URL and title,
+  or the image's address and a file name, to **its own service worker** over Chrome's internal
+  messaging so the worker can perform the action. The messaging is in-browser, not a network
+  request; what the worker then does for Save image and Copy image is described in §3 and §5.
 
 **What it does not do:** it does not read or index page text beyond the selection you have made
 yourself; it does not read form fields, passwords, cookies, `localStorage` or site data; it does not
@@ -130,16 +159,34 @@ right-click still opens the website's own menu exactly as that site intended.
 
 ## 5. The clipboard
 
-Three commands put text on your system clipboard, each only when you draw its gesture:
+Three commands write to your system clipboard, each only when you draw its gesture:
 
 | Gesture | Command | What is copied |
 |---|---|---|
 | `L` on a text selection | Copy | the text you selected |
 | `L` on a link | Copy link | that link's URL |
-| `L` on an image | Copy image | that image's source URL, or, for an inline SVG, its markup |
+| `L` on an image | Copy image | **the picture itself**, as a PNG image; if that fails, the image's address (or, for an inline SVG, its markup) instead, and the on-screen message says which |
 
-These use the browser's Clipboard API (`navigator.clipboard.writeText`), with the older
-`document.execCommand('copy')` as a fallback if the first is refused. The clipboard is an ordinary
+Copy and Copy link use the browser's Clipboard API (`navigator.clipboard.writeText`), with the older
+`document.execCommand('copy')` as a fallback if the first is refused. Copy image uses
+`navigator.clipboard.write` with an `image/png` item.
+
+**How Copy image gets the picture, including its one network request:**
+
+- For an inline SVG figure, a `data:` image, or an image the page itself generated (`blob:`), the
+  picture is drawn and converted to PNG **inside the page**, with no request of any kind.
+- For an ordinary image on a website (`http://` or `https://`), the extension's background worker
+  makes **one request to re-fetch that image** from the same address the page loaded it from. The
+  request sends **no cookies**, and asks the browser to answer from its HTTP cache where it can.
+  Chrome keeps a separate cache per site, so the answer may come from the cache or may be a fresh
+  request to the image's server; that server sees an ordinary image request from your browser, as
+  it did when the page first loaded the picture. The worker decodes the image, re-encodes it as a
+  PNG and hands the bytes back to the content script, which writes them to your clipboard. **The
+  bytes go only to your local clipboard.** Nothing is stored, logged or sent anywhere else.
+- If any step fails — the request fails, the address does not return an image, the page's image is
+  unreachable, or the browser refuses the clipboard write — the image's address is copied instead,
+  and the message says so (for example "Copied the image address — this site blocked copying the
+  picture"). The extension never says it copied a picture when it did not. The clipboard is an ordinary
 part of copying, but it is disclosed here rather than omitted: after one of these commands, page
 content is on your clipboard and can be pasted anywhere, including into other applications.
 
@@ -164,8 +211,10 @@ own "Search with…" menu item. Those sites' own privacy policies then apply to 
 no API key, no account and no relationship with either site, and it never sees or reads what comes
 back.
 
-**This is the only circumstance in which anything from your screen leaves your machine, and it
-happens only when you deliberately draw one of those two gestures.**
+**These two gestures and Copy image's re-fetch of the picture you gestured on (§5) are the only
+times a request goes out because of PRISM, and each happens only when you deliberately draw that
+gesture.** Save image's download (§3) is likewise a request for a file you chose, made by the
+browser as any download is.
 
 ---
 
@@ -192,24 +241,30 @@ happens only when you deliberately draw one of those two gestures.**
 - **A comment-stripped static scan** of the 21 source files of the shared engine and study
   instrument looked for network calls, remote URLs, remote `@import`, `localStorage` /
   `sessionStorage` / `indexedDB` / `document.cookie`, and analytics or telemetry names, and found
-  **0 hits in every category** (`docs/pipeline/AUDIT-P4.md` §2.1). The extension's own files were
+  **0 hits in every category** (`docs/pipeline/AUDIT-P4.md` §2.1). The extension's own files are
   searched for the same primitives — `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`,
-  `EventSource`, `importScripts`, and the common analytics names — with **no match**.
+  `EventSource`, `importScripts`, and the common analytics names — by `tools/audit/privacy.mjs`. The
+  **one** permitted match is Copy image's `fetch` in `background.js` (§5); the audit allows it only
+  in that file, only inside that handler, and only once, and fails on any other `fetch` anywhere in
+  the extension.
 - **A DevTools network capture of a full session** in a throwaway Chrome profile,
   `docs/pipeline/nfr07-capture-2026-09-22.har`, contains **20 requests, every one to
   `http://localhost:8080`, none external** (`docs/pipeline/AUDIT-P4.md` §3.3).
 - **Scope note, stated rather than glossed over:** that capture was taken with `--disable-extensions`
   so that other installed extensions stayed out of the measurement. It is therefore evidence about
   the engine, guide and command modules this extension loads — not a recording of a browsing session
-  with PRISM installed. No such capture has been taken yet. The zero-network claim for the
-  extension's own files rests on the source review above, and anyone can verify it in a minute with
-  the Network panel open while gesturing.
+  with PRISM installed. No such capture has been taken yet. The network claims for the extension's
+  own files rest on the source review above, and anyone can verify them in a minute with the service
+  worker's Network panel open while gesturing: the only request it makes is Copy image's re-fetch of
+  the picture.
 
 ---
 
 ## 9. Retention, and getting rid of it
 
-There is nothing to retain, because nothing is sent anywhere and there is no server. Your custom
+There is nothing to retain, because nothing is sent to PRISM and there is no server. A picture you
+copy stays on your clipboard until you copy something else; an image you save stays in your
+Downloads folder until you delete it. Your custom
 bindings stay on your computer until you delete them on the options page or uninstall the extension,
 which removes them with it. There is no account to close and no deletion request to file — but if
 you want to ask about any of this, the contact is in §11.

@@ -82,6 +82,22 @@
   }
 
   /**
+   * Whether this script's extension context is still alive. When the extension
+   * is disabled, reloaded or auto-updated, Chrome leaves this script running in
+   * the tabs already open but kills its runtime: `chrome.runtime.id` reads
+   * `undefined` from then on. The standard check, and it never throws.
+   *
+   * @returns {boolean} whether `chrome.runtime` can still be used
+   */
+  function isContextValid() {
+    try {
+      return typeof chrome.runtime?.id === 'string' && chrome.runtime.id.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Dynamically import one module from the extension origin.
    *
    * @param {string} path path inside the extension root (`src/`)
@@ -189,17 +205,36 @@
     let announcer = null;
     let effects = null;
     let layer = null;
+    let guard = null;
 
     try {
       announcer = bridgeModule.createStatusAnnouncer({ doc: document, win: window });
-      const dispatch = bridgeModule.createRuntimeDispatch({ runtime: chrome.runtime });
+      // An orphaned script (the extension was updated under this page) must
+      // not show "Extension context invalidated" as a raw toast: the dispatcher
+      // reports it to the guard below, which says one friendly thing and takes
+      // the gestures off the page.
+      const dispatch = bridgeModule.createRuntimeDispatch({
+        runtime: chrome.runtime,
+        isContextValid,
+        onInvalidated: () => guard?.invalidate(),
+      });
 
       // The testbed's own browser adapter does scroll, history and clipboard —
       // all genuinely native in a page already. `openRealPages` is on here:
       // A-2's guard exists to stop *automated study runs* spawning tabs, and
       // this is a hand-driven demonstrator, not a study run.
       const base = commandsModule.createDomEffects({ doc: document, win: window, openRealPages: true });
-      effects = bridgeModule.createExtensionEffects({ base, dispatch, announcer });
+      // Back and Forward: the testbed's historyGo is session-guarded on purpose
+      // (a participant must never Back out of the instrument, FR-17/FR-19), so
+      // on a live site it never navigates. Passing the page's real history
+      // overrides it here, on the extension's effects only; commands.js keeps
+      // its guard exactly as it is.
+      effects = bridgeModule.createExtensionEffects({
+        base,
+        dispatch,
+        announcer,
+        history: window.history,
+      });
 
       const runner = commandsModule.createCommandRunner({
         effects,
@@ -224,6 +259,8 @@
         win: window,
         trie: layer.trie, // custom + study
         runCommand: (context, tokens, target) => {
+          // A context that died mid-stroke: tear down, run nothing.
+          if (guard !== null && !guard.check()) return null;
           const hit = layer.resolve(context, tokens); // custom binding?
           // A custom hit re-enters its command's own cell, so the binding
           // produces exactly the effect that command produces in the study —
@@ -236,9 +273,26 @@
       });
 
       if (!host.start()) throw new Error('the gesture host refused to start');
+
+      // The orphan check. Its capture listener on the window runs before the
+      // host's own press handler, so a press that finds the context dead is
+      // never intercepted: the host is stopped, its contextmenu gate goes with
+      // it, and the page's native menu is back in full (FR-02).
+      const liveHost = host;
+      const liveEffects = effects;
+      guard = bridgeModule.createContextGuard({
+        isContextValid,
+        announcer,
+        teardown: () => {
+          liveHost.stop();
+          liveEffects.destroy();
+        },
+      });
+      guard.install(window);
     } catch (error) {
       // A-10 / graceful: leave nothing behind rather than half a technique.
       try {
+        guard?.uninstall();
         host?.stop();
         effects?.destroy();
         announcer?.destroy();
@@ -277,7 +331,7 @@
     }
 
     // The operator's handle, for the X-T4 recording: `window.__prism.host`.
-    window.__prism = Object.freeze({ host, announcer, effects, bindings: layer });
+    window.__prism = Object.freeze({ host, announcer, effects, bindings: layer, guard });
   }
 
   main();

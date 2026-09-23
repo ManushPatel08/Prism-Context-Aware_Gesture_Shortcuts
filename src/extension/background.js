@@ -22,16 +22,40 @@
  *                                      which a page *can* do but only through
  *                                      `window.open`, where a popup blocker may
  *                                      refuse it
+ *   ACTION_DOWNLOAD        image D   chrome.downloads.download({ url, filename,
+ *                                    saveAs: false }) — the default Downloads
+ *                                    folder, no dialog; then waits (bounded) for
+ *                                    the download to finish so "Saved" is true
+ *   ACTION_IMAGE_PNG       image L   fetch(the image address) -> createImageBitmap
+ *                                    -> OffscreenCanvas.convertToBlob(PNG) ->
+ *                                    base64 back to the content script, which
+ *                                    writes it to the clipboard
  *
- * PERMISSIONS — two, and here is why (MV3 manifests take no comments)
+ * PERMISSIONS — three, plus host access, and here is why (MV3 manifests take
+ * no comments)
  * -------------------------------------------------------------------
- * `manifest.json` requests exactly `["bookmarks", "storage"]`, the list
- * `commands-bridge.js` exports as `MANIFEST_PERMISSIONS` and the tests assert
- * the manifest against. One reason per permission, both of them:
+ * `manifest.json` requests exactly `["bookmarks", "storage", "downloads"]`,
+ * the list `commands-bridge.js` exports as `MANIFEST_PERMISSIONS` and the
+ * tests assert the manifest against, and `host_permissions` for `http://` and
+ * `https://` on every host. One reason per permission, every one of them:
  *
  *   "bookmarks"   REQUIRED, and spent by exactly one line below:
- *                 `chrome.bookmarks.create` in ACTION_BOOKMARK. It is the only
- *                 API in this file that Chrome gates at all.
+ *                 `chrome.bookmarks.create` in ACTION_BOOKMARK.
+ *   "downloads"   REQUIRED by image D (save image), and spent only in
+ *                 ACTION_DOWNLOAD: `chrome.downloads.download` with
+ *                 `saveAs: false` — A-3's "save to disk without a dialog" — plus
+ *                 `chrome.downloads.search` and `onChanged` on *that one
+ *                 download id*, to report truthfully whether it finished.
+ *                 Nothing else in the download history is read.
+ *   host access   REQUIRED by image L (copy image), and spent only by the one
+ *                 `fetch` in the extension, inside `fetchImageAsPng`: the
+ *                 address of the image the user gestured on, re-fetched so its
+ *                 pixels can be read. A page cannot read a cross-origin image
+ *                 (the canvas is tainted); the worker can, but only for hosts it
+ *                 holds permission for, and the image may be on any host. The
+ *                 request carries no cookies (`credentials: 'omit'`), prefers
+ *                 the HTTP cache, and its bytes go only back to the content
+ *                 script, which writes them to the local clipboard.
  *   "storage"     REQUIRED by FR-22, and spent by exactly two calls — neither
  *                 of them in this file. `bindings.js` does `storage.get(key)`
  *                 and `storage.set({ [key]: … })` against `chrome.storage.local`
@@ -61,13 +85,9 @@
  *                                  `populate: true` is asked for, which it is
  *                                  not — so the "tabs" permission stays unneeded.
  *   chrome.runtime messaging       ungated.
- *   host permissions               none: the content script's own `matches`
- *                                  are the page access, and nothing here
- *                                  fetches anything.
- *   "downloads"                    NOT requested. `image D` / save image stays
- *                                  simulated, because this task does not
- *                                  implement it and a permission nothing uses
- *                                  cannot be justified.
+ *   "clipboardWrite"               NOT requested: the content script writes
+ *                                  the clipboard from the focused page, inside
+ *                                  the gesture, which needs no permission.
  *   "unlimitedStorage"             NOT requested. FR-22's bindings are a
  *                                  handful of short token arrays under one key,
  *                                  far inside `storage.local`'s default quota.
@@ -106,11 +126,15 @@ import {
   ACTION_BACKGROUND_TAB,
   ACTION_BOOKMARK,
   ACTION_CLOSE_TAB,
+  ACTION_DOWNLOAD,
   ACTION_FOREGROUND_TAB,
+  ACTION_IMAGE_PNG,
   ACTION_NEW_TAB,
   ACTION_OPEN_WINDOW,
   ACTIONS,
   MESSAGE_COMMAND,
+  PNG_TYPE,
+  sanitiseFileName,
 } from './commands-bridge.js';
 
 /** Message type the content script pings with once, after the host starts. */
@@ -183,6 +207,123 @@ async function senderWindowGeometry(tab) {
     geometry.top = Math.max(0, Math.round(parent.top) + WINDOW_CASCADE);
   }
   return geometry;
+}
+
+// --- image D: save, and say only what happened ------------------------------
+
+/** How long the worker waits for a download to finish before reporting it as in progress, ms. */
+const DOWNLOAD_WAIT_MS = 15_000;
+
+/**
+ * @param {string} url a candidate address
+ * @param {ReadonlyArray<string>} schemes the protocols allowed, e.g. `['https:']`
+ * @returns {string | null} the protocol when allowed, else null
+ */
+function schemeOf(url, schemes) {
+  try {
+    const { protocol } = new URL(url);
+    return schemes.includes(protocol) ? protocol : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Wait for one download to leave `in_progress`. Reads only that download's
+ * own state — `search({ id })` and `onChanged` filtered to its id.
+ *
+ * @param {number} downloadId the id `download` resolved to
+ * @returns {Promise<{state: string, error: string | null}>} how it ended, or `in_progress` on timeout
+ */
+function awaitDownload(downloadId) {
+  return new Promise((resolveState) => {
+    let settled = false;
+    let timer = null;
+    /**
+     * @param {string} state the final state
+     * @param {string | null} [error] the interrupt reason
+     * @returns {void}
+     */
+    const finish = (state, error = null) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      chrome.downloads.onChanged.removeListener(onChanged);
+      resolveState({ state, error });
+    };
+    /** @param {object} delta a download change @returns {void} */
+    function onChanged(delta) {
+      if (delta?.id !== downloadId || delta.state === undefined) return;
+      if (delta.state.current === 'complete') finish('complete');
+      else if (delta.state.current === 'interrupted') finish('interrupted', delta.error?.current ?? null);
+    }
+    chrome.downloads.onChanged.addListener(onChanged);
+    timer = setTimeout(() => finish('in_progress'), DOWNLOAD_WAIT_MS);
+    // It may already have finished before the listener was added.
+    Promise.resolve(chrome.downloads.search({ id: downloadId }))
+      .then((items) => {
+        const item = Array.isArray(items) ? items[0] : null;
+        if (item?.state === 'complete') finish('complete');
+        else if (item?.state === 'interrupted') finish('interrupted', item.error ?? null);
+      })
+      .catch(() => {
+        // The listener still reports it.
+      });
+  });
+}
+
+// --- image L: the picture as PNG --------------------------------------------
+
+/** Largest image the worker will decode, bytes and pixels. */
+const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 40_000_000;
+
+/**
+ * @param {Uint8Array} bytes the PNG
+ * @returns {string} base64 — runtime messages are JSON, so bytes travel as text
+ */
+function toBase64(bytes) {
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let index = 0; index < bytes.length; index += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + CHUNK));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Copy image's one request: re-fetch the image the user gestured on and
+ * re-encode it as PNG. The page cannot do this for a cross-origin image (its
+ * canvas would be tainted); the worker can, under the host permission. No
+ * cookies are sent, the HTTP cache is preferred, and the bytes go only back to
+ * the content script that asked. See docs/extension/PRIVACY.md §5.
+ *
+ * @param {string} imageUrl the `src` of the image under the gesture
+ * @returns {Promise<{base64: string, width: number, height: number, bytes: number}>} the PNG
+ */
+async function fetchImageAsPng(imageUrl) {
+  const response = await fetch(imageUrl, { credentials: 'omit', cache: 'force-cache' });
+  if (!response.ok) throw new Error(`the image server answered ${response.status}`);
+  const blob = await response.blob();
+  const type = String(blob.type || response.headers?.get?.('content-type') || '').toLowerCase();
+  if (!type.startsWith('image/')) throw new Error(`the address returned ${type || 'something'} that is not an image`);
+  if (blob.size > MAX_IMAGE_BYTES) throw new Error('the image is too large to copy');
+
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const { width, height } = bitmap;
+    if (!(width > 0 && height > 0)) throw new Error('the image has no drawable size');
+    if (width * height > MAX_IMAGE_PIXELS) throw new Error('the image is too large to copy');
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('no 2D canvas available');
+    context.drawImage(bitmap, 0, 0);
+    const png = await canvas.convertToBlob({ type: PNG_TYPE });
+    const bytes = new Uint8Array(await png.arrayBuffer());
+    return { base64: toBase64(bytes), width, height, bytes: bytes.length };
+  } finally {
+    if (typeof bitmap.close === 'function') bitmap.close();
+  }
 }
 
 /**
@@ -276,6 +417,48 @@ async function performAction(message, sender) {
         url,
       });
       return { ok: true, action, detail: { bookmarkId: created.id, url } };
+    }
+
+    case ACTION_DOWNLOAD: {
+      if (url === null || schemeOf(url, ['http:', 'https:', 'data:']) === null) {
+        return {
+          ok: false,
+          action,
+          error: url !== null && /^blob:/i.test(url)
+            ? 'this image lives only inside the page (a blob: address) and cannot be saved from here'
+            : 'this image has no address that can be saved',
+        };
+      }
+      // Re-sanitised here: the content script's name is never trusted as a path.
+      const filename = sanitiseFileName(message.filename);
+      const downloadId = await chrome.downloads.download({
+        url,
+        filename,
+        saveAs: false,
+        conflictAction: 'uniquify',
+      });
+      if (!Number.isInteger(downloadId)) {
+        return { ok: false, action, error: 'the browser did not start the download' };
+      }
+      const ended = await awaitDownload(downloadId);
+      if (ended.state === 'interrupted') {
+        return { ok: false, action, error: `the download was interrupted (${ended.error ?? 'unknown reason'})` };
+      }
+      return { ok: true, action, detail: { downloadId, filename, url, state: ended.state } };
+    }
+
+    case ACTION_IMAGE_PNG: {
+      if (url === null || schemeOf(url, ['http:', 'https:', 'data:']) === null) {
+        return {
+          ok: false,
+          action,
+          error: url !== null && /^blob:/i.test(url)
+            ? 'the image lives only inside the page (a blob: address) and the extension cannot reach it'
+            : 'the image has no address the extension can fetch',
+        };
+      }
+      const png = await fetchImageAsPng(url);
+      return { ok: true, action, detail: { mediaType: PNG_TYPE, ...png } };
     }
 
     default:

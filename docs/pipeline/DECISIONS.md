@@ -498,3 +498,27 @@ changes, it is done when nothing in the corpus contradicts it.**
 **Scope-cut consequence, stated plainly:** cuts 1 and 2 of PLAN's scope-cut list were "drop
 FR-21/22/23". Those are now built, browser-verified and being published, so **the project has two
 fewer levers** if it falls behind. Whatever slack the plan had, it has less now.
+
+---
+
+# 2026-09-23 — W-T19/W-T20: every extension command made real; two permissions added
+
+**Student's instruction:** "I want each and every functionality and shortcut to work." It applies to the
+**extension only**. The study testbed keeps all its simulations: SRS A-3, and a participant must never download
+files, close the study tab or navigate out mid-trial. The builders were barred from `src/testbed/` and
+`src/engine/`, and `git diff` confirms nothing changed there.
+
+- **Back/Forward** had inherited the testbed's session guard, which refuses to leave in-session history, so on
+  live sites they were always simulated. It is now overridden extension-side to use real `history.go`.
+- **Stale content script** after disable, reload or update: the old script is detected, shows one reload prompt,
+  and tears down its listeners so native right-click (FR-02) returns. Web Store auto-updates would otherwise
+  hit every user.
+- **Save image** is now a real download: `chrome.downloads`, `saveAs: false`, and "Saved" is reported only after
+  the download completes. **Adds the `downloads` permission.**
+- **Copy image** now copies real PNG bytes. The worker re-fetches the image once, without cookies, and
+  re-encodes it. It falls back to the address and says so. **Adds `host_permissions` for http/https.** This
+  adds no new install warning, because the content-script match already triggers the all-sites warning. It is
+  a new network request, disclosed in PRIVACY.md §5 and allowlisted in the audit only for that one call site.
+
+**Consequence:** FR-21's 2026-09-22 browser evidence describes the earlier build. `EXT-RETEST.md` must pass
+before submission.

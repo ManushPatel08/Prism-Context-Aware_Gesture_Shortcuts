@@ -10,8 +10,8 @@
     "128": "icons/icon128.png"
   },
   "minimum_chrome_version": "102",
-  "permissions": ["bookmarks", "storage"],
-  "host_permissions": [],
+  "permissions": ["bookmarks", "storage", "downloads"],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "extension/background.js",
     "type": "module"

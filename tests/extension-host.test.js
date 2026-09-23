@@ -21,15 +21,16 @@
  *   3. the guide blooms and prunes               — 250 ms dwell, 4 link
  *                                                  entries, 1 after D, gone on
  *                                                  release
- *   4. native dispatch, per command              — the five A-3 cells reach
+ *   4. native dispatch, per command              — the six A-3 cells reach
  *                                                  `chrome.*` through the
- *                                                  worker; save image does not
+ *                                                  worker, save image included
+ *                                                  (W-T20)
  *   5. FR-02 on a live page                      — 8 px keeps the menu, 40 px
  *                                                  suppresses it
  *   6. graceful                                  — start/stop idempotent, a
  *                                                  refused start leaves no
  *                                                  listener and no layer
- *   7. the manifest matches the code             — one permission, and every
+ *   7. the manifest matches the code             — the permissions spent, and every
  *                                                  module of the import graph
  *                                                  web-accessible
  *
@@ -48,21 +49,31 @@ import {
   ACTION_BACKGROUND_TAB,
   ACTION_BOOKMARK,
   ACTION_CLOSE_TAB,
+  ACTION_DOWNLOAD,
   ACTION_FOREGROUND_TAB,
+  ACTION_IMAGE_PNG,
   ACTION_NEW_TAB,
   ACTION_OPEN_WINDOW,
   MANIFEST_PERMISSIONS,
   MESSAGE_COMMAND,
   NATIVE_COMMAND_IDS,
+  RELOAD_NOTICE,
   createCommandBridge,
+  createContextGuard,
   createExtensionEffects,
   createRuntimeDispatch,
   createStatusAnnouncer,
+  isContextInvalidatedError,
   planNativeAction,
+  sanitiseFileName,
 } from '../src/extension/commands-bridge.js';
 import { createGestureHost } from '../src/extension/gesture-host.js';
 import { SECONDARY_BUTTON } from '../src/engine/trigger-controller.js';
-import { createCommandRunner, createRecordingEffects } from '../src/testbed/commands.js';
+import {
+  createCommandRunner,
+  createDomEffects,
+  createRecordingEffects,
+} from '../src/testbed/commands.js';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const MANIFEST = JSON.parse(readFileSync(resolve(PROJECT_ROOT, 'src/manifest.json'), 'utf8'));
@@ -309,10 +320,17 @@ function createHarness(options = {}) {
     effects,
     getSelectionText: () => String(page.win.getSelection() ?? ''),
   });
+  const shown = [];
+  const announcer = { announce: (detail) => shown.push(detail) };
   const bridge = createCommandBridge({
     runner,
     dispatch,
+    announcer,
     getSelectionText: () => String(page.win.getSelection() ?? ''),
+    // No clipboard unless a test injects one: copy image then keeps the
+    // testbed's own address copy, exactly as before W-T20.
+    clipboard: null,
+    ...options.bridge,
   });
 
   const strokes = [];
@@ -329,7 +347,7 @@ function createHarness(options = {}) {
   });
   host.start();
 
-  return { ...page, chromeStub, base, effects, bridge, host, strokes, errors };
+  return { ...page, chromeStub, base, effects, bridge, host, strokes, errors, shown };
 }
 
 /**
@@ -347,7 +365,7 @@ function stroke(harness, detail) {
   const pointerId = detail.pointerId ?? 7;
   const surface = harness.doc.documentElement;
 
-  surface.dispatch({
+  const press = {
     type: 'pointerdown',
     target,
     button: SECONDARY_BUTTON,
@@ -355,7 +373,10 @@ function stroke(harness, detail) {
     pointerId,
     clientX: from.x,
     clientY: from.y,
-  });
+  };
+  // Capture on the window runs first, as in a browser (the context guard).
+  if (typeof harness.win.dispatch === 'function') harness.win.dispatch(press);
+  surface.dispatch(press);
 
   if (Number.isFinite(detail.dwellMs)) clock.advance(detail.dwellMs);
 
@@ -570,13 +591,14 @@ test('each emitted token prunes the guide, and release removes the layer', () =>
  * 4. Native dispatch through the service worker (A-3)
  * ------------------------------------------------------------------ */
 
-test('planNativeAction maps exactly the five privileged cells, and nothing else', () => {
+test('planNativeAction maps exactly the six privileged cells, and nothing else', () => {
   assert.deepEqual(NATIVE_COMMAND_IDS.slice().sort(), [
     'bookmark-link',
     'close-tab',
     'new-tab',
     'open-in-background-tab',
     'open-in-new-window',
+    'save-image',
   ]);
 
   const info = { url: 'https://example.com/a', text: 'A page' };
@@ -586,8 +608,8 @@ test('planNativeAction maps exactly the five privileged cells, and nothing else'
   assert.equal(planNativeAction('close-tab', {}).action, ACTION_CLOSE_TAB);
   assert.equal(planNativeAction('new-tab', {}).action, ACTION_NEW_TAB);
 
-  // Save image stays simulated: implementing it would need "downloads".
-  assert.equal(planNativeAction('save-image', info), null);
+  // Save image acts on an image's address, not a link's (W-T20).
+  assert.equal(planNativeAction('save-image', info), null, 'a link URL is not an image');
   assert.equal(planNativeAction('scroll-to-bottom', info), null);
   assert.equal(planNativeAction(null, info), null);
   // A link with no href has nothing to open, so it falls back to the testbed.
@@ -641,16 +663,6 @@ test('the background-tab request carries the link URL it must open', async () =>
   harness.host.stop();
 });
 
-test('save image stays simulated and never reaches the worker', async () => {
-  const harness = createHarness();
-  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: 0, dy: 40 }] });
-  await settle();
-  assert.equal(result.commandId, 'save-image');
-  assert.equal(result.kind, 'simulated');
-  assert.equal(harness.chromeStub.messages.length, 0);
-  assert.equal(harness.base.calls.at(-1).method, 'simulate');
-  harness.host.stop();
-});
 
 test('open image in tab is opened by the worker, not by window.open', async () => {
   const harness = createHarness();
@@ -823,7 +835,9 @@ test('the status surface shows pending, then success or error', () => {
 
 test('the manifest requests exactly the permissions the code spends', () => {
   assert.deepEqual(MANIFEST.permissions, [...MANIFEST_PERMISSIONS]);
-  assert.deepEqual(MANIFEST.host_permissions, []);
+  assert.deepEqual(MANIFEST.permissions, ['bookmarks', 'storage', 'downloads']);
+  // Spent only by copy image's fetch of the gestured image (W-T20).
+  assert.deepEqual(MANIFEST.host_permissions, ['http://*/*', 'https://*/*']);
 });
 
 test('every module the content script imports is web-accessible', () => {
@@ -899,6 +913,14 @@ async function loadWorker() {
     windows: {
       get: (windowId) => workerChrome.windows.get(windowId),
       create: (options) => workerChrome.windows.create(options),
+    },
+    downloads: {
+      download: (options) => workerChrome.downloads.download(options),
+      search: (query) => workerChrome.downloads.search(query),
+      onChanged: {
+        addListener: (handler) => workerChrome.downloads.onChanged.addListener(handler),
+        removeListener: (handler) => workerChrome.downloads.onChanged.removeListener(handler),
+      },
     },
   };
   await import('../src/extension/background.js');
@@ -1036,4 +1058,808 @@ test('a refused geometry falls back to a plain create, never to no window', asyn
     assert.equal(response.ok, true, 'a refused size must not cost the user the window');
     assert.equal(response.detail.geometry, null);
   });
+});
+
+/* ------------------------------------------------------------------ *
+ * 9. W-T19 — live-site Back/Forward, and the orphaned content script
+ * ------------------------------------------------------------------ */
+
+/**
+ * The stack wired exactly as `content.js` now wires it: the testbed's real
+ * `createDomEffects` as the base, the page's history passed to the extension
+ * effects, and the context guard installed on the window.
+ *
+ * @param {object} [options] `{ runtimeId, sendMessage }`
+ * @returns {object} the harness
+ */
+function createLiveHarness(options = {}) {
+  const page = buildPage();
+  const eventTarget = createElementShim('#window');
+  Object.assign(page.win, {
+    addEventListener: eventTarget.addEventListener,
+    removeEventListener: eventTarget.removeEventListener,
+    dispatch: eventTarget.dispatch,
+    listenerCount: eventTarget.listenerCount,
+  });
+  const historyCalls = [];
+  page.win.history = {
+    go(delta) {
+      historyCalls.push(delta);
+    },
+  };
+
+  const messages = [];
+  const runtime = {
+    id: options.runtimeId === undefined ? 'prism-extension-id' : options.runtimeId,
+    async sendMessage(message) {
+      messages.push(message);
+      if (typeof options.sendMessage === 'function') return options.sendMessage(message);
+      return { ok: true, action: message.action };
+    },
+  };
+  const isContextValid = () => typeof runtime.id === 'string' && runtime.id.length > 0;
+
+  const shown = [];
+  const surface = createStatusAnnouncer({ doc: page.doc, win: page.win });
+  const announcer = {
+    announce(detail) {
+      shown.push(detail);
+      return surface.announce(detail);
+    },
+    getElement: surface.getElement,
+    destroy: surface.destroy,
+  };
+
+  let guard = null;
+  const dispatch = createRuntimeDispatch({
+    runtime,
+    isContextValid,
+    onInvalidated: () => guard?.invalidate(),
+  });
+  const base = createDomEffects({ doc: page.doc, win: page.win, openRealPages: true });
+  const effects = createExtensionEffects({ base, dispatch, announcer, history: page.win.history });
+  const runner = createCommandRunner({ effects, getSelectionText: () => '' });
+  const bridge = createCommandBridge({ runner, dispatch, announcer, getSelectionText: () => '' });
+
+  const errors = [];
+  const strokes = [];
+  const host = createGestureHost({
+    doc: page.doc,
+    win: page.win,
+    runCommand: (context, tokens, target) => {
+      if (guard !== null && !guard.check()) return null;
+      return bridge.execute(context, tokens, target);
+    },
+    now: page.clock.now,
+    setTimer: page.clock.setTimer,
+    clearTimer: page.clock.clearTimer,
+    onStroke: (detail) => strokes.push(detail),
+    onError: (scope, error) => errors.push({ scope, error }),
+  });
+  assert.equal(host.start(), true);
+
+  guard = createContextGuard({
+    isContextValid,
+    announcer,
+    teardown: () => {
+      host.stop();
+      effects.destroy();
+    },
+  });
+  assert.equal(guard.install(page.win), true);
+
+  return {
+    ...page,
+    runtime,
+    messages,
+    historyCalls,
+    base,
+    host,
+    guard,
+    shown,
+    surface,
+    errors,
+    strokes,
+  };
+}
+
+/**
+ * @param {object} harness the live harness
+ * @returns {number} every gesture listener still on the page
+ */
+function gestureListeners(harness) {
+  const root = harness.doc.documentElement;
+  return (
+    root.listenerCount('pointerdown') +
+    root.listenerCount('pointermove') +
+    root.listenerCount('pointerup') +
+    harness.doc.listenerCount('contextmenu') +
+    harness.win.listenerCount('pointerdown')
+  );
+}
+
+test('extension Back calls history.go(-1) though the session has no entries', () => {
+  const harness = createLiveHarness();
+  // The testbed's guard would refuse: nothing in-session to step over.
+  assert.deepEqual(harness.base.historyBudget(), { backBudget: 0, forwardBudget: 0 });
+
+  const back = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: -40, dy: 0 }] });
+  assert.equal(back.commandId, 'back');
+  assert.deepEqual(harness.historyCalls, [-1]);
+  assert.equal(back.effect.type, 'history');
+  assert.equal(back.effect.native, true);
+  assert.equal(back.effect.delta, -1);
+  assert.equal('blocked' in back.effect, false, 'a live-site Back is never blocked');
+  assert.equal(harness.surface.getElement().textContent, 'Back — Went back one page.');
+  harness.host.stop();
+});
+
+test('extension Forward calls history.go(+1), native and unblocked', () => {
+  const harness = createLiveHarness();
+  const forward = stroke(harness, { target: harness.nodes.paragraph, path: [{ dx: 40, dy: 0 }] });
+  assert.equal(forward.commandId, 'forward');
+  assert.deepEqual(harness.historyCalls, [1]);
+  assert.equal(forward.effect.native, true);
+  assert.equal(forward.effect.delta, 1);
+  assert.equal('blocked' in forward.effect, false);
+  // The study's own budget was neither consulted nor changed.
+  assert.deepEqual(harness.base.historyBudget(), { backBudget: 0, forwardBudget: 0 });
+  assert.equal(harness.surface.getElement().textContent, 'Forward — Went forward one page.');
+  harness.host.stop();
+});
+
+test('without a history the extension effects keep the testbed guarded historyGo', () => {
+  const base = createRecordingEffects();
+  const effects = createExtensionEffects({ base, dispatch: async () => ({ ok: true }) });
+  effects.historyGo({ delta: -1 });
+  assert.deepEqual(base.calls.map((call) => call.method), ['historyGo']);
+});
+
+test('isContextInvalidatedError recognises the Chrome error and nothing else', () => {
+  assert.equal(isContextInvalidatedError(new Error('Extension context invalidated.')), true);
+  assert.equal(isContextInvalidatedError('Extension context invalidated.'), true);
+  assert.equal(isContextInvalidatedError(new Error('Could not establish connection.')), false);
+  assert.equal(isContextInvalidatedError(null), false);
+});
+
+test('an orphan (runtime.id gone) tears down on the next press, once, and gives the menu back', async () => {
+  const harness = createLiveHarness();
+  assert.ok(gestureListeners(harness) > 0);
+  harness.runtime.id = undefined; // the extension was updated under this page
+
+  const result = stroke(harness, { target: harness.nodes.linkSpan, path: [{ dx: 0, dy: 40 }] });
+  assert.equal(result, null, 'the press never reached the host');
+  assert.equal(harness.guard.isInvalidated(), true);
+  assert.equal(gestureListeners(harness), 0, 'every gesture listener is removed');
+  assert.equal(harness.host.isRunning(), false);
+
+  // A 40 px right-drag would normally suppress the menu; the orphan must not.
+  assert.equal(fireContextMenu(harness).preventedCount, 0);
+
+  // A further right-drag is not intercepted and says nothing more.
+  stroke(harness, { target: harness.nodes.linkSpan, path: [{ dx: 0, dy: 40 }] });
+  assert.equal(fireContextMenu(harness).preventedCount, 0);
+  await settle();
+
+  assert.deepEqual(harness.shown, [{ ...RELOAD_NOTICE }], 'the friendly notice, exactly once');
+  assert.equal(
+    harness.surface.getElement().textContent,
+    'PRISM was updated — reload this page to keep using gestures',
+  );
+  assert.equal(harness.messages.length, 0, 'nothing was sent to a dead runtime');
+  assert.equal(harness.errors.length, 0);
+});
+
+test('sendMessage throwing "Extension context invalidated" shows the friendly notice, not the raw error', async () => {
+  const harness = createLiveHarness({
+    sendMessage: () => {
+      throw new Error('Extension context invalidated.');
+    },
+  });
+
+  const result = stroke(harness, { target: harness.nodes.linkSpan, path: [{ dx: 0, dy: 40 }] });
+  assert.equal(result.commandId, 'open-in-background-tab');
+  await settle();
+
+  assert.equal(harness.guard.isInvalidated(), true);
+  const texts = harness.shown.map((detail) => `${detail.title} — ${detail.message}`);
+  assert.equal(texts.filter((text) => /invalidated/i.test(text)).length, 0, 'no raw error shown');
+  assert.equal(texts.filter((text) => text.startsWith('PRISM was updated')).length, 1);
+  assert.equal(
+    harness.shown.some((detail) => detail.tone === 'error' && / failed$/.test(detail.title)),
+    false,
+  );
+
+  assert.equal(gestureListeners(harness), 0);
+  stroke(harness, { target: harness.nodes.linkSpan, path: [{ dx: 0, dy: 40 }] });
+  assert.equal(fireContextMenu(harness).preventedCount, 0, 'the next right-drag is not intercepted');
+  await settle();
+  assert.equal(harness.messages.length, 1, 'only the first attempt was ever sent');
+  assert.equal(harness.errors.length, 0);
+});
+
+test('a context that dies mid-stroke is caught before the command dispatches', async () => {
+  const harness = createLiveHarness();
+  const surface = harness.doc.documentElement;
+  const press = {
+    type: 'pointerdown',
+    target: harness.nodes.linkSpan,
+    button: SECONDARY_BUTTON,
+    buttons: 2,
+    pointerId: 7,
+    clientX: 400,
+    clientY: 300,
+  };
+  harness.win.dispatch(press);
+  surface.dispatch(press);
+  surface.dispatch({ ...press, type: 'pointermove', button: undefined, clientY: 340 });
+
+  harness.runtime.id = undefined; // updated while the button was held
+  assert.doesNotThrow(() =>
+    surface.dispatch({ ...press, type: 'pointerup', buttons: 0, clientY: 340 }),
+  );
+  await settle();
+
+  assert.equal(harness.messages.length, 0, 'no command reached the dead runtime');
+  assert.deepEqual(harness.shown, [{ ...RELOAD_NOTICE }]);
+  assert.equal(gestureListeners(harness), 0);
+  assert.equal(harness.errors.length, 0);
+});
+
+test('the context guard is idempotent and never throws out of a failing teardown', () => {
+  const announced = [];
+  const guard = createContextGuard({
+    isContextValid: () => {
+      throw new Error('Extension context invalidated.');
+    },
+    teardown: () => {
+      throw new Error('teardown failed');
+    },
+    announcer: { announce: (detail) => announced.push(detail) },
+  });
+  assert.doesNotThrow(() => guard.check());
+  assert.equal(guard.check(), false);
+  guard.invalidate();
+  assert.equal(announced.length, 1);
+  assert.equal(guard.install({ addEventListener() {} }), false, 'an invalidated guard installs nothing');
+});
+
+/* ------------------------------------------------------------------ *
+ * 10. W-T20 — save image and copy image are real in the extension
+ * ------------------------------------------------------------------ *
+ * The testbed's save-image (simulated) and copy-image (address copy) are
+ * untouched — `tests/commands.test.js` still pins them. These drive the
+ * extension's overrides: a real download through `chrome.downloads`, and the
+ * picture itself on the clipboard as image/png, with an honest fallback.
+ */
+
+/** Eight bytes that stand in for a PNG in transit. */
+const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_BASE64 = Buffer.from(PNG_BYTES).toString('base64');
+
+/**
+ * A fake async clipboard. `write` resolves each item's promised blob the way
+ * a browser does, so a rejected fetch rejects the write.
+ *
+ * @param {object} [options] `{ refuseWrite, refuseText }`
+ * @returns {object} the clipboard, with what it received
+ */
+function createClipboardStub({ refuseWrite = false, refuseText = false } = {}) {
+  const written = [];
+  const texts = [];
+  return {
+    written,
+    texts,
+    async write(items) {
+      for (const item of items) {
+        for (const [type, value] of Object.entries(item.data)) {
+          const blob = await value;
+          written.push({ type, blob });
+        }
+      }
+      if (refuseWrite) {
+        written.length = 0;
+        throw new Error('NotAllowedError: Document is not focused.');
+      }
+    },
+    async writeText(text) {
+      if (refuseText) throw new Error('NotAllowedError: Document is not focused.');
+      texts.push(text);
+    },
+  };
+}
+
+/** A `ClipboardItem` stand-in that keeps what it was built with. */
+class FakeClipboardItem {
+  /** @param {Record<string, Promise<Blob>>} data type -> promised blob */
+  constructor(data) {
+    this.data = data;
+    this.types = Object.keys(data);
+  }
+}
+
+/**
+ * @param {object} [options] clipboard options, plus `rasterise` and `respond`
+ * @returns {object} a harness whose bridge can write pictures
+ */
+function createPictureHarness({ rasterise, respond, ...clipboardOptions } = {}) {
+  const clipboard = createClipboardStub(clipboardOptions);
+  const chromeStub = createChromeStub(respond === undefined ? {} : { respond });
+  const harness = createHarness({
+    chromeStub,
+    bridge: {
+      clipboard,
+      ClipboardItem: FakeClipboardItem,
+      Blob,
+      decodeBase64: atob,
+      rasterise:
+        rasterise ??
+        (async () => {
+          throw new Error('local rasteriser not expected in this test');
+        }),
+    },
+  });
+  return { ...harness, clipboard };
+}
+
+/**
+ * @param {object} harness a harness
+ * @param {object} element an image-like element to add to the page
+ * @returns {object} the element
+ */
+function addToPage(harness, element) {
+  harness.nodes.article.appendChild(element);
+  return element;
+}
+
+/**
+ * @param {object} detail an announcement
+ * @returns {string} its visible text
+ */
+function textOf(detail) {
+  return detail.message ? `${detail.title} — ${detail.message}` : detail.title;
+}
+
+test('W-T20 sanitiseFileName keeps one safe name and never an empty or reserved one', () => {
+  assert.equal(sanitiseFileName('a-photograph.png'), 'a-photograph.png');
+  assert.equal(sanitiseFileName('../../etc/passwd'), 'etc-passwd.png');
+  assert.equal(sanitiseFileName('a<b>:c|d?.jpg'), 'a-b-c-d-.jpg');
+  assert.equal(sanitiseFileName('CON.png'), 'image-CON.png');
+  assert.equal(sanitiseFileName(''), 'image.png');
+  assert.equal(sanitiseFileName(undefined), 'image.png');
+  assert.equal(sanitiseFileName('x'.repeat(300) + '.gif').length, 104);
+  assert.equal(sanitiseFileName(sanitiseFileName('..\\a b.svg')), sanitiseFileName('..\\a b.svg'), 'idempotent');
+});
+
+test('W-T20 planNativeAction plans save image as a download of the image address', () => {
+  const photo = planNativeAction('save-image', {
+    src: 'https://example.com/media/photo.JPEG?w=2',
+    fileName: 'a-photograph.img',
+  });
+  assert.equal(photo.action, ACTION_DOWNLOAD);
+  assert.equal(photo.url, 'https://example.com/media/photo.JPEG?w=2');
+  assert.equal(photo.filename, 'a-photograph.jpg', "the testbed's name, with the real extension");
+
+  const inline = planNativeAction('save-image', {
+    src: null,
+    markup: '<svg viewBox="0 0 4 4"><rect/></svg>',
+    svgNamespace: 'urn:test:svg',
+    fileName: 'a-chart.svg',
+  });
+  assert.match(inline.url, /^data:image\/svg\+xml;charset=utf-8,/);
+  assert.match(decodeURIComponent(inline.url), /<svg xmlns="urn:test:svg" viewBox/);
+  assert.equal(inline.filename, 'a-chart.svg');
+
+  assert.equal(planNativeAction('save-image', { src: null, markup: null }), null);
+});
+
+test('W-T20 image D dispatches a download and reports a real save', async () => {
+  const harness = createHarness({
+    chromeStub: createChromeStub({
+      respond: (message) => ({
+        ok: true,
+        action: message.action,
+        detail: { downloadId: 7, filename: message.filename, url: message.url, state: 'complete' },
+      }),
+    }),
+  });
+  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: 0, dy: 40 }] });
+  assert.equal(result.commandId, 'save-image');
+  assert.equal(result.kind, 'native');
+  assert.equal(result.simulated, false);
+  await result.effect.done;
+
+  assert.equal(harness.chromeStub.messages.length, 1);
+  const message = harness.chromeStub.messages[0];
+  assert.equal(message.action, ACTION_DOWNLOAD);
+  assert.equal(message.url, 'https://example.com/photo.png');
+  assert.equal(message.filename, 'a-photograph.png');
+  assert.equal(harness.base.calls.length, 0, 'nothing simulated in the page');
+  assert.equal(textOf(harness.shown.at(-1)), 'Saved image — a-photograph.png in your Downloads folder');
+  assert.equal(harness.shown.at(-1).tone, 'success');
+  harness.host.stop();
+});
+
+test('W-T20 a save the worker could not complete is reported as a failure, not a save', async () => {
+  const harness = createHarness({
+    chromeStub: createChromeStub({
+      respond: (message) => ({
+        ok: false,
+        action: message.action,
+        error: 'the download was interrupted (NETWORK_FAILED)',
+      }),
+    }),
+  });
+  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: 0, dy: 40 }] });
+  await result.effect.done;
+  const last = harness.shown.at(-1);
+  assert.equal(last.tone, 'error');
+  assert.equal(textOf(last), 'Save image failed — the download was interrupted (NETWORK_FAILED)');
+  assert.equal(harness.shown.some((detail) => /^Saved/.test(detail.title)), false);
+  harness.host.stop();
+});
+
+/**
+ * @param {object} [options] how the stubbed downloads API behaves
+ * @returns {object} a worker `chrome` stub with a downloads API
+ */
+function createDownloadsChrome({ finalState = 'complete', error = null, startFails = false } = {}) {
+  const base = createWorkerChrome();
+  const downloads = [];
+  const listeners = new Set();
+  return {
+    ...base,
+    downloads: {
+      calls: downloads,
+      listeners,
+      async download(options) {
+        downloads.push(options);
+        if (startFails) throw new Error('Invalid filename');
+        return 41;
+      },
+      async search({ id }) {
+        return [{ id, state: finalState, error }];
+      },
+      onChanged: {
+        addListener: (handler) => listeners.add(handler),
+        removeListener: (handler) => listeners.delete(handler),
+      },
+    },
+  };
+}
+
+test('W-T20 the worker saves with chrome.downloads.download, sanitised, saveAs false', async () => {
+  workerChrome = createDownloadsChrome();
+  const response = await askWorker(
+    {
+      type: MESSAGE_COMMAND,
+      action: ACTION_DOWNLOAD,
+      url: 'https://example.com/photo.png',
+      filename: '../../a:photo?.png',
+    },
+    { tab: { id: 3, windowId: 1, index: 0 } },
+  );
+  assert.equal(workerChrome.downloads.calls.length, 1);
+  const call = workerChrome.downloads.calls[0];
+  assert.equal(call.url, 'https://example.com/photo.png');
+  assert.equal(call.saveAs, false, 'no Save-As dialog');
+  assert.equal(call.filename, 'a-photo-.png', 'the worker re-sanitises what it was sent');
+  assert.equal(response.ok, true);
+  assert.equal(response.detail.state, 'complete');
+  assert.equal(workerChrome.downloads.listeners.size, 0, 'the change listener is removed once it ends');
+});
+
+test('W-T20 an interrupted download answers ok: false', async () => {
+  workerChrome = createDownloadsChrome({ finalState: 'interrupted', error: 'NETWORK_FAILED' });
+  const response = await askWorker(
+    { type: MESSAGE_COMMAND, action: ACTION_DOWNLOAD, url: 'https://example.com/p.png', filename: 'p.png' },
+    { tab: { id: 3 } },
+  );
+  assert.equal(response.ok, false);
+  assert.match(response.error, /NETWORK_FAILED/);
+});
+
+test('W-T20 the worker refuses to save a page-only blob: address', async () => {
+  workerChrome = createDownloadsChrome();
+  const response = await askWorker(
+    { type: MESSAGE_COMMAND, action: ACTION_DOWNLOAD, url: 'blob:https://example.com/1234', filename: 'x.png' },
+    { tab: { id: 3 } },
+  );
+  assert.equal(response.ok, false);
+  assert.match(response.error, /blob:/);
+  assert.equal(workerChrome.downloads.calls.length, 0);
+});
+
+/**
+ * Run `body` with the worker's image globals stubbed, then restore them.
+ *
+ * @param {object} stubs `{ fetch, createImageBitmap, OffscreenCanvas }`
+ * @param {Function} body the test body
+ * @returns {Promise<void>} resolves when restored
+ */
+async function withWorkerImageGlobals(stubs, body) {
+  const saved = {};
+  for (const [name, value] of Object.entries(stubs)) {
+    saved[name] = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  }
+  try {
+    await body();
+  } finally {
+    for (const [name, descriptor] of Object.entries(saved)) {
+      if (descriptor === undefined) delete globalThis[name];
+      else Object.defineProperty(globalThis, name, descriptor);
+    }
+  }
+}
+
+/** @returns {object} image-pipeline stubs that record what they were asked */
+function createImagePipeline({ contentType = 'image/jpeg', status = 200 } = {}) {
+  const log = { fetches: [], drawn: 0, encodedAs: null };
+  return {
+    log,
+    fetch: async (url, init) => {
+      log.fetches.push({ url, init });
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        headers: { get: () => contentType },
+        blob: async () => new Blob([Uint8Array.from([1, 2, 3])], { type: contentType }),
+      };
+    },
+    createImageBitmap: async () => ({ width: 3, height: 2, close() {} }),
+    OffscreenCanvas: class {
+      /** @param {number} width w @param {number} height h */
+      constructor(width, height) {
+        this.width = width;
+        this.height = height;
+      }
+
+      /** @returns {object} a 2D context stub */
+      getContext() {
+        return {
+          drawImage: () => {
+            log.drawn += 1;
+          },
+        };
+      }
+
+      /** @param {{type: string}} options encode options @returns {Promise<Blob>} the PNG */
+      async convertToBlob(options) {
+        log.encodedAs = options.type;
+        return new Blob([PNG_BYTES], { type: options.type });
+      }
+    },
+  };
+}
+
+test('W-T20 the worker fetches the gestured image and returns it re-encoded as PNG', async () => {
+  const pipeline = createImagePipeline();
+  await withWorkerImageGlobals(pipeline, async () => {
+    const response = await askWorker(
+      { type: MESSAGE_COMMAND, action: ACTION_IMAGE_PNG, url: 'https://cdn.example.com/cat.jpg' },
+      { tab: { id: 3 } },
+    );
+    assert.equal(response.ok, true);
+    assert.equal(response.detail.mediaType, 'image/png');
+    assert.equal(response.detail.base64, PNG_BASE64);
+    assert.deepEqual([response.detail.width, response.detail.height], [3, 2]);
+  });
+  assert.equal(pipeline.log.fetches.length, 1, 'exactly one request');
+  assert.equal(pipeline.log.fetches[0].url, 'https://cdn.example.com/cat.jpg');
+  assert.equal(pipeline.log.fetches[0].init.credentials, 'omit', 'no cookies are sent');
+  assert.equal(pipeline.log.drawn, 1);
+  assert.equal(pipeline.log.encodedAs, 'image/png');
+});
+
+test('W-T20 a non-image response is refused rather than put on the clipboard', async () => {
+  const pipeline = createImagePipeline({ contentType: 'text/html' });
+  await withWorkerImageGlobals(pipeline, async () => {
+    await quietly(async () => {
+      const response = await askWorker(
+        { type: MESSAGE_COMMAND, action: ACTION_IMAGE_PNG, url: 'https://example.com/login' },
+        { tab: { id: 3 } },
+      );
+      assert.equal(response.ok, false);
+      assert.match(response.error, /not an image/);
+    });
+  });
+  assert.equal(pipeline.log.drawn, 0);
+});
+
+test('W-T20 the worker never fetches a blob: address, and says why', async () => {
+  const pipeline = createImagePipeline();
+  await withWorkerImageGlobals(pipeline, async () => {
+    const response = await askWorker(
+      { type: MESSAGE_COMMAND, action: ACTION_IMAGE_PNG, url: 'blob:https://example.com/abcd' },
+      { tab: { id: 3 } },
+    );
+    assert.equal(response.ok, false);
+    assert.match(response.error, /blob:/);
+  });
+  assert.equal(pipeline.log.fetches.length, 0);
+});
+
+test('W-T20 image L puts the picture on the clipboard as image/png', async () => {
+  const harness = createPictureHarness({
+    respond: (message) => ({
+      ok: true,
+      action: message.action,
+      detail: { mediaType: 'image/png', base64: PNG_BASE64, width: 3, height: 2 },
+    }),
+  });
+  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: -40, dy: 0 }] });
+  assert.equal(result.commandId, 'copy-image');
+  assert.equal(result.kind, 'native');
+  assert.equal(result.effect.mediaType, 'image/png');
+  const outcome = await result.effect.done;
+
+  assert.equal(outcome.outcome, 'picture');
+  assert.equal(harness.chromeStub.messages.length, 1);
+  assert.equal(harness.chromeStub.messages[0].action, ACTION_IMAGE_PNG);
+  assert.equal(harness.chromeStub.messages[0].url, 'https://example.com/photo.png');
+  assert.equal(harness.clipboard.written.length, 1);
+  assert.equal(harness.clipboard.written[0].type, 'image/png');
+  assert.equal(harness.clipboard.written[0].blob.type, 'image/png');
+  assert.deepEqual(new Uint8Array(await harness.clipboard.written[0].blob.arrayBuffer()), PNG_BYTES);
+  assert.deepEqual(harness.clipboard.texts, [], 'no address was copied');
+  assert.equal(harness.base.calls.length, 0, "the testbed's address copy did not run");
+  assert.equal(textOf(harness.shown.at(-1)), 'Copied the picture — A photograph (PNG)');
+  harness.host.stop();
+});
+
+test('W-T20 a fetch failure falls back to the address, and says so', async () => {
+  const harness = createPictureHarness({
+    respond: (message) => ({ ok: false, action: message.action, error: 'Failed to fetch' }),
+  });
+  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: -40, dy: 0 }] });
+  const outcome = await result.effect.done;
+
+  assert.equal(outcome.outcome, 'address');
+  assert.equal(harness.clipboard.written.length, 0, 'no picture was written');
+  assert.deepEqual(harness.clipboard.texts, ['https://example.com/photo.png']);
+  const last = harness.shown.at(-1);
+  assert.equal(
+    textOf(last),
+    'Copied the image address — this site blocked copying the picture (Failed to fetch)',
+  );
+  assert.equal(harness.shown.some((detail) => detail.title === 'Copied the picture'), false);
+  harness.host.stop();
+});
+
+test('W-T20 a clipboard that refuses the picture falls back to the address, and says so', async () => {
+  const harness = createPictureHarness({
+    refuseWrite: true,
+    respond: (message) => ({
+      ok: true,
+      action: message.action,
+      detail: { mediaType: 'image/png', base64: PNG_BASE64 },
+    }),
+  });
+  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: -40, dy: 0 }] });
+  const outcome = await result.effect.done;
+  assert.equal(outcome.outcome, 'address');
+  assert.deepEqual(harness.clipboard.texts, ['https://example.com/photo.png']);
+  assert.match(
+    textOf(harness.shown.at(-1)),
+    /^Copied the image address — the browser refused to put the picture on the clipboard \(NotAllowedError/,
+  );
+  harness.host.stop();
+});
+
+test('W-T20 when even the address is refused, nothing is claimed', async () => {
+  const harness = createPictureHarness({
+    refuseWrite: true,
+    refuseText: true,
+    respond: (message) => ({ ok: false, action: message.action, error: 'Failed to fetch' }),
+  });
+  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: -40, dy: 0 }] });
+  const outcome = await result.effect.done;
+  assert.equal(outcome.outcome, 'failed');
+  const last = harness.shown.at(-1);
+  assert.equal(last.tone, 'error');
+  assert.match(textOf(last), /^Copy image failed — nothing was copied/);
+  assert.equal(harness.shown.some((detail) => /^Copied/.test(detail.title)), false);
+  harness.host.stop();
+});
+
+test('W-T20 a blob: image the worker cannot reach falls back gracefully', async () => {
+  // The real worker answers: the blob: address belongs to the page.
+  const listener = await loadWorker();
+  const harness = createPictureHarness({
+    rasterise: async () => {
+      throw new Error('the image could not be decoded');
+    },
+    respond: (message) =>
+      new Promise((resolveResponse) => {
+        listener(message, { tab: { id: 3 } }, resolveResponse);
+      }),
+  });
+  const blobImage = addToPage(harness, harness.doc.createElement('img'));
+  blobImage.src = 'blob:https://example.com/5f0c';
+  blobImage.setAttribute('src', 'blob:https://example.com/5f0c');
+  blobImage.setAttribute('alt', 'A generated chart');
+
+  const result = stroke(harness, { target: blobImage, path: [{ dx: -40, dy: 0 }] });
+  const outcome = await result.effect.done;
+  assert.equal(outcome.outcome, 'address');
+  assert.deepEqual(harness.clipboard.texts, ['blob:https://example.com/5f0c']);
+  assert.equal(harness.chromeStub.messages.length, 1, 'the local attempt failed, so the worker was asked');
+  assert.match(textOf(harness.shown.at(-1)), /^Copied the image address — this site blocked copying the picture \(.*blob:/);
+  assert.deepEqual(harness.errors, []);
+  harness.host.stop();
+});
+
+test('W-T20 a data: image is rasterised locally, with no request at all', async () => {
+  const sources = [];
+  const harness = createPictureHarness({
+    rasterise: async (source) => {
+      sources.push(source);
+      return new Blob([PNG_BYTES], { type: 'image/png' });
+    },
+  });
+  const dataImage = addToPage(harness, harness.doc.createElement('img'));
+  dataImage.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+  dataImage.setAttribute('src', dataImage.src);
+  dataImage.setAttribute('alt', 'A pixel');
+
+  const result = stroke(harness, { target: dataImage, path: [{ dx: -40, dy: 0 }] });
+  const outcome = await result.effect.done;
+  assert.equal(outcome.outcome, 'picture');
+  assert.deepEqual(sources, ['data:image/gif;base64,R0lGODlhAQABAAAAACw=']);
+  assert.equal(harness.chromeStub.messages.length, 0, 'no worker round trip, no fetch');
+  assert.equal(harness.clipboard.written[0].type, 'image/png');
+  harness.host.stop();
+});
+
+test('W-T20 an inline SVG figure is rasterised locally from its own markup', async () => {
+  const sources = [];
+  const harness = createPictureHarness({
+    rasterise: async (source) => {
+      sources.push(source);
+      return new Blob([PNG_BYTES], { type: 'image/png' });
+    },
+  });
+  const figure = addToPage(harness, harness.doc.createElement('svg'));
+  figure.namespaceURI = 'urn:test:svg';
+  figure.outerHTML = '<svg viewBox="0 0 10 10" aria-label="A chart"><circle r="4"/></svg>';
+  figure.setAttribute('aria-label', 'A chart');
+
+  const result = stroke(harness, { target: figure, path: [{ dx: -40, dy: 0 }] });
+  assert.equal(result.commandId, 'copy-image');
+  const outcome = await result.effect.done;
+  assert.equal(outcome.outcome, 'picture');
+  assert.equal(sources.length, 1);
+  assert.match(sources[0], /^data:image\/svg\+xml;charset=utf-8,/);
+  assert.match(decodeURIComponent(sources[0]), /,<svg xmlns="urn:test:svg" viewBox/);
+  assert.equal(harness.chromeStub.messages.length, 0, 'inline markup needs no request');
+  harness.host.stop();
+});
+
+test('W-T20 an inline SVG that will not rasterise falls back to its markup, and says so', async () => {
+  const harness = createPictureHarness({
+    rasterise: async () => {
+      throw new Error('the image could not be decoded');
+    },
+  });
+  const figure = addToPage(harness, harness.doc.createElement('svg'));
+  figure.outerHTML = '<svg viewBox="0 0 10 10"><circle r="4"/></svg>';
+  figure.setAttribute('aria-label', 'A chart');
+  const result = stroke(harness, { target: figure, path: [{ dx: -40, dy: 0 }] });
+  const outcome = await result.effect.done;
+  assert.equal(outcome.outcome, 'markup');
+  assert.deepEqual(harness.clipboard.texts, ['<svg viewBox="0 0 10 10"><circle r="4"/></svg>']);
+  assert.equal(harness.shown.at(-1).title, 'Copied the SVG markup');
+  harness.host.stop();
+});
+
+test('W-T20 without a picture-capable clipboard, copy image keeps the testbed address copy', async () => {
+  const harness = createHarness();
+  const result = stroke(harness, { target: harness.nodes.image, path: [{ dx: -40, dy: 0 }] });
+  await settle();
+  assert.equal(result.commandId, 'copy-image');
+  assert.equal(harness.chromeStub.messages.length, 0);
+  assert.equal(harness.base.calls.at(-1).method, 'copyText');
+  assert.equal(harness.base.calls.at(-1).payload.kind, 'image-url');
+  harness.host.stop();
 });

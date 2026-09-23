@@ -67,20 +67,21 @@ HONEST LIMITS
 
 - This is a course research prototype. Expect rough edges, and expect it to stop being updated when
   the project ends.
-- "Save image" is announced on screen rather than actually performed. Doing it properly would need
-  the downloads permission, and PRISM does not ask for permissions it would not use.
 - The technique needs a mouse or trackpad with a right button and a drag. It is not usable with a
   keyboard alone, and it is not designed for touch.
 - No study results are claimed. The evaluation this prototype was built for has not been run.
 
 PRIVACY
 
-PRISM makes no network requests of its own. No analytics, no telemetry, no server, no account, no
-tracking, and no data collection of any kind. The only thing it stores is the custom gestures you
-record yourself, in local browser storage on your machine. Two permissions are requested:
-"bookmarks", spent by the single call that the bookmark-link gesture makes, and "storage", for those
-custom gestures. The full policy, including what the copy commands put on your clipboard and which
-two commands open a third-party website at your request, is linked from this listing.
+No analytics, no telemetry, no server, no account, no tracking, and no data collection of any kind.
+The only thing it stores is the custom gestures you record yourself, in local browser storage on
+your machine. Three permissions are requested: "bookmarks", spent by the single call that the
+bookmark-link gesture makes; "storage", for those custom gestures; and "downloads", so the
+save-image gesture saves the picture to your Downloads folder. Host access to http and https sites
+is used for one thing only: when you draw copy image, the extension re-fetches that one picture
+(without cookies) so the picture itself, not just its address, can go on your clipboard. The full
+policy, including what the copy commands put on your clipboard and which two commands open a
+third-party website at your request, is linked from this listing.
 
 Source code and the privacy policy are open; read them before installing if that matters to you.
 ```
@@ -131,11 +132,41 @@ invisible to the options page. chrome.storage.sync is deliberately not used: not
 the user's Google account. No page content, URL, title or identifier is ever stored.
 ```
 
-### Host permissions / broad content-script match (`http://*/*`, `https://*/*`)
+### `downloads`
 
 ```
-The extension declares no host_permissions. Its page access comes from one content script whose
-match patterns are http://*/* and https://*/*, which is reviewed as broad host access.
+Required by exactly one command in the extension's command set: "Save image", which the user runs by
+right-dragging down on an image. The background service worker calls
+chrome.downloads.download({ url, filename, saveAs: false }) with the address of the image the user
+gestured on (or a data: URL of an inline SVG figure's own markup), so the file is saved to the
+browser's default Downloads folder without a dialog, under a sanitised name derived from the image's
+description. To report truthfully whether the save finished, it reads the state of that one download
+only (chrome.downloads.search by its id, and onChanged filtered to that id). The extension never
+lists, opens, removes or erases any other download, and never reads the download history. Without
+this permission the command cannot be performed.
+```
+
+### Host permissions (`host_permissions`: `http://*/*`, `https://*/*`)
+
+```
+Required by exactly one command: "Copy image", which the user runs by right-dragging left on an
+image, and which puts the picture itself on the clipboard as a PNG. A web page cannot read the pixels
+of an image served from another site (its canvas is tainted), so the content script cannot do this
+alone. The background service worker makes a single fetch of the address of the image the user
+gestured on, with credentials omitted and the HTTP cache preferred, decodes it with
+createImageBitmap, re-encodes it as PNG with OffscreenCanvas, and returns the bytes to the content
+script, which writes them to the clipboard. The bytes go nowhere else and nothing is stored. Images
+can be on any site, so the grant covers http and https generally; it is not used to read, modify or
+inject into pages. If the fetch or the clipboard write fails, the image's address is copied instead
+and the user is told so. That fetch is the only network request the extension's code makes, and it
+happens only on the user's gesture.
+```
+
+### Broad content-script match (`http://*/*`, `https://*/*`)
+
+```
+The extension's page access comes from one content script whose match patterns are http://*/* and
+https://*/*, which is reviewed as broad host access.
 
 The breadth is inherent to the feature. The extension replaces the right-click context menu with a
 gesture, so it has to be present wherever the user right-drags. It cannot know in advance which
@@ -152,7 +183,8 @@ stroke maps to. Nothing it reads is stored or retained after the gesture ends.
 
 The content script does not read page text beyond the user's own selection, does not touch form
 fields, passwords, cookies or site storage, does not scrape or collect page content, does not record
-browsing history, and issues no network requests. It installs no contextmenu handler and calls
+browsing history, and issues no network requests (copy image's one fetch is made by the service
+worker, as described under host permissions). It installs no contextmenu handler and calls
 preventDefault() nowhere, so the site's own context menu still opens on a short right-click.
 ```
 

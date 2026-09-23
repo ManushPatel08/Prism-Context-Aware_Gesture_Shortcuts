@@ -393,3 +393,32 @@ contexts is already bound — which is why step 21's non-colliding control uses 
 - `chrome.storage.local` in `tests/bindings.test.js` is an in-memory object. "Restart" there means a
   second store constructed over the same object — a **simulated** process boundary, named as such in
   §3.2, and the reason FR-22 cannot be closed without §4 step 16.
+
+---
+
+## Addendum 2026-09-23 — two defects found by the packaged-build smoke test
+
+Found while the student was smoke-testing `dist/prism-extension-1.0.0.zip`. **Neither changes the FR-21/22/23
+verdicts:** each row's pass criterion was demonstrated as written. Both are gaps in what §4 exercised.
+
+1. **Page Back / Forward never navigated.** The extension reused the testbed's session-guarded `historyGo`.
+   That guard deliberately refuses to step outside history created since page load, so a Back stroke can never
+   leave the study and lose an unexported log (FR-17, FR-19). On live sites (Wikipedia, dl.acm.org) `L` and `R`
+   always showed "No in-session entry … (simulated)" even though the browser had real history. **§4 never
+   drew page `L` or `R`**, which is why the run missed it. Fixed in `src/extension/content.js` only (W-T19);
+   the testbed guard is unchanged.
+2. **Orphaned content script after disable, reload or update.** Chrome leaves the old content script in open
+   tabs, where it keeps intercepting right-drags while its runtime is dead. Every worker-routed command then
+   fails with a raw "Extension context invalidated" toast. Web Store auto-updates would do this to every user.
+   Fixed in W-T19: the script detects the dead context, shows a reload prompt, and removes its listeners so
+   native right-click returns.
+
+**Lesson for §4:** add a step that draws page `L` and `R` on a site with real history, and a step that
+reloads the extension with a tab open. Re-run steps 6–9 plus those two after W-T19.
+
+**Update 2026-09-23 (W-T19, W-T20): every extension command is now real.** Back and Forward use real browser
+history. The stale-context guard shows a reload prompt and releases right-click. Save image downloads with
+`chrome.downloads` (no dialog). Copy image puts PNG bytes on the clipboard, and falls back honestly to the
+address. The manifest adds `downloads` and `host_permissions` for http/https. **None of this has been exercised
+in a real browser yet.** Re-verification is `docs/pipeline/EXT-RETEST.md`, one pass over all 16 commands plus
+the stale-tab check. Until it passes, FR-21's browser evidence describes the pre-W-T19 build.

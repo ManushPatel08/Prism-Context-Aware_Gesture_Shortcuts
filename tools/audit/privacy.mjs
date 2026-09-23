@@ -1216,6 +1216,11 @@ function staticScan() {
  * Opening a page the user asked for is navigation, not egress, but it is still
  * the only way anything leaves the machine, so it is allowlisted by name, by
  * file, and — for hosts — by the constant that carries it. Anything else fails.
+ *
+ * One egress call is allowlisted (W-T20): copy image's `fetch` of the image the
+ * user gestured on, confined by file, by enclosing function and by call shape,
+ * and to a single occurrence. Every other `fetch` still fails, and the
+ * negative control injects two to prove it.
  */
 
 const EXTENSION_DIR = 'src/extension';
@@ -1320,6 +1325,22 @@ const EXTENSION_NAVIGATION_ALLOWLIST = Object.freeze([
     reason: 'the user-drawn "open link in new window" gesture — docs/extension/PRIVACY.md §3–§4',
   },
   {
+    kind: 'api',
+    name: 'chrome.downloads.download',
+    files: ['src/extension/background.js'],
+    reason: 'image D (Save image) saves the gestured image to the Downloads folder — docs/extension/PRIVACY.md §3',
+  },
+  {
+    kind: 'egress',
+    name: 'fetch',
+    pattern: 'network call',
+    files: ['src/extension/background.js'],
+    within: 'fetchImageAsPng',
+    call: 'fetch(imageUrl,',
+    max: 1,
+    reason: 'image L (Copy image) re-fetches the gestured image once; bytes go only to the local clipboard — docs/extension/PRIVACY.md §5',
+  },
+  {
     kind: 'host',
     name: 'en.wiktionary.org',
     files: ['src/testbed/commands.js'],
@@ -1360,6 +1381,43 @@ function stripKeepingLines(path, text) {
 }
 
 /**
+ * Whether `index` lies inside the body of the top-level function `name` —
+ * from its declaration to the first `}` at column 0 after it.
+ *
+ * @param {string} text stripped source
+ * @param {number} index a match offset
+ * @param {string} name the function name
+ * @returns {boolean} whether the offset is inside that function
+ */
+function insideFunction(text, index, name) {
+  const declaration = new RegExp(`\\b(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(text);
+  if (declaration === null) return false;
+  const end = text.indexOf('\n}', declaration.index);
+  return index > declaration.index && (end === -1 || index < end);
+}
+
+/**
+ * The egress allowlist entry a hit matches, if any: right detector, right
+ * file, inside the named function, and the exact call shape.
+ *
+ * @param {string} what the detector name
+ * @param {string} path the file
+ * @param {string} text stripped source
+ * @param {number} index the hit offset
+ * @returns {object | undefined} the entry
+ */
+function egressEntryFor(what, path, text, index) {
+  return EXTENSION_NAVIGATION_ALLOWLIST.find(
+    (item) =>
+      item.kind === 'egress' &&
+      item.pattern === what &&
+      item.files.includes(path) &&
+      insideFunction(text, index, item.within) &&
+      text.slice(index, index + 80).replace(/\s+/g, '').startsWith(item.call),
+  );
+}
+
+/**
  * Scan the extension. `read` is injectable so the negative control can feed
  * it an in-memory copy; the files on disk are never written.
  *
@@ -1379,8 +1437,14 @@ function extensionScan(read = readRepo) {
     const lines = stripped.split('\n');
     const ownFile = path.startsWith(`${EXTENSION_DIR}/`);
     for (const [what, pattern] of EXTENSION_EGRESS_PATTERNS) {
-      const match = pattern.exec(stripped);
-      if (match !== null) egress.get(what).push(`${path}:${lineOf(stripped, match.index)} ${match[0].slice(0, 48)}`);
+      // Every hit, not just the first: one allowlisted call must not hide a second.
+      const every = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+      for (const match of stripped.matchAll(every)) {
+        const where = `${path}:${lineOf(stripped, match.index)}`;
+        const entry = ownFile ? egressEntryFor(what, path, stripped, match.index) : undefined;
+        if (entry === undefined) egress.get(what).push(`${where} ${match[0].slice(0, 48)}`);
+        else allowed.get(entry.name).push(where);
+      }
     }
     for (const match of ownFile ? stripped.matchAll(NAVIGATION_API) : []) {
       const name = match[0].replace(/[\s(]/g, '');
@@ -1417,6 +1481,14 @@ function extensionScan(read = readRepo) {
   const rows = [...egress].map(([what, found]) => row(what, found));
   rows.push(row('navigation API not allowlisted', unlistedNavigation));
   rows.push(row('remote host not allowlisted', unlistedHosts));
+  rows.push(
+    row(
+      'allowlisted egress beyond its count',
+      EXTENSION_NAVIGATION_ALLOWLIST.filter(
+        (entry) => Number.isInteger(entry.max) && allowed.get(entry.name).length > entry.max,
+      ).map((entry) => `${entry.name} x${allowed.get(entry.name).length} (max ${entry.max}): ${allowed.get(entry.name).join(', ')}`),
+    ),
+  );
 
   return {
     files,
@@ -1434,6 +1506,18 @@ function extensionScan(read = readRepo) {
 const EXTENSION_INJECTIONS = Object.freeze([
   { name: 'synthetic fetch', code: "fetch('https://example.com');" },
   { name: 'unlisted navigation', code: "chrome.tabs.create({ url: 'https://tracker.example/' });" },
+  // The allowlisted fetch is confined: the same call anywhere else in its own
+  // file, or a second one inside its own handler, must still fail.
+  {
+    name: 'fetch in background.js outside the copy-image handler',
+    target: `${EXTENSION_DIR}/background.js`,
+    code: 'fetch(imageUrl, {});',
+  },
+  {
+    name: 'second fetch inside the copy-image handler',
+    target: `${EXTENSION_DIR}/background.js`,
+    insert: { before: 'const response = await fetch(imageUrl', code: "await fetch(imageUrl, { method: 'POST' });\n  " },
+  },
 ]);
 
 /**
@@ -1446,11 +1530,19 @@ const EXTENSION_INJECTIONS = Object.freeze([
  */
 function probeExtensionScan() {
   const files = listExtensionFiles();
-  const target = files.includes(`${EXTENSION_DIR}/content.js`) ? `${EXTENSION_DIR}/content.js` : files[0];
-  const original = readRepo(target);
+  const fallbackTarget = files.includes(`${EXTENSION_DIR}/content.js`) ? `${EXTENSION_DIR}/content.js` : files[0];
   const rows = [];
   for (const injection of EXTENSION_INJECTIONS) {
-    const memory = new Map([[target, `${original}\n${injection.code}\n`]]);
+    const target = injection.target ?? fallbackTarget;
+    const original = readRepo(target);
+    let injectedText = `${original}\n${injection.code}\n`;
+    if (injection.insert !== undefined) {
+      const at = original.indexOf(injection.insert.before);
+      // An anchor that is gone must not pass silently as "bit": leave the file
+      // unchanged, so the injected run finds nothing and the row reports FAIL.
+      injectedText = at < 0 ? original : `${original.slice(0, at)}${injection.insert.code}${original.slice(at)}`;
+    }
+    const memory = new Map([[target, injectedText]]);
     const read = (path) => (memory.has(path) ? memory.get(path) : readRepo(path));
     const injected = extensionScan(read);
     memory.set(target, original);
@@ -1458,7 +1550,7 @@ function probeExtensionScan() {
     rows.push({
       injection: injection.name,
       target,
-      code: injection.code,
+      code: injection.code ?? injection.insert.code.trim(),
       injectedFailures: injected.failures,
       restoredFailures: restored.failures,
       held: injected.failures > 0 && restored.failures === 0,
@@ -1690,7 +1782,8 @@ function print(audit) {
       `${ext.unlistedNavigation.length + ext.unlistedHosts.length} unlisted navigations · ` +
       `${ext.allowlist.filter((entry) => entry.foundAt.length > 0).length} allowlisted navigations ` +
       `(${ext.allowlist.filter((entry) => entry.kind === 'api' && entry.foundAt.length > 0).length} APIs, ` +
-      `${ext.allowlist.filter((entry) => entry.kind === 'host' && entry.foundAt.length > 0).length} hosts) · ` +
+      `${ext.allowlist.filter((entry) => entry.kind === 'host' && entry.foundAt.length > 0).length} hosts, ` +
+      `${ext.allowlist.filter((entry) => entry.kind === 'egress' && entry.foundAt.length > 0).length} egress) · ` +
       `negative control ${audit.extensionProbe.every((row) => row.held) ? 'bites' : 'DID NOT BITE'}.`,
   );
   out.push('');
