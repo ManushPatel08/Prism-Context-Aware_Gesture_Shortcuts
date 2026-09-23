@@ -306,6 +306,84 @@ with NVDA on and confirm the consent gate, the refusal message and the RTLX read
 
 ---
 
+## 3.3 Addendum — the human pass ran, 2026-09-22. What §3.1 and §3.2 now have.
+
+**Full record: `M4-M5-RESULT-SHEET.md`.** §3.1 and §3.2 above are **unchanged** — this addendum records
+what was executed against them, in the same style as the X-T11 addendum. **24 of 31 rows pass, 0 fail.**
+
+**§3.1 — NFR-06.** Eleven criteria were listed as undecidable by the checker. Nine now have verdicts:
+
+| Criterion | Result |
+|---|---|
+| **1.4.10 reflow (400 %)** | **PASS.** Measured at **320 / 375 / 440 CSS px** — `scrollWidth` 305 / 360 / 425, **0 px overflow, 0 elements overflowing, no horizontal scrollbar.** 320 px is the canonical width. Operator confirmed no clipping at 400 % zoom |
+| **1.4.12 text spacing** | **PASS** — operator, 400 % zoom with the spacing override |
+| **2.4.3 focus order — sense** | **PASS, accepted by the student.** 21 focusable elements; the twelve experimenter controls precede the article, accepted because the skip link at position 1 exists to jump them |
+| **2.4.7 / 2.4.11 focus appearance and obscuring** | **PASS.** Each of the 21 was focused in turn and hit-tested at its own centre: **0 obscured**, and **0** resolve to `outline-width: 0`. The z-30 banner and z-35 panel cover nothing on the tabbing path |
+| **2.5.8 target size — rendered** | **PASS, and §1.7's five are resolved — see below** |
+| **1.4.11 UA-drawn widgets** | **PASS** for checkbox tick and radio dot in forced colours (operator). **Range track/thumb NOT RUN** — the RTLX sliders only render after a completed block, and none was completed in high contrast |
+| **Forced colours** | **PASS** on the guide plate and arms, and on the guide over the raster image (operator screenshots) |
+| **1.4.3 over images** | **PASS** — guide bloomed in image context over the herbarium photograph, all 3 commands legible |
+| **Motion (2.2.2, 2.3.1)** | **PASS, both branches.** Scripted sweep: **0 page elements** carry a non-zero `transition-duration` or named `animation`. Re-run by the operator with reduced motion **off**: `reduce-motion active: false \| page elements animating: 0` |
+| **Screen-reader output** | **PARTIAL. The refusal message is spoken** — *Start session* with consent unticked announces the refusal (operator, **Narrator**). **Rows 21, 23, 24 remain not run**, and **NVDA is not installed on this machine**, so the tool §3.1 names was not the tool used |
+| **2.5.7 dragging movements** | unchanged — a recruiting and eligibility fact, not a testbed defect |
+
+**§1.7's five controls — resolved, and not as predicted.** Measured in Chrome 153, DPR 1.5, viewport
+1707 × 898, in CSS pixels:
+
+- **`#consent-affirm` was never a 20 px target.** Its bound `<label>` is hit-testable across
+  **482 × 49.6 px** (`elementFromPoint` returns `LABEL` at centre and left edge). The WARN was an
+  artefact of reading declared geometry. **Resolved — pass.**
+- **The four condition radios cannot meet 24 × 24 and never will.** Composite target (input ∪ label)
+  is **22.4 px tall** — the label line-height governs, 1.6 px short. They pass 2.5.8 **solely** via
+  the spacing exception. **Rendered centre-to-centre is 28.39 px, not the 24 px §1.7 inferred** — the
+  declared-geometry estimate was conservative by 4.39 px, so the exception holds with margin rather
+  than at the boundary. **Any CSS change tightening the row gap below 24 px centre-to-centre fails
+  2.5.8 outright**; that is now the standing constraint on this component.
+
+**§3.2 — NFR-07. The owed capture exists.** `nfr07-capture-2026-09-22.har`, taken in a throwaway
+Chrome (`--disable-extensions`, fresh `--user-data-dir`) across a **complete session** — load,
+practice block, logged block, questionnaire, export, participant P-16, ordering index 4, block order
+[D] → A → C → B.
+
+**20 entries · every origin `http://localhost:8080` · every status 200 · zero non-localhost.**
+Parsed and validated by the lead, not accepted on a screenshot. **§3.2's first bullet — "a DevTools
+network capture is still owed" — is discharged.**
+
+Two corrections to §3.2 while it is being read:
+
+1. **"The page loads three local files and one local module" undercounts badly.** It loads **20
+   same-origin assets** — 1 HTML, 2 CSS, 17 JS modules. The HAR enumerates them.
+2. **The extension risk §3.2 names in the abstract is real on this machine.** An earlier capture in
+   the everyday profile found **four extension IDs emitting requests**, and the console recorded
+   `[jobright] helper runtime activation matched`, with
+   `{host:'localhost', pathname:'/src/testbed/index.html', reason:'jobright_domain'}` — a
+   job-application extension **activating a content script inside the testbed page**. It shares the
+   page's event stream, which is the path FR-01, FR-02 and FR-24 are measured on. **Sessions must run
+   from a clean profile with extensions disabled, and that fact recorded per session** (now written
+   into `STUDY-PROTOCOL.md` §10.1, task Z-T1).
+
+   **Attribution corrected 2026-09-22**, once `chrome://extensions` was opened for the T9 run. The
+   four IDs were **PRISM itself** (`cpikhioecobpgkhdomicjfpneblhfnag`), **Jobright Autofill**
+   (`odcnpipkhjegpefkfplmedhmkmmhmoko`), **Simplify Copilot** (`pbanhockgagggenencehbnadejlgchfc`),
+   and one unidentified UUID-form ID. An earlier note in this addendum's source sheet attributed the
+   first to Claude in Chrome; that was wrong — **Claude's own ID never appeared in the capture.**
+   **The correction strengthens the finding:** PRISM's content script matches `http://*/*`, so the
+   extension was **already installed and injecting into the testbed page** while the pre-pass ran.
+   Seven extensions are installed on the machine in total. None of this touches the clean-profile
+   capture, which ran with `--disable-extensions` and remains the evidence for this row.
+
+**Still open on §3.2's other clauses:** whether the study machine is offline during sessions, and
+**whether the Downloads folder is cloud-synced** — OneDrive is present on this machine, so the second
+is live rather than theoretical. Exports land in Downloads; a synced folder sends study data off the
+machine without a line of code changing.
+
+**Verdict movement.** NFR-06 stays **PARTLY MET** — three screen-reader rows and one forced-colours
+row are unrun, and the tool named in §3.1 was substituted. **NFR-07's capture clause is satisfied.**
+Changing either VRM row is a `docs/VRM.md` edit and needs the student's authorisation; nothing in
+this addendum touches it.
+
+---
+
 ## 4. Judgement, and what the lead has to decide
 
 The task asked for a plain judgement on the residual gap, since this study puts human participants

@@ -45,7 +45,7 @@
 >
 > **Risks and benefits.** There are no anticipated risks beyond the ordinary tiredness of using a computer for half an hour. You can pause between trials whenever you like — just say so. There is no payment and no course credit for taking part.
 >
-> **Questions.** Ask me anything before we start. During the session I may answer with *"I can answer that fully at the end"* — that is only so the task stays identical for everyone, and I will answer at the end. Afterwards, or if you think of something later, you can reach me at **[RESEARCHER CONTACT — campus address, fill before freeze]**, or the course instructor at **[INSTRUCTOR CONTACT — fill before freeze]**.
+> **Questions.** Ask me anything before we start. During the session I may answer with *"I can answer that fully at the end"* — that is only so the task stays identical for everyone, and I will answer at the end. Afterwards, or if you think of something later, you can reach me at **Manush Patel, Department of Computer Science, Stony Brook University — manushsachin.patel@stonybrook.edu**, or the course instructor at **Prof. Xiaojun Bi — xiaojun@cs.stonybrook.edu**.
 >
 > ---
 >

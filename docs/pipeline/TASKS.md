@@ -40,7 +40,8 @@ process lapse, logged below. Their entries are reconstructed from their reports.
 - **ID:** W-T3
 - **Goal:** The two things the drafts cannot supply.
 - **Status:** **AWAITING STUDENT**
-  1. **Six `[CITATION NEEDED]` markers** — NASA-TLX, SUS and four others. Look them up properly; do not let a model guess.
+- **Step-by-step instructions: `docs/pipeline/MANUAL-STEPS.md`** (2026-09-22) — covers these two plus the manual items this entry omits: the NFR-06 accessibility pass, the NFR-07 DevTools capture, NFR-08 and the extension script.
+  1. **Six `[CITATION NEEDED]` marker lines, but only four distinct sources** — NASA-TLX, SUS, Opera ~2001, and (conditionally) the marking-menu refs. Two of the six lines are the convention note and a pointer to another marker; see `MANUAL-STEPS.md` §M-2. Look them up properly; do not let a model guess.
   2. **"Four strokes cover sixteen commands"** (`PRISM-HANDOFF.md` line 30) is **false** — see incident log. Correct it wherever it is restated, including the proposal.
 
 ---

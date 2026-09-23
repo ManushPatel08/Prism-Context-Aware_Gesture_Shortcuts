@@ -8,10 +8,12 @@ guide · **644 tests**, `node_modules` absent · **Task:** X-T4.
 Each is recorded with its VRM procedure verbatim, what was actually run, what was observed, a verdict
 and the evidence — the format of `docs/pipeline/VERIFICATION-P4.md`.
 
-**`docs/VRM.md` is read-only** (CONTEXT.md), so its Status column still reads "Not started". This
-file is the verification record; the matrix is updated by the lead, not by this task.
+**`docs/VRM.md` is read-only** (CONTEXT.md), so at the time of writing its Status column still read
+"Not started". This file is the verification record; the matrix is updated by the lead, not by this
+task. **Since updated:** the lead moved all three rows to **passed** on 2026-09-22 after the §4
+operator run — see §4.4 and `DECISIONS.md`.
 
-**All three rows are `Could` priority and the study depends on none of them — see §5 before
+**All three rows are `Should` priority (raised 2026-09-22) and the study depends on none of them — see §5 before
 scheduling anyone's time against this document.**
 
 ---
@@ -20,12 +22,16 @@ scheduling anyone's time against this document.**
 
 | Req | Priority | Verdict |
 |---|---|---|
-| **FR-21** | Could | **AWAITING OPERATOR** — the host resolves context, blooms the guide and routes the five privileged cells to the worker in 28 harness cases; no human has seen a live page do it |
-| **FR-22** | Could | **AWAITING OPERATOR** — record → bind → persist → reload → execute passes end to end against a fake `chrome.storage.local`; **a fake storage cannot be restarted**, and "across browser restarts" is the whole row |
-| **FR-23** | Could | **AWAITING OPERATOR** — all three collision kinds, their wordings, the multi-kind case and the confirmation gate pass in 9 harness cases; the *warning* is a panel in an options page nobody has opened |
+| **FR-21** | Should | **PASSED 2026-09-22** — a human ran §4 in Chrome 153.0.8010.53 / Windows 11 25H2 on a trackpad. Background-tab open with the article keeping focus; guide bloomed with **exactly the four** reachable link commands; prune without re-anchor; FR-24 cancel ran nothing; **FR-02 survived both a ≤ 10 px right-click and a dwell-bloom released without movement** |
+| **FR-22** | Should | **PASSED 2026-09-22** — the binding survived **a real browser restart**, not a fake `chrome.storage.local` handed to a second constructor. Execution proved through the merged trie, and the deletion control showed the guide **losing the `L` entry** — absence from a visible change, not from inaction |
+| **FR-23** | Should | **PASSED 2026-09-22** — warning counts **1 / 2 / 0**, including **both collision kinds at once** on `D`/page/Back, and **both cancellations wrote nothing** ("Nothing was saved.", Saved gestures unchanged) |
 
-**0 rows failed. 0 rows passed. 3 await an operator.** The operator script that closes all three is
-**§4**. One sitting, one profile, roughly 25 minutes.
+**0 rows failed. 3 rows passed. 0 await an operator.** The operator script §4 was executed in full;
+results are in **§4.4**. The 28 harness cases below stand as supporting detail, not as the evidence.
+
+> **Priority raised `Could` → `Should` on 2026-09-22** (tenth student-approved amendment, `DECISIONS.md`).
+> The extension is now a publicly distributed build, not only a demonstrator. **The study still depends
+> on none of it.**
 
 **A prior operator observation exists and is not one of these rows.** An operator has confirmed on a
 live Wikipedia page that the real engine loads from `src/engine` under the unpacked extension (X-T1).
@@ -51,6 +57,12 @@ named in this record was a stub written by the test file; `chrome.tabs.create`, 
 ---
 
 ## 2. Result — one row per requirement
+
+> **⚠ Read the Verdict column below as history, not as current status.** This section is task X-T4's
+> record of **2026-09-20**, when no browser had been opened. Its three *AWAITING OPERATOR* verdicts
+> were correct then and are **superseded by the operator run of 2026-09-22** recorded in **§4.4**:
+> all three rows now read **PASSED**. The section is kept unedited because it documents exactly what
+> the harness could and could not establish — which is the reason the operator run was necessary.
 
 | Req | VRM procedure (verbatim) | VRM pass criterion | What was actually run | Observed | Verdict | Evidence |
 |---|---|---|---|---|---|---|
@@ -217,31 +229,77 @@ by their effect; the control makes the attribution unambiguous.
 
 ### 4.4 Result sheet — to be filled by the operator, not by this task
 
+**RUN EXECUTED 2026-09-22.** This sheet is no longer "(not run)".
+
 | Field | Value |
 |---|---|
-| Operator | *(not run)* |
-| Date | *(not run)* |
-| Chrome build (`chrome://version`) | *(not run)* |
-| OS build | *(not run)* |
-| Pointing device (mouse / trackpad) | *(not run)* |
-| Extension ID | *(not run)* |
+| Operator | Manush Patel (student), with the lead recording per checkpoint |
+| Date | **2026-09-22**, ~11:51–12:27 local |
+| Chrome build (`chrome://version`) | **153.0.8010.53** (Official Build, 64-bit), V8 15.3.76.13 |
+| OS build | **Windows 11 Version 25H2 (Build 26200.9168)** |
+| Pointing device (mouse / trackpad) | **Trackpad** |
+| Extension ID | `cpikhioecobpgkhdomicjfpneblhfnag` |
+| Profile | the everyday profile (`User Data\Default`), not a clean one — see note below |
 
 | Req | Steps | Observed | Verdict |
 |---|---|---|---|
-| **FR-21** | 1–10 | *(not run)* | **not run** |
-| **FR-22** | 11–18 | *(not run)* | **not run** |
-| **FR-23** | 19–21 | *(not run)* | **not run** |
+| **FR-21** | 1–10 | Loaded unpacked from `src`; card present with **no Errors button**. Console: one `[PRISM]` line, `moveThresholdPx: 10`, `tokenThresholdPx: 34`, dwell 250 ms, `customBindings: Array(0)`, `contexts: Array(4)`, `nativeCommands: Array(5)`. **Step 6:** right-drag down ~60 px on a body link opened a **background** tab; the article kept focus. **Step 7:** press-and-hold on a link bloomed the guide with **exactly four** entries — `D` Open in background tab, `U` Open in new window, `L` Copy link, `R` Bookmark link. **Step 8:** dragging past 34 px pruned to the `D` subtree ("release now → Open in background tab") without re-anchoring; return-to-origin released with no command run. **Step 9:** the site's native context menu opened on a ≤ 10 px right-click **and** after a dwell-bloom released without movement. **Step 10:** right-drag on `chrome://extensions` did nothing, no PRISM error — recorded as **observed**, per A-10 | **PASSED** |
+| **FR-22** | 11–18 | **Steps 12–14:** recorded `U,L`, bound to page / Scroll to top; Save produced **"Collision — confirm before saving"**, one entry, **"Your new gesture is shadowed"** (`extension` kind), stating that `U,L` extends `U` and a release on the way through fires "Scroll to top". Saved gestures still read **"No custom gestures yet"** — the collision wrote nothing. **Step 15:** confirmed; *"Saved. U,L now runs 'Scroll to top' in the page context…"*, row `U,L · page · Scroll to top`. **Steps 16–17:** **whole browser restarted**; the row and the binding **survived**. **Step 18, execution:** right-press on page context, drag up past 34 px — the pruned guide offered the custom **`L → Scroll to top`** beside the study's **`R → New tab`**, proving the binding was in the merged trie; continuing left and releasing scrolled to top. **Step 18, control:** after *"Deleted U,L in the page context"*, the identical stroke at the identical scroll position showed **only** "release now → Scroll to top" and `R → New tab` — **the `L` entry was gone** | **PASSED** |
+| **FR-23** | 19–21 | **Step 19** — `D` / link / Copy link: **exactly ONE** collision. *"D in the link context collides with one gesture. Nothing has been saved."* → **"Replaces an existing gesture"** (`equal`), naming the study's "Open in background tab". **Cancel → "Nothing was saved."**, Saved gestures unchanged. **Step 20** — `D` / page / Back: **TWO** entries at once. *"D in the page context collides with 2 gestures."* → **"Replaces an existing gesture"** (`equal`, vs Scroll to bottom) **and** **"Shadows a longer gesture"** (`prefix`, vs `D,R` Close tab). Cancelled. **Step 21** — `R` / image / Copy image: **no collision panel at all**, one-step save. Warning counts **1 / 2 / 0** exactly as specified | **PASSED** |
+
+**Note on the control in step 18.** The script asks for a null result — redraw `U,L`, nothing happens.
+What was captured is stronger: the **guide itself lost the `L` entry** after deletion, with the
+before/after differing in exactly that one element. Absence inferred from a visible change in the
+rendered reachable set, rather than from inaction.
+
+**Note on the profile.** This run used the everyday profile, which carries six other extensions
+(AdBlock, Claude, Google Docs Offline, Jobright Autofill, Rakuten, Simplify Copilot). That is
+**acceptable for FR-21/22/23**, which are about this extension's own behaviour on live pages, and it
+is arguably the more realistic condition. It is **not** acceptable for study sessions — see
+`AUDIT-P4.md` §3.3 and `STUDY-PROTOCOL.md` §10.1.
+
+**Chrome build drift, recorded because it matters for NFR-08.** `COMPATIBILITY-P4.md` §3.1 has Chrome
+at **153.0.8010.52**; this run measured **153.0.8010.53**. Second drift observed on this machine
+(Edge moved 4234.32 → 4234.48 earlier). Read the build per cell at run time; do not trust the
+inventory.
+
+**Documentation mismatch, step 15.** §4 says press **"Confirm and save"**. The button is labelled
+**"Save anyway — I understand what it shadows"**. Same action; the script's wording is stale.
+
+### The device this ran on is itself a finding — read it carefully, and do not over-read it
+
+**The entire 22-step run was performed on a trackpad.** That includes every motion the technique
+depends on: right-button press-and-hold, drags past the **34 px** token threshold, **250 ms** dwells
+held under 5 px, a **return to within 10 px of the press origin** mid-stroke, and multi-token strokes
+(`U,L`, `D,R` prefixes) completed without releasing. **None of it was reported as difficult, and none
+of it failed.**
+
+**Why that is worth recording.** `COMPATIBILITY-P4.md` §3.5 flags the trackpad return-leg as the
+fiddly part — *"a two-finger drag back to within 10 px of its own start is harder than with a
+mouse"* — and protocol §11 Q1 (which device the study runs on) is still open. This run is the first
+evidence on this machine that the full gesture repertoire is **executable** on a trackpad.
+
+**What it is not.** **n = 1, and the operator is the author of the technique.** It says the
+interaction is *possible* on a trackpad; it says nothing about whether a naive participant can
+discover or perform it, which is precisely what the pilot exists to answer. It is **not** partial
+credit toward NFR-08 cells 2, 4 or 6 — those require the 21-item checklist on the testbed, not the
+extension. And the 10–34 px dead band was never deliberately probed here.
+
+**Do not let this settle protocol §11 Q1.** It removes "the trackpad may be physically unworkable"
+from the list of worries. The device ruling still belongs to the pilot.
 
 Anything unexpected goes in `docs/pipeline/FINDINGS.md` with its step number. **Do not edit §2's
 verdicts from memory** — paste what you saw.
 
 ---
 
-## 5. Priority: these three rows are `Could`, and the study does not depend on them
+## 5. Priority: these three rows are `Should` since 2026-09-22, and the study still does not depend on them
 
 Stated plainly, because this document looks like a study deliverable and is not one:
 
-- **FR-21, FR-22 and FR-23 are all `Could` priority** in `docs/VRM.md` and `docs/SRS.md` §3.5.
+- **FR-21, FR-22 and FR-23 are `Should` priority** in `docs/SRS.md` §3.5, raised from `Could` on
+  2026-09-22 when the public release became a deliverable (tenth amendment, `DECISIONS.md`).
+  *`docs/VRM.md` does not record priority at all — an earlier version of this line said it did.*
 - **The study depends on none of them.** The instrument is `src/testbed/`, which the demonstrator
   imports and has never modified. Every `Must` and `Should` row of the research — FR-01…FR-20,
   FR-24, the NFRs — is verified against the testbed in `VERIFICATION-P2/P3/P4.md` and is untouched by

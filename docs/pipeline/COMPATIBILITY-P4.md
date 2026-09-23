@@ -9,6 +9,17 @@ only — 6 cells, 126 checks; SRS NFR-08 amendment note of 2026-09-21 and the VR
 §2 (NFR-10) are untouched. **No cell was executed and no verdict changed to passing by this
 amendment**; the 6 macOS cells are recorded **CUT** in §3.3b, not passed and not deleted.
 
+**Amended:** 2026-09-22 · **Task:** Z-T2 (lead, student-approved) · **§3.5's FR-17 checklist item said
+"13 values". It is 14.** Field 14, **`guideTrigger`**, was added under X-T6 after this checklist was
+written, and SRS FR-17 and the VRM row have required 14 ever since; only §3.5 was left behind. An
+operator walking the list as written would have inspected the wrong field list in all 6 cells and
+left the VRM row *partial* after all 126 checks. **The item now names 14 values, the paired-null rule
+for `guideOnsetAt`/`guideTrigger`, and the two legal values.** This is a **correction to a check that
+had not yet been run**: the count is unchanged at **21 checks per cell, 126 in all**, no cell changed
+status, and **0 of 6 remain executed**. Worth noting why it matters beyond bookkeeping — **no
+`press-hold` value has ever appeared in any export**, scripted or human (`AUDIT-P4.md` Addendum X-T11:
+20 `mid-stroke`, 84 `null`), so this is the check that would first surface it.
+
 **Amended:** 2026-09-21 · **Task:** Y-T3 · **Firefox has since been installed on this machine**
 (156.0, `C:\Program Files\Mozilla Firefox\firefox.exe`, re-verified in this task — §3.1). The
 inventory, the matrix rows for cells 5–6 and §4.1 are corrected accordingly: **all 6 cells are now
@@ -362,7 +373,7 @@ device **before** starting, and re-record if the device changes mid-run.
 | FR-14 | Paste the target-inventory query from `src/testbed/index.html` into the console | links ≥ 5, images ≥ 5, selectable ≥ 5, bodyText ≥ 1 |
 | FR-15 | Switch condition in the panel mid-block | The next stroke runs under the new condition; the stroke in flight does not change |
 | FR-16 | Run several trials, one of them abandoned | Exactly one prompt on screen per trial; the trial advances on execution **and** on abandonment |
-| FR-17 | Export and open the JSON | Every record has 13 values, 12 non-empty; `guideOnsetAt` null only where no guide was shown |
+| FR-17 | Export and open the JSON | Every record has **14** values, 12 non-empty; `guideOnsetAt` **and `guideTrigger`** null only where no guide was shown, and **null together, never one without the other**; where a guide did appear, `guideTrigger` reads **`press-hold`** or **`mid-stroke`** and nothing else |
 | FR-18 | Finish a block | RTLX (6 unweighted scales) is administered and stored with participant and condition |
 | FR-19 | Export from the panel, then re-open the file | A `P-xx_*.json` file downloads and parses as a `prism-session-export` |
 | FR-20 | Enter ordering indices 1–4 | Four distinct orders forming a 4 × 4 Latin square |
