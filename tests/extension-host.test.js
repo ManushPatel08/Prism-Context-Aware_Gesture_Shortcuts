@@ -67,8 +67,15 @@ import {
   planNativeAction,
   sanitiseFileName,
 } from '../src/extension/commands-bridge.js';
-import { createGestureHost } from '../src/extension/gesture-host.js';
+import {
+  ATTR_PLATE_NUDGE,
+  PLATE_EDGE_MARGIN_PX,
+  createGestureHost,
+  fitGuideToViewport,
+} from '../src/extension/gesture-host.js';
 import { SECONDARY_BUTTON } from '../src/engine/trigger-controller.js';
+import { paintInto } from '../src/testbed/guide-prune.js';
+import { GUIDE_GEOMETRY } from '../src/testbed/guide.js';
 import {
   createCommandRunner,
   createDomEffects,
@@ -1862,4 +1869,305 @@ test('W-T20 without a picture-capable clipboard, copy image keeps the testbed ad
   assert.equal(harness.base.calls.at(-1).method, 'copyText');
   assert.equal(harness.base.calls.at(-1).payload.kind, 'image-url');
   harness.host.stop();
+});
+
+/* ------------------------------------------------------------------ *
+ * W-T21. Every plate stays inside the viewport, and the origin stays put
+ * ------------------------------------------------------------------ *
+ * The rects here are computed by the test itself from the inline styles the
+ * renderer and the host wrote, using the renderer's nominal plate box — the
+ * same box a browser without layout, or this shim, has. The browser path
+ * (`getBoundingClientRect`) is driven directly further down.
+ */
+
+const EDGE = PLATE_EDGE_MARGIN_PX;
+
+/**
+ * @param {object} element a shim element
+ * @returns {object[]} every plate beneath it, in paint order
+ */
+function platesIn(element) {
+  const found = [];
+  for (const child of element.children) {
+    if (child.className.split(/\s+/).includes('prism-guide__plate')) found.push(child);
+    else found.push(...platesIn(child));
+  }
+  return found;
+}
+
+/**
+ * @param {object} layer the guide layer
+ * @param {object} plate one of its plates
+ * @returns {{left: number, top: number, right: number, bottom: number}} its client rect
+ */
+function plateRect(layer, plate) {
+  const [, tx, ty] = /translate\((-?[\d.]+)%, (-?[\d.]+)%\)/.exec(plate.style.transform);
+  const width = GUIDE_GEOMETRY.plateWidthPx;
+  const height = GUIDE_GEOMETRY.plateHeightPx;
+  const left =
+    parseFloat(layer.style.left) + parseFloat(plate.style.left) + (Number(tx) / 100) * width;
+  const top =
+    parseFloat(layer.style.top) + parseFloat(plate.style.top) + (Number(ty) / 100) * height;
+  return { left, top, right: left + width, bottom: top + height };
+}
+
+/**
+ * @param {object} element a shim element
+ * @returns {object} its class, inline style, data attributes, text and children
+ */
+function serialise(element) {
+  return {
+    className: element.className,
+    style: { ...element.style },
+    attrs: ['data-prism-command', 'data-prism-path', 'data-prism-tokens', ATTR_PLATE_NUDGE].map(
+      (name) => element.getAttribute(name),
+    ),
+    text: element.textContent,
+    children: element.children.map(serialise),
+  };
+}
+
+/**
+ * Press on body text at `at`, hold for the dwell, and return the bloomed layer.
+ *
+ * @param {object} harness the harness
+ * @param {{x: number, y: number}} at the press point
+ * @returns {object} the layer
+ */
+function bloomAt(harness, at) {
+  harness.doc.documentElement.dispatch({
+    type: 'pointerdown',
+    target: harness.nodes.paragraph,
+    button: SECONDARY_BUTTON,
+    buttons: 2,
+    pointerId: 21,
+    clientX: at.x,
+    clientY: at.y,
+  });
+  harness.clock.advance(250);
+  assert.equal(harness.host.guide.isVisible(), true, 'the guide must bloom');
+  return harness.host.guide.getLayer();
+}
+
+/**
+ * @param {object} harness the harness
+ * @param {object} layer the layer
+ * @param {string} where for the message
+ * @returns {void}
+ */
+function assertAllInside(harness, layer, where) {
+  const { innerWidth: width, innerHeight: height } = harness.win;
+  const plates = platesIn(layer);
+  assert.ok(plates.length > 0, `${where}: no plates drawn`);
+  for (const plate of plates) {
+    const rect = plateRect(layer, plate);
+    const name = `${where} ${plate.children[0]?.textContent}`;
+    assert.ok(rect.left >= EDGE - 1e-9, `${name}: left ${rect.left}`);
+    assert.ok(rect.top >= EDGE - 1e-9, `${name}: top ${rect.top}`);
+    assert.ok(rect.right <= width - EDGE + 1e-9, `${name}: right ${rect.right}`);
+    assert.ok(rect.bottom <= height - EDGE + 1e-9, `${name}: bottom ${rect.bottom}`);
+  }
+  // Nudged plates avoid every other plate where the viewport leaves room.
+  const rects = plates.map((plate) => ({ plate, rect: plateRect(layer, plate) }));
+  for (const a of rects) {
+    if (a.plate.getAttribute(ATTR_PLATE_NUDGE) === null) continue;
+    for (const b of rects) {
+      if (a === b) continue;
+      const apart =
+        a.rect.right <= b.rect.left ||
+        b.rect.right <= a.rect.left ||
+        a.rect.bottom <= b.rect.top ||
+        b.rect.bottom <= a.rect.top;
+      assert.ok(apart, `${where}: a nudged plate overlaps another`);
+    }
+  }
+}
+
+for (const [edge, at] of [
+  ['top (the stackoverflow report, 90 px down)', { x: 400, y: 90 }],
+  ['bottom', { x: 700, y: 880 }],
+  ['left', { x: 20, y: 450 }],
+  ['right', { x: 1425, y: 450 }],
+  ['top-left corner', { x: 12, y: 12 }],
+]) {
+  test(`W-T21 origin near the ${edge}: every plate is inside the viewport, the origin unmoved`, () => {
+    const harness = createHarness();
+    const layer = bloomAt(harness, at);
+    assert.equal(layer.style.left, `${at.x}px`, 'the origin marker must stay at the press point');
+    assert.equal(layer.style.top, `${at.y}px`, 'the origin marker must stay at the press point');
+    assert.equal(harness.host.guide.getEntries().length, 6, 'no plate may be hidden');
+    assert.equal(platesIn(layer).length, 6);
+    assertAllInside(harness, layer, edge);
+    assert.ok(
+      platesIn(layer).some((plate) => plate.getAttribute(ATTR_PLATE_NUDGE) !== null),
+      'this press needs at least one nudge',
+    );
+    assert.deepEqual(harness.errors, []);
+    harness.host.stop();
+  });
+}
+
+test('W-T21 the reported case: U and U,R are fully on screen 90 px below the top', () => {
+  const harness = createHarness();
+  const layer = bloomAt(harness, { x: 400, y: 90 });
+  for (const path of ['U', 'U,R']) {
+    const entry = layer.children.find((node) => node.getAttribute('data-prism-path') === path);
+    const rect = plateRect(layer, platesIn(entry)[0]);
+    assert.ok(rect.top >= EDGE, `${path} plate top ${rect.top}`);
+  }
+  harness.host.stop();
+});
+
+test('W-T21 a mid-screen guide is byte-identical to what the renderer painted', () => {
+  const harness = createHarness();
+  const layer = bloomAt(harness, { x: 720, y: 450 });
+  // The unmodified guide: the renderer's own model, painted into a fresh layer
+  // by the study's own paint path.
+  const reference = harness.doc.createElement('div');
+  paintInto(harness.doc, reference, harness.host.guide.getModel());
+  assert.deepEqual(layer.children.map(serialise), reference.children.map(serialise));
+  assert.equal(
+    platesIn(layer).every((plate) => plate.getAttribute(ATTR_PLATE_NUDGE) === null),
+    true,
+  );
+  assert.equal(layer.style.left, '720px');
+  assert.equal(layer.style.top, '450px');
+  harness.host.stop();
+});
+
+test('W-T21 after a prune the surviving plates are re-checked and kept inside', () => {
+  const harness = createHarness();
+  const at = { x: 400, y: 90 };
+  const layer = bloomAt(harness, at);
+  // Up 40 px: the U token. Left are U (scroll to top) and U,R (new tab), which
+  // the prune repaints fresh at the layout's spots — above the top edge.
+  harness.doc.documentElement.dispatch({
+    type: 'pointermove',
+    target: harness.nodes.paragraph,
+    buttons: 2,
+    pointerId: 21,
+    clientX: at.x,
+    clientY: at.y - 40,
+  });
+  assert.equal(harness.host.pruner.getPrefix().join(','), 'U');
+  assert.equal(harness.host.guide.getLayer(), layer, 'one layer per stroke');
+  assert.equal(platesIn(layer).length, 2);
+
+  // Proof the fit acted on the repaint: the pruner's own model puts a plate outside.
+  const raw = harness.doc.createElement('div');
+  raw.style.left = layer.style.left;
+  raw.style.top = layer.style.top;
+  paintInto(harness.doc, raw, harness.host.pruner.getModel());
+  assert.ok(platesIn(raw).some((plate) => plateRect(raw, plate).top < EDGE));
+
+  assertAllInside(harness, layer, 'after U');
+  assert.equal(layer.style.left, `${at.x}px`);
+  assert.equal(layer.style.top, `${at.y}px`);
+  harness.host.stop();
+});
+
+test('W-T21 a scrolled page is fitted in client coordinates, exactly as an unscrolled one', () => {
+  const plain = createHarness();
+  const scrolled = createHarness();
+  scrolled.win.scrollX = 300;
+  scrolled.win.scrollY = 4_000;
+  scrolled.win.pageYOffset = 4_000;
+  const a = bloomAt(plain, { x: 400, y: 90 });
+  const b = bloomAt(scrolled, { x: 400, y: 90 });
+  assert.deepEqual(b.children.map(serialise), a.children.map(serialise));
+  assertAllInside(scrolled, b, 'scrolled');
+  plain.host.stop();
+  scrolled.host.stop();
+});
+
+/**
+ * A layer whose plates report browser rects, as a laid-out page would.
+ *
+ * @param {object[]} rects one `{left, top, width, height}` per plate
+ * @returns {{layer: object, plates: object[]}} the fixture
+ */
+function measuredLayer(rects) {
+  const doc = createDocumentShim();
+  const layer = doc.createElement('div');
+  layer.style.left = '100px';
+  layer.style.top = '100px';
+  const plates = rects.map((rect) => {
+    const entry = doc.createElement('div');
+    layer.appendChild(entry);
+    const plate = doc.createElement('div');
+    plate.className = 'prism-guide__plate';
+    plate.style.left = '0px';
+    plate.style.top = '0px';
+    plate.style.transform = 'translate(0%, -100%)';
+    // Live: the rect follows the inline left/top the host writes.
+    plate.getBoundingClientRect = () => ({
+      left: rect.left + parseFloat(plate.style.left),
+      top: rect.top + parseFloat(plate.style.top),
+      width: rect.width,
+      height: rect.height,
+    });
+    entry.appendChild(plate);
+    return plate;
+  });
+  return { layer, plates };
+}
+
+test('W-T21 the browser rect is what decides, and the nudge is the smallest translation', () => {
+  const { layer, plates } = measuredLayer([
+    { left: -40, top: 300, width: 150, height: 40 }, // off the left edge
+    { left: 600, top: -25, width: 150, height: 40 }, // off the top edge
+    { left: 800, top: 700, width: 150, height: 40 }, // clear of every edge
+  ]);
+  const summary = fitGuideToViewport(layer, { width: 1000, height: 800 });
+  assert.deepEqual(summary, { moved: 2, collisions: 0 });
+  assert.equal(plates[0].getAttribute(ATTR_PLATE_NUDGE), '48,0');
+  assert.equal(plates[0].style.left, '48px');
+  assert.equal(plates[1].getAttribute(ATTR_PLATE_NUDGE), '0,33');
+  assert.equal(plates[1].style.top, '33px');
+  assert.equal(plates[2].getAttribute(ATTR_PLATE_NUDGE), null);
+  assert.equal(plates[2].style.left, '0px');
+  assert.equal(layer.style.left, '100px');
+  // Right and bottom edges.
+  const far = measuredLayer([{ left: 950, top: 780, width: 150, height: 40 }]);
+  fitGuideToViewport(far.layer, { width: 1000, height: 800 });
+  const rect = far.plates[0].getBoundingClientRect();
+  assert.equal(rect.left + rect.width, 1000 - EDGE);
+  assert.equal(rect.top + rect.height, 800 - EDGE);
+  // Running it again changes nothing: the fit is idempotent.
+  assert.deepEqual(fitGuideToViewport(far.layer, { width: 1000, height: 800 }), {
+    moved: 0,
+    collisions: 0,
+  });
+});
+
+test('W-T21 two plates nudged onto the same spot are separated, not stacked', () => {
+  const { layer, plates } = measuredLayer([
+    { left: 300, top: -100, width: 150, height: 40 },
+    { left: 320, top: -80, width: 150, height: 40 },
+  ]);
+  fitGuideToViewport(layer, { width: 1000, height: 800 });
+  const [a, b] = plates.map((plate) => plate.getBoundingClientRect());
+  const apart =
+    a.left + a.width <= b.left ||
+    b.left + b.width <= a.left ||
+    a.top + a.height <= b.top ||
+    b.top + b.height <= a.top;
+  assert.ok(apart, 'the two nudged plates overlap');
+  for (const rect of [a, b]) assert.ok(rect.top >= EDGE);
+});
+
+test('W-T21 a viewport too small to separate them reports the collision and hides nothing', () => {
+  const { layer, plates } = measuredLayer([
+    { left: -50, top: -50, width: 150, height: 40 },
+    { left: -60, top: -40, width: 150, height: 40 },
+    { left: -70, top: -30, width: 150, height: 40 },
+  ]);
+  const summary = fitGuideToViewport(layer, { width: 170, height: 70 });
+  assert.equal(summary.moved, 3);
+  assert.ok(summary.collisions > 0);
+  for (const plate of plates) {
+    const rect = plate.getBoundingClientRect();
+    assert.ok(rect.left >= EDGE && rect.top >= EDGE);
+    assert.ok(rect.left + rect.width <= 170 - EDGE && rect.top + rect.height <= 70 - EDGE);
+  }
 });

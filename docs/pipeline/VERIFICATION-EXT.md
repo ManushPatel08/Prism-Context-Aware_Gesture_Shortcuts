@@ -422,3 +422,8 @@ history. The stale-context guard shows a reload prompt and releases right-click.
 address. The manifest adds `downloads` and `host_permissions` for http/https. **None of this has been exercised
 in a real browser yet.** Re-verification is `docs/pipeline/EXT-RETEST.md`, one pass over all 16 commands plus
 the stale-tab check. Until it passes, FR-21's browser evidence describes the pre-W-T19 build.
+
+**Update 2026-09-23 — EXT-RETEST reported passed by the student:** "every functionality works". This was across
+live sites including Wikipedia and stackoverflow.com, after W-T19/W-T20. One cosmetic defect was found. With the
+press near a viewport edge, guide plates render partly or wholly off-screen: on Stack Overflow the `U` plate was
+hidden and `U,R` was half-clipped. Being fixed extension-side in W-T21. The testbed guide is unchanged.

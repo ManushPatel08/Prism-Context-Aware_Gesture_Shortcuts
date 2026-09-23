@@ -34,6 +34,9 @@
  *     bloomed layer's inline `z-index` in `onShow`. That is a property of the
  *     *page*, written on the element after the renderer made it; no testbed
  *     file is touched.
+ *   - **Plates are kept inside the viewport** (W-T21). After the bloom and
+ *     after every prune repaint, a plate whose rect leaves the viewport is
+ *     nudged back inside; the layer (the origin) and the arms are not moved.
  *
  * FR-02 IS NOT TOUCHED HERE, AND THAT MATTERS MORE ON A LIVE PAGE
  * ---------------------------------------------------------------
@@ -59,8 +62,20 @@ import { createContextResolver } from '../engine/context-resolver.js';
 import { STATE_IDLE, createEngine } from '../engine/engine.js';
 import { SECONDARY_BUTTON, defaultNow } from '../engine/trigger-controller.js';
 import { createVocabularyTrie } from '../testbed/commands.js';
-import { createGuidePruner } from '../testbed/guide-prune.js';
-import { GUIDE_IDLE, HIDE_ABANDONED, HIDE_RELEASE, createGuideRenderer } from '../testbed/guide.js';
+import {
+  PRUNE_CANCELLED,
+  PRUNE_EXHAUSTED,
+  PRUNE_UPDATED,
+  createGuidePruner,
+} from '../testbed/guide-prune.js';
+import {
+  CLASS_PLATE,
+  GUIDE_GEOMETRY,
+  GUIDE_IDLE,
+  HIDE_ABANDONED,
+  HIDE_RELEASE,
+  createGuideRenderer,
+} from '../testbed/guide.js';
 
 /**
  * Inline `z-index` written on the bloomed guide layer so a live page's own
@@ -68,6 +83,228 @@ import { GUIDE_IDLE, HIDE_ABANDONED, HIDE_RELEASE, createGuideRenderer } from '.
  * readable over everything including the guide.
  */
 export const GUIDE_LAYER_Z_INDEX = '2147482999';
+
+/** W-T21: how far inside the viewport edge every plate's rect must sit. */
+export const PLATE_EDGE_MARGIN_PX = 8;
+
+/** W-T21: the clearance kept between a nudged plate and anything it avoids. */
+export const PLATE_GAP_PX = 4;
+
+/** W-T21: written on a nudged plate only — `"dx,dy"` in px, for inspection. */
+export const ATTR_PLATE_NUDGE = 'data-prism-nudge';
+
+// --- W-T21: keep every plate inside the viewport ----------------------------
+//
+// The testbed's layout clamps plates against the drawable bounds with its
+// nominal 200x52 box and only four candidate spots per arm (LOFI §2.5), which
+// is enough on the study's desktop surface but not on a live page where the
+// press can land 90 px under the top edge. The study's geometry is not ours to
+// change, so the correction is applied here, on the painted layer, after the
+// renderer draws it and after every prune repaint:
+//
+//   - the layer (the origin) is never touched — OQ-1's anchor stands;
+//   - a plate already inside the viewport, with margin, is never touched, so a
+//     mid-screen guide is byte-identical to what the renderer painted;
+//   - an offending plate gets the smallest translation that puts its whole
+//     rect inside, then, if that lands it on another plate or on the origin's
+//     dead zone, the nearest free spot that is still inside;
+//   - arms are left exactly as drawn. They are the path the hand traces, so a
+//     re-aimed arm would misstate the gesture; the plate carries its own path
+//     text (`U`, `U,R`) and, for an edge the arm points at, the nudge slides
+//     the plate back along its own arm, so it stays beside it.
+
+/**
+ * @param {unknown} value an inline `px` style value
+ * @returns {number} its number, or 0
+ */
+function pxOf(value) {
+  const parsed = Number.parseFloat(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * @param {unknown} transform an inline `translate(a%, b%)`
+ * @returns {{x: number, y: number}} the two fractions
+ */
+function translateOf(transform) {
+  const match = /translate\(\s*(-?[\d.]+)%\s*,\s*(-?[\d.]+)%\s*\)/.exec(String(transform ?? ''));
+  return match === null ? { x: 0, y: 0 } : { x: Number(match[1]) / 100, y: Number(match[2]) / 100 };
+}
+
+/**
+ * @param {object} element a DOM node
+ * @returns {boolean} whether it is a guide plate
+ */
+function isPlate(element) {
+  return (
+    typeof element?.className === 'string' && element.className.split(/\s+/).includes(CLASS_PLATE)
+  );
+}
+
+/**
+ * @param {object} layer the guide layer
+ * @returns {object[]} every plate in it, in paint order
+ */
+function platesOf(layer) {
+  const found = [];
+  const walk = (node) => {
+    for (const child of Array.from(node?.children ?? [])) {
+      if (isPlate(child)) found.push(child);
+      else walk(child);
+    }
+  };
+  walk(layer);
+  return found;
+}
+
+/**
+ * A plate's client rect. The browser's own measurement wins; where there is
+ * none (no layout yet, or a DOM shim) the renderer's nominal box is placed from
+ * the inline styles it wrote, which is the box its own clamping assumes.
+ *
+ * @param {object} plate the plate
+ * @param {object} layer its layer
+ * @returns {{left: number, top: number, width: number, height: number}} the rect
+ */
+function measurePlate(plate, layer) {
+  if (typeof plate.getBoundingClientRect === 'function') {
+    const rect = plate.getBoundingClientRect();
+    if (
+      rect !== null &&
+      typeof rect === 'object' &&
+      [rect.left, rect.top, rect.width, rect.height].every(Number.isFinite) &&
+      rect.width > 0 &&
+      rect.height > 0
+    ) {
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
+  }
+  const shift = translateOf(plate.style?.transform);
+  const width = GUIDE_GEOMETRY.plateWidthPx;
+  const height = GUIDE_GEOMETRY.plateHeightPx;
+  return {
+    left: pxOf(layer.style?.left) + pxOf(plate.style?.left) + shift.x * width,
+    top: pxOf(layer.style?.top) + pxOf(plate.style?.top) + shift.y * height,
+    width,
+    height,
+  };
+}
+
+/**
+ * @param {object} a a rect
+ * @param {object} b a rect
+ * @returns {boolean} whether they overlap, gap included
+ */
+function overlaps(a, b) {
+  return (
+    a.left < b.left + b.width + PLATE_GAP_PX &&
+    b.left < a.left + a.width + PLATE_GAP_PX &&
+    a.top < b.top + b.height + PLATE_GAP_PX &&
+    b.top < a.top + a.height + PLATE_GAP_PX
+  );
+}
+
+/**
+ * @param {number} value a coordinate
+ * @param {number} low the lowest allowed
+ * @param {number} high the highest allowed
+ * @returns {number} it, clamped
+ */
+function clamp(value, low, high) {
+  return Math.min(Math.max(value, low), high);
+}
+
+/**
+ * Nudge every plate of a painted layer that falls outside the viewport back
+ * inside it, with `PLATE_EDGE_MARGIN_PX` to spare. Plates that already fit are
+ * not written to at all, and the layer itself never is.
+ *
+ * @param {object} layer the painted guide layer
+ * @param {{width: number, height: number}} viewport `innerWidth` / `innerHeight`
+ * @returns {{moved: number, collisions: number}} how many plates moved, and how
+ *   many could not avoid overlapping something (a tiny viewport)
+ */
+export function fitGuideToViewport(layer, viewport) {
+  const summary = { moved: 0, collisions: 0 };
+  if (layer === null || typeof layer !== 'object') return summary;
+  if (!Number.isFinite(viewport?.width) || !Number.isFinite(viewport?.height)) return summary;
+
+  const margin = PLATE_EDGE_MARGIN_PX;
+  const items = platesOf(layer).map((plate) => {
+    const rect = measurePlate(plate, layer);
+    const lowX = margin;
+    const highX = Math.max(margin, viewport.width - margin - rect.width);
+    const lowY = margin;
+    const highY = Math.max(margin, viewport.height - margin - rect.height);
+    const target = {
+      ...rect,
+      left: clamp(rect.left, lowX, highX),
+      top: clamp(rect.top, lowY, highY),
+    };
+    const offending = target.left !== rect.left || target.top !== rect.top;
+    return { plate, rect, target, range: { lowX, highX, lowY, highY }, offending };
+  });
+
+  // What a nudged plate must keep clear of: the origin's dead zone (no ink in
+  // R0, LOFI §2.2 rule 1) and every plate already settled.
+  const originX = pxOf(layer.style?.left);
+  const originY = pxOf(layer.style?.top);
+  const dead = GUIDE_GEOMETRY.deadZonePx;
+  const obstacles = [
+    { left: originX - dead, top: originY - dead, width: dead * 2, height: dead * 2 },
+    ...items.filter((item) => !item.offending).map((item) => item.rect),
+  ];
+
+  for (const item of items) {
+    if (!item.offending) continue;
+    const { target, range } = item;
+    const inside = (x, y) =>
+      x >= range.lowX - 1e-6 &&
+      x <= range.highX + 1e-6 &&
+      y >= range.lowY - 1e-6 &&
+      y <= range.highY + 1e-6;
+
+    // Candidate corners: the clamped spot, plus flush against each side of
+    // every obstacle, on each axis — the nearest free spot is among them.
+    const xs = [target.left];
+    const ys = [target.top];
+    for (const box of obstacles) {
+      xs.push(box.left - target.width - PLATE_GAP_PX, box.left + box.width + PLATE_GAP_PX);
+      ys.push(box.top - target.height - PLATE_GAP_PX, box.top + box.height + PLATE_GAP_PX);
+    }
+    let best = null;
+    let bestDistance = Infinity;
+    for (const x of xs) {
+      for (const y of ys) {
+        if (!inside(x, y)) continue;
+        const candidate = { left: x, top: y, width: target.width, height: target.height };
+        if (obstacles.some((box) => overlaps(candidate, box))) continue;
+        const distance = Math.hypot(x - target.left, y - target.top);
+        if (distance < bestDistance) {
+          best = candidate;
+          bestDistance = distance;
+        }
+      }
+    }
+    if (best === null) {
+      // Nowhere free inside: visibility wins over separation. Never hidden.
+      best = { left: target.left, top: target.top, width: target.width, height: target.height };
+      summary.collisions += 1;
+    }
+
+    const dx = best.left - item.rect.left;
+    const dy = best.top - item.rect.top;
+    const style = item.plate.style;
+    style.left = `${pxOf(style.left) + dx}px`;
+    style.top = `${pxOf(style.top) + dy}px`;
+    if (typeof item.plate.setAttribute === 'function') {
+      item.plate.setAttribute(ATTR_PLATE_NUDGE, `${dx},${dy}`);
+    }
+    obstacles.push(best);
+    summary.moved += 1;
+  }
+  return summary;
+}
 
 /**
  * @param {object} event a pointer event
@@ -236,7 +473,38 @@ export function createGestureHost(options = {}) {
     trie,
     getBounds: drawableBounds,
     now,
+    // W-T21: every repaint builds fresh plates at the layout's spots, so the
+    // viewport fit is applied again to whatever this swap left on screen.
+    onPrune: (detail) => handlePrune(detail),
   });
+
+  /**
+   * W-T21: nudge any plate of the on-screen layer back inside the viewport.
+   *
+   * @param {object | null} layer the painted layer
+   * @returns {void}
+   */
+  function fitLayer(layer) {
+    if (layer === null || win === null) return;
+    try {
+      fitGuideToViewport(layer, { width: win.innerWidth, height: win.innerHeight });
+    } catch (error) {
+      report('fit', error);
+    }
+  }
+
+  /**
+   * @param {object} detail the pruner's result
+   * @returns {void}
+   */
+  function handlePrune(detail) {
+    const status = detail?.status;
+    const repainted =
+      status === PRUNE_UPDATED ||
+      status === PRUNE_EXHAUSTED ||
+      (status === PRUNE_CANCELLED && detail.rendered === true);
+    if (repainted && guide.isVisible()) fitLayer(guide.getLayer());
+  }
 
   /**
    * Lift the layer above the host page. The renderer positions and styles it;
@@ -251,6 +519,7 @@ export function createGestureHost(options = {}) {
     if (layer !== null && typeof layer.style === 'object' && layer.style !== null) {
       layer.style.zIndex = GUIDE_LAYER_Z_INDEX;
     }
+    fitLayer(layer);
     if (typeof onBloom === 'function') {
       try {
         onBloom(detail);
