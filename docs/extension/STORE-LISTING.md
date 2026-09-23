@@ -220,26 +220,17 @@ it avoids presenting a course prototype as a general-audience product.
 
 ---
 
-## 8. Before you submit — items outside this document's scope
+## 8. Before you submit — status as of 2026-09-23
 
-These are flagged, not changed, because this task only writes these two files. Each one is a
-submission blocker or an inconsistency a reviewer will notice.
+| # | Item | Status |
+|---|---|---|
+| 1 | **Privacy policy at a public URL** | ✅ **Done:** `https://manushpatel08.github.io/Prism-privacy_policy/` (public repo `Prism-privacy_policy`, file `index.md`, a copy of `docs/extension/PRIVACY.md`). **When the policy changes, update both copies.** |
+| 2 | **Manifest description** | ✅ **Done:** now *"Research demonstrator from an HCI course project: contextual direction-gesture shortcuts with live feedforward guidance."* (W-T10) |
+| 3 | **Icons** | ✅ **Done:** 16/32/48/128 px in `src/icons/` ("S1 mint"). Store icon = `src/icons/icon128.png`. |
+| 4 | **Screenshots** (≥ 1, 1280×800 or 640×400) | ⬜ **Student:** capture the guide over a real page, following `docs/pipeline/GO-LIVE.md` step 3. Keep personal browsing content, the bookmarks bar and other tabs out of frame. |
+| 5 | **Small promo tile** (440×280) | ✅ **Generated:** `store-assets/promo-small-440x280.png` (W-T25). |
+| 6 | **Version** | ✅ 1.0.0. **Every resubmission must increment it** (e.g. 1.0.1) in `src/manifest.json`; then run `npm run pack`. |
+| 7 | **Package** | ✅ `npm run pack` builds `dist/prism-extension-1.0.0.zip` with `manifest.json` at the root (W-T18). |
+| 8 | **Consistency with the pilot** | ⬜ If the pilot changes 10 px / 34 px / 250 ms, update the detailed description (§3) and resubmit with a bumped version. |
 
-1. **Host the privacy policy.** The dashboard requires a **public URL**, not a repository path.
-   Publish `docs/extension/PRIVACY.md` as a page (GitHub Pages or any public host) and paste that
-   URL into the Privacy practices tab.
-2. **`src/manifest.json` contradicts the submission.** Its `description` currently ends with
-   *"Loaded unpacked from src/; never submitted to the Web Store."* That sentence must be rewritten
-   before upload — a reviewer reads the manifest description. The `name` also carries
-   "(demonstrator)", which is accurate and worth keeping, but the name and short description should
-   agree.
-3. **No `icons` key in the manifest.** The Store requires a 128×128 store icon, and an extension
-   without manifest icons looks unfinished in the toolbar. Add icons before packaging.
-4. **Listing assets.** At least one 1280×800 or 640×400 screenshot is required. A screenshot of the
-   guide bloomed over a real page is the obvious one; make sure no personal browsing content is
-   visible in it.
-5. **Version.** The manifest is at `0.1.0`. Any resubmission must increment it.
-6. **Package root.** The extension root is `src/`, the folder holding `manifest.json` — the uploaded
-   ZIP must be zipped from there, not from `src/extension/`.
-7. **Consistency check.** If the technique's numbers (10 px, 34 px, 250 ms) change after the pilot,
-   the detailed description's "10 pixels" and "quarter of a second" must change with them.
+Step-by-step submission: `docs/pipeline/GO-LIVE.md`.

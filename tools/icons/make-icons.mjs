@@ -21,8 +21,9 @@
  * paints its keyline outset first, then its own colour on top, exactly as the
  * lab's `seg` / `dot` / `tri` helpers do.
  *
- * PNGs are built by hand: IHDR / IDAT / IEND chunks, CRC-32 computed here,
- * pixel data compressed with Node's built-in `zlib`. No image library.
+ * PNGs are built by hand by the shared `png.mjs` helper (IHDR / IDAT / IEND,
+ * CRC-32, Node's built-in `zlib`). No image library. The mark's palette and
+ * geometry are exported so `make-promo.mjs` draws the identical S1 mark.
  *
  * The output is deterministic: the artwork is a pure function of the size, so
  * re-running the script reproduces byte-identical files.
@@ -32,10 +33,10 @@
  *   node tools/icons/make-icons.mjs --verify   verify the existing files only
  */
 
-import { deflateSync, inflateSync } from 'node:zlib';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { decodeRGBA, encodePNG, verifyPNG } from './png.mjs';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const OUTPUT_DIR = join(PROJECT_ROOT, 'src', 'icons');
@@ -53,7 +54,7 @@ const USER_SPACE = 128;
  * "S1 mint" palette, copied from `GR.mint` in `docs/pipeline/icon-lab.html`.
  * @type {{ ground: string, keyline: string, beam: string, arms: string[] }}
  */
-const PALETTE = {
+export const PALETTE = {
   ground: '#2de0a5',
   keyline: '#0d2019',
   beam: '#ffffff',
@@ -92,7 +93,7 @@ const CORNER_RADIUS = 27;
  * The two pieces of artwork. Angles are degrees about the horizontal, positive
  * downwards (canvas convention), so `-spread` points up and to the right.
  */
-const ARTWORK = {
+export const ARTWORK = {
   full: {
     keylineWidth: 9,
     beam: { from: [14, 104], to: [40, 82], width: 13 },
@@ -192,7 +193,7 @@ function triangleOp(centre, size, keylineWidth) {
  * @param {'full' | 'simplified'} variant which artwork to build
  * @returns {object[]} draw operations, back to front
  */
-function buildDrawList(variant) {
+export function buildDrawList(variant) {
   const art = ARTWORK[variant];
   const kw = art.keylineWidth;
   const ops = [];
@@ -241,7 +242,7 @@ function buildDrawList(variant) {
  * @param {number[]} b segment end `[x, y]`
  * @returns {number} distance in user-space units
  */
-function distanceToSegment(px, py, a, b) {
+export function distanceToSegment(px, py, a, b) {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   const lengthSquared = dx * dx + dy * dy;
@@ -314,7 +315,7 @@ function insideGround(px, py) {
  * @param {number} py sample y
  * @returns {number[] | null} the colour painted here, or null for no coverage
  */
-function colourAt(op, px, py) {
+export function colourAt(op, px, py) {
   if (op.kind === 'triangle') {
     const d = triangleSignedDistance(px, py, op.points);
     if (d <= 0) return op.colour;
@@ -379,190 +380,8 @@ function renderRGBA(size) {
 }
 
 /* ------------------------------------------------------------------ *
- * PNG container — built by hand
- * ------------------------------------------------------------------ */
-
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-/** Standard PNG/zlib CRC-32 table, built once. */
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n += 1) {
-    let c = n;
-    for (let k = 0; k < 8; k += 1) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
-/**
- * CRC-32 of a buffer, per the PNG specification.
- * @param {Buffer} buffer bytes to checksum
- * @returns {number} unsigned 32-bit CRC
- */
-function crc32(buffer) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buffer.length; i += 1) {
-    c = CRC_TABLE[(c ^ buffer[i]) & 0xff] ^ (c >>> 8);
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-/**
- * Build one PNG chunk: length, type, data, CRC of (type + data).
- * @param {string} type four-character chunk type
- * @param {Buffer} data chunk payload
- * @returns {Buffer} the framed chunk
- */
-function chunk(type, data) {
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length, 0);
-  const typeAndData = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(typeAndData), 0);
-  return Buffer.concat([length, typeAndData, crc]);
-}
-
-/**
- * Encode RGBA pixels as a PNG file (8-bit, colour type 6, no interlace).
- * @param {number} size edge length in pixels
- * @param {Buffer} pixels `size * size * 4` RGBA bytes
- * @returns {Buffer} complete PNG file bytes
- */
-function encodePNG(size, pixels) {
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0); // width
-  ihdr.writeUInt32BE(size, 4); // height
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // colour type: truecolour with alpha
-  ihdr[10] = 0; // compression: deflate
-  ihdr[11] = 0; // filter method: adaptive
-  ihdr[12] = 0; // interlace: none
-
-  const stride = size * 4;
-  const raw = Buffer.alloc((stride + 1) * size);
-  for (let y = 0; y < size; y += 1) {
-    raw[y * (stride + 1)] = 0; // filter type 0 (None) on every scanline
-    pixels.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
-  }
-
-  return Buffer.concat([
-    PNG_SIGNATURE,
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
-
-/* ------------------------------------------------------------------ *
- * Verification — re-read each file and parse it back
- * ------------------------------------------------------------------ */
-
-/**
- * Re-read a written PNG, walk its chunks, validate every CRC and read IHDR.
- * @param {string} file absolute path to the PNG
- * @param {number} expectedSize the width and height the file must declare
- * @returns {{ ok: boolean, detail: string, bytes?: Buffer, idat?: Buffer }}
- *   verdict, a printable summary, and the raw bytes for pixel decoding
- */
-function verifyPNG(file, expectedSize) {
-  let bytes;
-  try {
-    bytes = readFileSync(file);
-  } catch (error) {
-    return { ok: false, detail: `unreadable: ${error.message}` };
-  }
-  if (!bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
-    return { ok: false, detail: 'bad PNG signature' };
-  }
-
-  const chunks = [];
-  const idatParts = [];
-  let header = null;
-  let offset = 8;
-  while (offset < bytes.length) {
-    if (offset + 8 > bytes.length) return { ok: false, detail: 'truncated chunk header' };
-    const length = bytes.readUInt32BE(offset);
-    const type = bytes.toString('ascii', offset + 4, offset + 8);
-    const dataStart = offset + 8;
-    const dataEnd = dataStart + length;
-    if (dataEnd + 4 > bytes.length) return { ok: false, detail: `truncated ${type} chunk` };
-    const declared = bytes.readUInt32BE(dataEnd);
-    const actual = crc32(bytes.subarray(offset + 4, dataEnd));
-    if (declared !== actual) {
-      return { ok: false, detail: `${type} CRC mismatch (declared ${declared}, computed ${actual})` };
-    }
-    if (type === 'IHDR') {
-      header = {
-        width: bytes.readUInt32BE(dataStart),
-        height: bytes.readUInt32BE(dataStart + 4),
-        bitDepth: bytes[dataStart + 8],
-        colourType: bytes[dataStart + 9],
-      };
-    }
-    if (type === 'IDAT') idatParts.push(bytes.subarray(dataStart, dataEnd));
-    chunks.push(type);
-    offset = dataEnd + 4;
-    if (type === 'IEND') break;
-  }
-
-  if (!header) return { ok: false, detail: 'no IHDR chunk' };
-  if (chunks[0] !== 'IHDR') return { ok: false, detail: 'IHDR is not the first chunk' };
-  if (chunks[chunks.length - 1] !== 'IEND') return { ok: false, detail: 'no IEND chunk' };
-  if (!chunks.includes('IDAT')) return { ok: false, detail: 'no IDAT chunk' };
-  if (header.width !== expectedSize || header.height !== expectedSize) {
-    return {
-      ok: false,
-      detail: `IHDR says ${header.width}x${header.height}, expected ${expectedSize}x${expectedSize}`,
-    };
-  }
-
-  const detail =
-    `IHDR ${header.width}x${header.height}, bit depth ${header.bitDepth}, ` +
-    `colour type ${header.colourType} · chunks ${chunks.join('+')} · ` +
-    `${chunks.length} CRCs OK · ${bytes.length} bytes`;
-  return { ok: true, detail, bytes, idat: Buffer.concat(idatParts), header };
-}
-
-/* ------------------------------------------------------------------ *
  * Artwork check — decode the IDAT back and look at the pixels
  * ------------------------------------------------------------------ */
-
-/**
- * Inflate and un-filter an IDAT stream into RGBA pixels.
- * @param {Buffer} idat the concatenated IDAT payloads
- * @param {number} size edge length in pixels
- * @returns {Buffer} `size * size * 4` RGBA bytes
- */
-function decodeRGBA(idat, size) {
-  const raw = inflateSync(idat);
-  const stride = size * 4;
-  const out = Buffer.alloc(stride * size);
-  for (let y = 0; y < size; y += 1) {
-    const filter = raw[y * (stride + 1)];
-    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
-    for (let i = 0; i < stride; i += 1) {
-      const a = i >= 4 ? out[y * stride + i - 4] : 0;
-      const b = y > 0 ? out[(y - 1) * stride + i] : 0;
-      const c = i >= 4 && y > 0 ? out[(y - 1) * stride + i - 4] : 0;
-      let value = line[i];
-      if (filter === 1) value += a;
-      else if (filter === 2) value += b;
-      else if (filter === 3) value += Math.floor((a + b) / 2);
-      else if (filter === 4) {
-        const p = a + b - c;
-        const pa = Math.abs(p - a);
-        const pb = Math.abs(p - b);
-        const pc = Math.abs(p - c);
-        value += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      }
-      out[y * stride + i] = value & 0xff;
-    }
-  }
-  return out;
-}
 
 /** The palette entries the decoder classifies pixels against. */
 const NAMED_COLOURS = [
@@ -638,7 +457,7 @@ function near(pixel, colour, tolerance = 18) {
  * @returns {{ ok: boolean, lines: string[] }} verdict and printable findings
  */
 function inspectArtwork(idat, size) {
-  const pixels = decodeRGBA(idat, size);
+  const pixels = decodeRGBA(idat, size, size);
   const counts = countColours(pixels, size);
   const lines = [];
   let ok = true;
@@ -773,7 +592,7 @@ function inspectArtwork(idat, size) {
  * @param {number[]} colour `[r, g, b]`, each 0…255
  * @returns {number} relative luminance, 0…1
  */
-function relativeLuminance(colour) {
+export function relativeLuminance(colour) {
   const [r, g, b] = colour.map((channel) => {
     const c = channel / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
@@ -787,7 +606,7 @@ function relativeLuminance(colour) {
  * @param {number[]} b `[r, g, b]`
  * @returns {number} contrast ratio, 1…21
  */
-function contrastRatio(a, b) {
+export function contrastRatio(a, b) {
   const la = relativeLuminance(a);
   const lb = relativeLuminance(b);
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
@@ -823,7 +642,7 @@ function main() {
     mkdirSync(OUTPUT_DIR, { recursive: true });
     for (const size of SIZES) {
       const file = join(OUTPUT_DIR, `icon${size}.png`);
-      writeFileSync(file, encodePNG(size, renderRGBA(size)));
+      writeFileSync(file, encodePNG(size, size, renderRGBA(size)));
       process.stdout.write(
         `icons: wrote ${relative(PROJECT_ROOT, file).split(sep).join('/')} ` +
           `(${VARIANT_FOR_SIZE[size]} artwork)\n`,
@@ -835,7 +654,7 @@ function main() {
   for (const size of SIZES) {
     const file = join(OUTPUT_DIR, `icon${size}.png`);
     const name = relative(PROJECT_ROOT, file).split(sep).join('/');
-    const { ok, detail, idat } = verifyPNG(file, size);
+    const { ok, detail, idat } = verifyPNG(file, size, size);
     if (!ok) failures += 1;
     process.stdout.write(`icons: ${ok ? 'OK  ' : 'FAIL'} ${name} — ${detail}\n`);
     if (!ok) continue;
@@ -854,4 +673,5 @@ function main() {
   process.stdout.write(`icons: ${SIZES.length} of ${SIZES.length} verified\n`);
 }
 
-main();
+// Run only when invoked directly, so make-promo.mjs can import the artwork.
+if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) main();
