@@ -427,3 +427,10 @@ the stale-tab check. Until it passes, FR-21's browser evidence describes the pre
 live sites including Wikipedia and stackoverflow.com, after W-T19/W-T20. One cosmetic defect was found. With the
 press near a viewport edge, guide plates render partly or wholly off-screen: on Stack Overflow the `U` plate was
 hidden and `U,R` was half-clipped. Being fixed extension-side in W-T21. The testbed guide is unchanged.
+
+**Update 2026-09-23, 13:43 — W-T21 confirmed in a real browser.** Loaded unpacked from `src/` on
+stackoverflow.com, with the press near the top of the viewport. All six page plates are fully visible, and
+`U` / `U,R` are nudged below the top edge; the arms stay as drawn, per design. The earlier "still clips"
+report was a stale build: the card had been loaded from a folder unzipped before W-T21, and reloading it
+re-read that folder. **Lesson: during development, load unpacked from `src/`. Load the unzipped current
+`dist/` ZIP once, as the final pre-submission check.**
