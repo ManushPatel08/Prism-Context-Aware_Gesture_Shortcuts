@@ -22,6 +22,10 @@
  * ~150 px wide, and 45 characters there would be ~3 px per glyph — illegible.
  * The Store guidance is to avoid excessive text on promo tiles.
  *
+ * The file is written as PNG colour type 2 (8-bit RGB, 24-bit, no alpha
+ * channel): the Chrome Web Store dashboard accepts promo tiles only as "JPEG or
+ * 24-bit PNG (no alpha)". Any alpha is composited onto the mint ground first.
+ *
  * Output is deterministic: the tile is a pure function of the constants below.
  *
  * Usage:
@@ -32,7 +36,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decodeRGBA, encodePNG, verifyPNG } from './png.mjs';
+import { COLOUR_TYPE, decodeRGB, encodePNG, verifyPNG } from './png.mjs';
 import {
   PALETTE,
   buildDrawList,
@@ -245,7 +249,8 @@ function sampleColour(px, py) {
 }
 
 /**
- * Render the tile as opaque 8-bit RGBA with 8 x 8 supersampling.
+ * Render the tile as 8-bit RGBA with 8 x 8 supersampling (alpha is 255
+ * everywhere today; `flattenOntoGround` removes it before encoding).
  * @returns {Buffer} `WIDTH * HEIGHT * 4` bytes
  */
 function renderRGBA() {
@@ -273,6 +278,22 @@ function renderRGBA() {
     }
   }
   return pixels;
+}
+
+/**
+ * Flatten RGBA onto the mint ground and drop the alpha channel.
+ * @param {Buffer} rgba `WIDTH * HEIGHT * 4` RGBA bytes
+ * @returns {Buffer} `WIDTH * HEIGHT * 3` RGB bytes
+ */
+function flattenOntoGround(rgba) {
+  const out = Buffer.alloc(WIDTH * HEIGHT * 3);
+  for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+    const alpha = rgba[i + 3] / 255;
+    for (let k = 0; k < 3; k += 1) {
+      out[j + k] = Math.round(rgba[i + k] * alpha + GROUND[k] * (1 - alpha));
+    }
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ *
@@ -314,11 +335,21 @@ function countIn(pixels, colour, x0, x1) {
 /**
  * Decode the tile and assert the artwork rendered.
  * @param {Buffer} idat concatenated IDAT payloads
+ * @param {{ bitDepth: number, colourType: number }} header the file's IHDR fields
  * @returns {{ ok: boolean, lines: string[] }} verdict and findings
  */
-function inspectTile(idat) {
-  const pixels = decodeRGBA(idat, WIDTH, HEIGHT);
+function inspectTile(idat, header) {
   const lines = [];
+  const noAlpha = header.bitDepth === 8 && header.colourType === COLOUR_TYPE.RGB;
+  lines.push(
+    `      ${noAlpha ? 'ok  ' : 'FAIL'} ${'24-bit PNG, no alpha'.padEnd(28)} ` +
+      `bit depth ${header.bitDepth}, colour type ${header.colourType} (Store needs 8 / 2)`,
+  );
+  if (!noAlpha) return { ok: false, lines };
+  // Expand to RGBA (alpha 255) so the checks below keep 4-byte pixel offsets.
+  const rgb = decodeRGB(idat, WIDTH, HEIGHT);
+  const pixels = Buffer.alloc(WIDTH * HEIGHT * 4, 255);
+  for (let i = 0, j = 0; j < rgb.length; i += 4, j += 3) rgb.copy(pixels, i, j, j + 3);
   let ok = true;
   const check = (label, pass, detail) => {
     if (!pass) ok = false;
@@ -326,10 +357,6 @@ function inspectTile(idat) {
   };
   const at = (x, y) => (y * WIDTH + x) * 4;
   const half = WIDTH / 2;
-
-  let opaque = true;
-  for (let i = 3; i < pixels.length; i += 4) if (pixels[i] !== 255) opaque = false;
-  check('fully opaque', opaque, 'every alpha = 255');
 
   const probes = [[2, 2], [WIDTH - 3, 2], [2, HEIGHT - 3], [WIDTH - 3, HEIGHT - 3], [half, 2], [half, HEIGHT - 3]];
   const mint = probes.filter(([x, y]) => near(pixels, at(x, y), GROUND, 2)).length;
@@ -423,16 +450,16 @@ function main() {
   const name = relative(PROJECT_ROOT, OUTPUT_FILE).split(sep).join('/');
   if (!process.argv.includes('--verify')) {
     mkdirSync(dirname(OUTPUT_FILE), { recursive: true });
-    writeFileSync(OUTPUT_FILE, encodePNG(WIDTH, HEIGHT, renderRGBA()));
+    writeFileSync(OUTPUT_FILE, encodePNG(WIDTH, HEIGHT, flattenOntoGround(renderRGBA()), { colourType: COLOUR_TYPE.RGB }));
     process.stdout.write(`promo: wrote ${name}\n`);
   }
-  const { ok, detail, idat } = verifyPNG(OUTPUT_FILE, WIDTH, HEIGHT);
+  const { ok, detail, idat, header } = verifyPNG(OUTPUT_FILE, WIDTH, HEIGHT);
   process.stdout.write(`promo: ${ok ? 'OK  ' : 'FAIL'} ${name} — ${detail}\n`);
   if (!ok) {
     process.exitCode = 1;
     return;
   }
-  const tile = inspectTile(idat);
+  const tile = inspectTile(idat, header);
   process.stdout.write(`${tile.lines.join('\n')}\n`);
   if (!tile.ok) {
     process.stderr.write('\npromo: artwork checks failed\n');

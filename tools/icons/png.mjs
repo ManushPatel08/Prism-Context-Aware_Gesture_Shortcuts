@@ -53,24 +53,40 @@ function chunk(type, data) {
   return Buffer.concat([length, typeAndData, crc]);
 }
 
+/** PNG colour types this encoder writes, with their bytes per 8-bit pixel. */
+export const COLOUR_TYPE = Object.freeze({ RGB: 2, RGBA: 6 });
+const CHANNELS = { [COLOUR_TYPE.RGB]: 3, [COLOUR_TYPE.RGBA]: 4 };
+
 /**
- * Encode RGBA pixels as a PNG file (8-bit, colour type 6, no interlace).
+ * Encode pixels as an 8-bit, non-interlaced PNG file.
+ *
+ * Colour type 6 (RGBA, the default) keeps an alpha channel — the extension
+ * icons need it for their transparent corners. Colour type 2 (RGB, 24-bit)
+ * has no alpha channel at all — what the Chrome Web Store requires for promo
+ * tiles and screenshots ("JPEG or 24-bit PNG (no alpha)").
  * @param {number} width width in pixels
  * @param {number} height height in pixels
- * @param {Buffer} pixels `width * height * 4` RGBA bytes, row-major
+ * @param {Buffer} pixels `width * height * channels` bytes, row-major
+ *   (4 per pixel for RGBA, 3 per pixel for RGB)
+ * @param {{ colourType?: number }} [options] `COLOUR_TYPE.RGBA` (default) or `COLOUR_TYPE.RGB`
  * @returns {Buffer} complete PNG file bytes
  */
-export function encodePNG(width, height, pixels) {
+export function encodePNG(width, height, pixels, { colourType = COLOUR_TYPE.RGBA } = {}) {
+  const channels = CHANNELS[colourType];
+  if (!channels) throw new Error(`unsupported colour type ${colourType}`);
+  if (pixels.length !== width * height * channels) {
+    throw new Error(`expected ${width * height * channels} pixel bytes, got ${pixels.length}`);
+  }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // colour type: truecolour with alpha
+  ihdr[9] = colourType; // 2 = truecolour, 6 = truecolour with alpha
   ihdr[10] = 0; // compression: deflate
   ihdr[11] = 0; // filter method: adaptive
   ihdr[12] = 0; // interlace: none
 
-  const stride = width * 4;
+  const stride = width * channels;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y += 1) {
     raw[y * (stride + 1)] = 0; // filter type 0 (None) on every scanline
@@ -162,16 +178,39 @@ export function verifyPNG(file, expectedWidth, expectedHeight) {
  * @returns {Buffer} `width * height * 4` RGBA bytes
  */
 export function decodeRGBA(idat, width, height) {
+  return decodePixels(idat, width, height, 4);
+}
+
+/**
+ * Inflate and un-filter an 8-bit RGB (colour type 2) IDAT stream into pixels.
+ * @param {Buffer} idat the concatenated IDAT payloads
+ * @param {number} width width in pixels
+ * @param {number} height height in pixels
+ * @returns {Buffer} `width * height * 3` RGB bytes
+ */
+export function decodeRGB(idat, width, height) {
+  return decodePixels(idat, width, height, 3);
+}
+
+/**
+ * Inflate and un-filter an 8-bit IDAT stream with a given bytes-per-pixel.
+ * @param {Buffer} idat the concatenated IDAT payloads
+ * @param {number} width width in pixels
+ * @param {number} height height in pixels
+ * @param {number} bpp bytes per pixel (3 for RGB, 4 for RGBA)
+ * @returns {Buffer} `width * height * bpp` bytes
+ */
+function decodePixels(idat, width, height, bpp) {
   const raw = inflateSync(idat);
-  const stride = width * 4;
+  const stride = width * bpp;
   const out = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y += 1) {
     const filter = raw[y * (stride + 1)];
     const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let i = 0; i < stride; i += 1) {
-      const a = i >= 4 ? out[y * stride + i - 4] : 0;
+      const a = i >= bpp ? out[y * stride + i - bpp] : 0;
       const b = y > 0 ? out[(y - 1) * stride + i] : 0;
-      const c = i >= 4 && y > 0 ? out[(y - 1) * stride + i - 4] : 0;
+      const c = i >= bpp && y > 0 ? out[(y - 1) * stride + i - bpp] : 0;
       let value = line[i];
       if (filter === 1) value += a;
       else if (filter === 2) value += b;
