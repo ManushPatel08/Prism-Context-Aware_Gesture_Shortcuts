@@ -56,7 +56,7 @@ The Store needs **at least one 1280×800** (or 640×400) image. It should show t
 | Field | What to enter |
 |---|---|
 | Description | §3 of `STORE-LISTING.md` (the detailed description) |
-| Category | **Productivity** (there is also *Workflow & planning*; Productivity fits best) |
+| Category | **Tools** (listed under the *Productivity* group heading, which itself is not selectable) |
 | Language | English |
 | Store icon (128×128) | `src\icons\icon128.png` |
 | Screenshots | your 1280×800 image(s) from step 3 |
