@@ -1,0 +1,137 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PRISM — round 6: white in, colour out, sticker</title>
+<style>
+  :root { color-scheme: dark; }
+  body { background:#101218; color:#e8eaf0; font:14px/1.5 system-ui,sans-serif; margin:0; padding:22px 26px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  p.sub { margin:0 0 18px; color:#8a90a2; font-size:13px; }
+  h3 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:#79809a;
+       margin:22px 0 10px; border-top:1px solid #262b35; padding-top:14px; }
+  .row { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .cand { background:#1a1d25; border:1px solid #292e39; border-radius:10px; padding:12px; width:190px; }
+  .cand h2 { font-size:12.5px; margin:0 0 2px; color:#fff; }
+  .cand .note { font-size:10.5px; color:#838a9b; margin:0 0 9px; min-height:40px; }
+  .sizes { display:flex; align-items:flex-end; gap:10px; }
+  .lbl { font-size:10px; color:#6b7285; text-align:center; margin-top:4px; }
+  canvas { image-rendering:pixelated; display:block; border-radius:4px; }
+  .big{width:90px;height:90px} .mid{width:44px;height:44px} .sml{width:16px;height:16px}
+  .strip { margin-top:22px; padding:11px 14px; background:#1a1d25; border:1px solid #292e39;
+           border-radius:8px; display:flex; align-items:center; gap:13px; flex-wrap:wrap; }
+  .strip span { font-size:11px; color:#838a9b; }
+</style>
+<h1>PRISM — round 6: white light in, colour out · sticker treatment</h1>
+<p class="sub">P2's terminals + P4's nodes + P5's dispersion. <strong>The incoming beam is always white</strong> —
+that is what makes the output read as dispersed light rather than as decorative arms.
+All sticker: heavy dark keyline on every shape.</p>
+
+<div id="out"></div>
+<div class="strip"><span>16 px on browser grey:</span>
+  <div id="strip16" style="display:flex;gap:9px;background:#3c4043;padding:7px 11px;border-radius:6px;"></div>
+</div>
+
+<script>
+const W='#fff';
+function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);
+  c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath();}
+function ground(c,g){c.fillStyle=g;rr(c,0,0,128,128,27);c.fill();}
+function tri(c,cx,cy,s,k,kw){ const p=()=>{c.beginPath();
+    c.moveTo(cx,cy-s*0.64);c.lineTo(cx+s*0.58,cy+s*0.5);c.lineTo(cx-s*0.58,cy+s*0.5);c.closePath();};
+  c.lineJoin='round'; c.strokeStyle=k;c.lineWidth=kw;p();c.stroke(); c.fillStyle=W;p();c.fill(); }
+function seg(c,x1,y1,x2,y2,w,col,k,kw){ c.lineCap='round';
+  c.strokeStyle=k;c.lineWidth=w+kw;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();
+  c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke(); }
+function dot(c,x,y,r,col,k,kw){ c.fillStyle=k;c.beginPath();c.arc(x,y,r+kw/2,0,7);c.fill();
+  c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,7);c.fill(); }
+
+// palettes that survive on each ground
+const GR={
+  mint:   {g:'#2de0a5', k:'#0d2019', arms:['#ff5d5d','#ffd166','#4d7cff']},
+  coral:  {g:'#ff7a5c', k:'#2a0e08', arms:['#ffd166','#2de0a5','#4d7cff']},
+  blue:   {g:'#4d7cff', k:'#06102e', arms:['#ffd166','#ff6b8b','#2de0a5']},
+  amber:  {g:'#ffc247', k:'#2a1c04', arms:['#ff5d5d','#4d7cff','#2de0a5']},
+};
+
+const NOTE={};
+const G={
+
+'S1 · fan + terminals': (c,o)=>{ NOTE.S1='White beam enters low-left, prism, three coloured arms each ending at a command node.';
+  const {k,arms}=o, kw=o.sm?10:9, sm=o.sm;
+  ground(c,o.g);
+  seg(c, sm?16:14, sm?100:104, sm?40:40, sm?80:82, sm?17:13, W, k, kw);
+  if(!sm) dot(c,14,104,8,W,k,kw);
+  tri(c, sm?58:58, sm?62:62, sm?48:40, k, kw);
+  const fx= sm?78:74, fy= sm?62:62;
+  const use = sm ? [arms[0],arms[2]] : arms;
+  const spread = sm?26:34, n=use.length, st=n>1?spread*2/(n-1):0;
+  use.forEach((col,i)=>{ const a=(-spread+i*st)*Math.PI/180;
+    const ex=fx+Math.cos(a)*(sm?30:32), ey=fy+Math.sin(a)*(sm?30:32);
+    seg(c,fx,fy,ex,ey, sm?15:11, col,k,kw);
+    dot(c, fx+Math.cos(a)*(sm?40:44), fy+Math.sin(a)*(sm?40:44), sm?10:8, col,k,kw); }); },
+
+'S2 · radial + terminals': (c,o)=>{ NOTE.S2='Prism at the centre. Arms leave up, right and down; the white beam arrives from below-left.';
+  const {k,arms}=o, kw=o.sm?10:9, sm=o.sm, cx=64, cy=64;
+  ground(c,o.g);
+  seg(c, sm?14:12, sm?106:108, sm?38:38, sm?84:86, sm?17:13, W, k, kw);
+  if(!sm) dot(c,12,108,8,W,k,kw);
+  const dirs = sm ? [[0,-1,arms[0]],[1,0,arms[1]]] : [[0,-1,arms[0]],[1,0,arms[1]],[0,1,arms[2]]];
+  dirs.forEach(([dx,dy,col])=>{
+    seg(c,cx+dx*26,cy+dy*26, cx+dx*(sm?46:44), cy+dy*(sm?46:44), sm?16:12, col,k,kw);
+    dot(c,cx+dx*(sm?56:54), cy+dy*(sm?56:54), sm?10:8, col,k,kw); });
+  tri(c,cx,cy, sm?44:36, k,kw); },
+
+'S3 · trie, two levels': (c,o)=>{ NOTE.S3='The light branches, then branches again — the direction trie, with nodes at the leaves.';
+  const {k,arms}=o, kw=o.sm?10:9, sm=o.sm;
+  ground(c,o.g);
+  seg(c, sm?16:12, sm?64:64, sm?36:32, sm?64:64, sm?17:12, W, k, kw);
+  tri(c, sm?56:52, 64, sm?48:38, k,kw);
+  if(sm){ seg(c,74,60,104,38,15,arms[0],k,kw); dot(c,110,34,10,arms[0],k,kw);
+          seg(c,74,68,104,92,15,arms[2],k,kw); dot(c,110,96,10,arms[2],k,kw); }
+  else{
+    seg(c,68,64,90,44,11,arms[0],k,kw); seg(c,68,64,90,84,11,arms[2],k,kw);
+    seg(c,90,44,110,32,9,arms[0],k,kw); dot(c,114,28,7,arms[0],k,kw);
+    seg(c,90,44,110,56,9,arms[1],k,kw); dot(c,114,60,7,arms[1],k,kw);
+    seg(c,90,84,110,96,9,arms[2],k,kw); dot(c,114,100,7,arms[2],k,kw);
+  } },
+
+'S4 · full cross + beam': (c,o)=>{ NOTE.S4='All four directions with nodes, prism at the press point, white stroke arriving diagonally.';
+  const {k,arms}=o, kw=o.sm?10:9, sm=o.sm, cx=64,cy=64;
+  ground(c,o.g);
+  const four=[[0,-1,arms[0]],[1,0,arms[1]],[0,1,arms[2]],[-1,0,W]];
+  (sm?[four[0],four[1]]:four).forEach(([dx,dy,col])=>{
+    seg(c,cx+dx*26,cy+dy*26,cx+dx*(sm?46:46),cy+dy*(sm?46:46), sm?16:12, col,k,kw);
+    dot(c,cx+dx*(sm?56:56),cy+dy*(sm?56:56), sm?10:8, col,k,kw); });
+  tri(c,cx,cy, sm?44:36, k,kw); },
+};
+
+function render(name,px,pal){const cv=document.createElement('canvas');cv.width=px;cv.height=px;
+  const c=cv.getContext('2d');c.scale(px/128,px/128);
+  G[name](c,Object.assign({},pal,{sm:px<=16}));return cv;}
+
+const out=document.getElementById('out'), s16=document.getElementById('strip16');
+function block(title,items){
+  const h=document.createElement('h3');h.textContent=title;out.appendChild(h);
+  const row=document.createElement('div');row.className='row';
+  items.forEach(([name,pal,label])=>{
+    render(name,8,pal);
+    const card=document.createElement('div');card.className='cand';
+    card.innerHTML=`<h2>${label||name}</h2><p class="note">${NOTE[name.split(' ')[0]]||''}</p>`;
+    const sizes=document.createElement('div');sizes.className='sizes';
+    [[128,'big','90'],[44,'mid','44'],[16,'sml','16 ★']].forEach(([px,cls,lbl])=>{
+      const wr=document.createElement('div');const cv=render(name,px,pal);cv.className=cls;wr.appendChild(cv);
+      const l=document.createElement('div');l.className='lbl';l.textContent=lbl+' px';wr.appendChild(l);
+      sizes.appendChild(wr);});
+    card.appendChild(sizes);row.appendChild(card);
+    const s=render(name,16,pal);s.style.width='16px';s.style.height='16px';s16.appendChild(s);});
+  out.appendChild(row);
+}
+block('geometry — all on mint, judge the shape',
+  Object.keys(G).map(n=>[n,GR.mint]));
+block('S1 in four sticker grounds',
+  [['S1 · fan + terminals',GR.mint,'S1 mint'],['S1 · fan + terminals',GR.coral,'S1 coral'],
+   ['S1 · fan + terminals',GR.blue,'S1 blue'],['S1 · fan + terminals',GR.amber,'S1 amber']]);
+block('S2 in four sticker grounds',
+  [['S2 · radial + terminals',GR.mint,'S2 mint'],['S2 · radial + terminals',GR.coral,'S2 coral'],
+   ['S2 · radial + terminals',GR.blue,'S2 blue'],['S2 · radial + terminals',GR.amber,'S2 amber']]);
+window.GR=GR; window.exportPNG=(n,px,g)=>render(n,px,GR[g||'mint']).toDataURL('image/png');
+</script>

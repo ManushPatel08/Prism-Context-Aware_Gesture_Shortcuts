@@ -168,17 +168,30 @@
 
 **Goal:** Full statistical analysis of the interaction effect, the final write-up and demo, and — only if on schedule — the extension demonstrator.
 
-**Deliverables:** Repeated-measures ANOVA with the vocabulary × guidance interaction tested · final report · final demo (testbed; extension if built) · completed VRM with all statuses updated.
+**Deliverables:** Repeated-measures ANOVA with the vocabulary × guidance interaction tested · final report · final demo (testbed; extension if built) · **Chrome Web Store submission of the extension (see note below)** · completed VRM with all statuses updated.
 
-**Tasks (≈ 23 h):**
+**Tasks (≈ 25 h):**
 
 | Task | Effort |
 |---|---|
+| **Chrome Web Store submission — scheduled first in this phase, not last.** Package `src/` as a ZIP, complete the listing, permission justifications and privacy-practices answers, upload, submit (see note below for the artefact checklist and why the ordering matters) | 2 h |
 | Repeated-measures ANOVA (accuracy, selection time, error rate, RTLX); interaction effect tested; per-command accuracy breakdown to *measure* the vocabulary ceiling rather than assume it; figures | 5 h |
 | Final write-up: framing (feedforward as enabling mechanism, not training wheel), method, results, honest limitations | 8 h |
 | Final demo preparation and rehearsal | 3 h |
 | Extension demonstrator (MV3 wrapper, user-defined gestures, collision warning) — first candidate for cut | 5 h |
 | Close out VRM statuses; package deliverables | 2 h |
+
+**Note — Chrome Web Store submission (amendment, 2026-09-22, student-approved).** The extension is no longer a demonstration-only build loaded unpacked by the author: it is also publicly distributed, and **submitting it to the Chrome Web Store is a Phase 6 deliverable of this plan** (see `SRS.md` §3.5, reworded the same day). A developer account has been purchased, so nothing on the account side blocks submission. What the submission needs, and where each artefact stands:
+
+- **Icons at 16 / 32 / 48 / 128 px — done.** Present in `src/icons/` and keyed in `src/manifest.json`.
+- **Privacy policy at a public URL — drafted, not yet hosted.** The text is `docs/extension/PRIVACY.md`; the developer dashboard requires a public URL, not a repository path, so it must be published as a page before submission.
+- **Per-permission justifications — drafted.** `docs/extension/STORE-LISTING.md` §5 covers `bookmarks`, `storage` and the broad `http://*/*` content-script match, alongside the listing copy in §§1–4 and the privacy-practices answers in §6.
+- **Screenshots — still owed by the student.** At least one 1280 × 800 or 640 × 400 capture, the obvious one being the guide bloomed over a real page, with no personal browsing content visible.
+- **Packaged ZIP of `src/`** — zipped from `src/`, the folder that directly contains `manifest.json`, not from `src/extension/`.
+
+**This work item runs early in Phase 6, not at the end.** The content script matches `http://*/*`, and broad host access puts the item into Chrome's in-depth review queue: review is measured in days and **runs to weeks**, and a rejection or a clarification request on the permission justification restarts the clock, so there must be room for at least two cycles (`STORE-LISTING.md` §7). Scheduling the submission last would put a deliverable behind a queue this project cannot shorten, in the shortest phase of the plan.
+
+**The milestone the schedule depends on is submission, not approval.** Approval is Google's decision on Google's timetable and cannot be evidenced on demand; submission can be, on the day it happens — a submitted item in the developer dashboard with every required field populated and the package uploaded. Phase 6 therefore exits on a completed submission, and no part of the plan is allowed to wait on an approval date. This is the lesson of the NFR-08 narrowing of 2026-09-21: an acceptance criterion whose evidence depends on something outside the project's control cannot be closed by the project. For the same reason **this amendment adds no requirement — no new FR, no new NFR — and `VRM.md` is untouched at 34 rows**; FR-21…FR-23 already passed in a browser on 2026-09-22 (`VERIFICATION-EXT.md` §4.4), and the SRS change is a priority raise (`Could` → `Should`), which the VRM does not record. The published build differs from the verified build in **metadata only** — icons, description, version 1.0.0 — so that verification still describes what ships. The scope-cut list below is left as written but is moot for cuts 1 and 2: FR-21…FR-23 are built and passed, and a passed, published feature is not a live candidate for cutting.
 
 **Entry criteria:** Phase 5 exit met (all study data in hand).
 **Exit criteria:** Report and demo delivered by Fri Dec 4; VRM statuses final; Could-priority rows either verified or formally cut with the cut recorded.
@@ -209,12 +222,12 @@ The critical path is **trigger pilot → gesture engine → testbed with logging
 
 ## Scope-Cut List
 
-If behind schedule, cut in this order (Could-priority FRs first):
+If behind schedule, cut in this order (lowest-priority FRs first):
 
 | Order | Cut | Requirements dropped | Saves | Consequence |
 |---|---|---|---|---|
-| 1 | User-defined gestures + collision warning | FR-22, FR-23 | ≈ 3 h | Extension demo loses customization; study untouched |
-| 2 | Extension demonstrator entirely | FR-21 (with FR-22, FR-23) | ≈ 5 h total | Demo runs in the testbed instead of live pages; study untouched |
+| 1 — **no longer available (2026-09-22)** | User-defined gestures + collision warning | FR-22, FR-23 | ≈ 3 h | Extension demo loses customization; study untouched. **Kept for the record only: built, verified in a browser on 2026-09-22 and being published, so it is no longer a live candidate for cutting.** |
+| 2 — **no longer available (2026-09-22)** | Extension demonstrator entirely | FR-21 (with FR-22, FR-23) | ≈ 5 h total | Demo runs in the testbed instead of live pages; study untouched. **Kept for the record only: built, verified in a browser on 2026-09-22 and being published, so it is no longer a live candidate for cutting.** |
 | 3 | Latin-square automation — fall back to a manually administered ordering sheet | FR-20 | ≈ 2 h | Counterbalancing preserved by hand; small added experimenter burden |
 | 4 | In-testbed NASA-TLX — fall back to paper/web-form TLX administered between blocks | FR-18 | ≈ 3 h | Workload measure preserved; manual transcription added |
 | 5 | Contextual image and selection vocabularies — keep page + link contexts only | narrows FR-08 (16 → 10 commands); FR-06 precedence simplifies | ≈ 4 h | 2 × 2 design survives with two contexts; weakest acceptable version of the contribution |

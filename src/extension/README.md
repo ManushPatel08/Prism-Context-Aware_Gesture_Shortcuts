@@ -1,8 +1,9 @@
 # PRISM extension demonstrator — operator guide
 
 A Chrome MV3 extension that carries the PRISM technique onto live pages
-(SRS §3.5, FR-21…FR-23 — all **Could** priority). It is loaded **unpacked** and
-is never submitted to the Chrome Web Store.
+(SRS §3.5, FR-21…FR-23 — all **Should** priority). It is loaded **unpacked** for
+development and operator verification, and it is also packaged and submitted to
+the Chrome Web Store as a publicly distributed build.
 
 **What exists right now:** the whole demonstrator. The right-drag trigger, the
 contextual 16-cell vocabulary, the feedforward guide and its per-token prune,

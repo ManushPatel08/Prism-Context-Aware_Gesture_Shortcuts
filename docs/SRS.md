@@ -26,7 +26,7 @@ The software to be delivered comprises:
 - a **gesture engine** (trigger handling, stroke capture, direction tokenization, per-context trie matching);
 - a **feedforward guide renderer**;
 - a **study testbed** web page implementing the four conditions of a 2 × 2 within-subjects experiment (vocabulary: fixed/contextual × guidance: absent/present) with trial prompting and full logging;
-- an optional **Chrome extension demonstrator** carrying the technique onto live pages (demonstration only — the research never depends on it).
+- a **Chrome extension demonstrator** carrying the technique onto live pages (a demonstrator *and* a publicly distributed build — the research never depends on it).
 
 Out of scope, permanently: mobile and touch platforms (no Chrome extension support on Android; touch has no right-drag idiom), OS-level or system-wide gestures (a web page is sandboxed to its own viewport), and any paid infrastructure.
 
@@ -174,13 +174,17 @@ The study vocabulary (16 commands over 4 contexts):
 | FR-19 | The system shall export, on experimenter command, the complete session data (all trial records and questionnaire responses) as a single JSON file downloaded to the local machine. | Must | Analysis happens offline; data must leave the browser only by explicit local export. | Pressing Export downloads one JSON file that parses without error and contains every trial and questionnaire record of the session. |
 | FR-20 | The system shall accept a condition-ordering index (1–4) per participant and administer the four condition blocks in the Latin-square order given by that index. | Should | Counterbalancing order effects is standard for within-subjects designs. | Entering each index 1–4 yields four distinct block orders matching a 4 × 4 Latin square. |
 
-### 3.5 Feature Group: Extension Demonstrator (post-study, demonstration only)
+### 3.5 Feature Group: Extension Demonstrator (post-study; demonstrator *and* publicly distributed build)
+
+The extension is both the demonstrator by which FR-21…FR-23 are verified **and** a publicly distributed build: it is packaged and submitted to the Chrome Web Store, not only loaded unpacked by the author, and its release is carried as a Phase 6 work item in `PLAN.md` rather than as a requirement. **The published build differs from the verified build in metadata only** — icons, description, and version 1.0.0 — and in no behaviour, so the browser verification of 2026-09-22 (`VERIFICATION-EXT.md` §4.4) describes exactly what ships. The research itself still does not depend on it: the study runs entirely in the testbed.
 
 | ID | Requirement | Priority | Rationale | Acceptance criterion (binary) |
 |---|---|---|---|---|
-| FR-21 | The system shall provide a Chrome MV3 extension that applies the contextual vocabulary and feedforward guide on live web pages. | Could | The demo carries the technique into real browsing; the research never depends on it. | On a live article page with the extension installed, the D gesture on a link opens it in a background tab and the guide renders per FR-11. |
-| FR-22 | The system shall let an extension user record a custom direction sequence and bind it to a command from a fixed command list, persisting the binding locally across browser restarts. | Could | User-defined gestures are the natural extension feature; excluded from the study to keep vocabularies controlled. | A recorded U, L gesture bound to "scroll to top" persists after browser restart and executes. |
-| FR-23 | The system shall warn the user, at gesture-creation time, when the new token sequence equals, prefixes, or extends an existing sequence in the same context, and shall require explicit confirmation to save it. | Could | Collisions silently shadow existing gestures; detection at creation is cheap in a trie. | Attempting to bind D in a context where D exists triggers the warning; saving requires a confirmation action. |
+| FR-21 | The system shall provide a Chrome MV3 extension that applies the contextual vocabulary and feedforward guide on live web pages. | Should | The demo carries the technique into real browsing; the research never depends on it. | On a live article page with the extension installed, the D gesture on a link opens it in a background tab and the guide renders per FR-11. |
+| FR-22 | The system shall let an extension user record a custom direction sequence and bind it to a command from a fixed command list, persisting the binding locally across browser restarts. | Should | User-defined gestures are the natural extension feature; excluded from the study to keep vocabularies controlled. | A recorded U, L gesture bound to "scroll to top" persists after browser restart and executes. |
+| FR-23 | The system shall warn the user, at gesture-creation time, when the new token sequence equals, prefixes, or extends an existing sequence in the same context, and shall require explicit confirmation to save it. | Should | Collisions silently shadow existing gestures; detection at creation is cheap in a trie. | Attempting to bind D in a context where D exists triggers the warning; saving requires a confirmation action. |
+
+**Note — the extension is distributed, and FR-21…FR-23 are `Should` (amendment, 2026-09-22, student-approved).** This feature group was scoped as demonstration-only, loaded unpacked and never distributed. That is no longer the intent — a developer account has been purchased and the build is going to the Chrome Web Store — so the scoping sentence above is reworded and the group's heading with it. Two things follow, and nothing else in this document changes. **First, FR-21, FR-22 and FR-23 move from `Could` to `Should`.** The project now depends on them, and all three were verified **passed** in a real browser on 2026-09-22 (`VERIFICATION-EXT.md` §4.4), so raising the priority closes nothing that was open and reopens nothing that was closed; it makes the priority honest rather than aspirational. Their requirement text, rationale and acceptance criteria are untouched. **Second, distribution is carried by `PLAN.md` Phase 6 as a work item, not by a requirement: no FR and no NFR is added here.** A requirement reading "shall be published on the Chrome Web Store" could be closed only by **Google's** approval, on Google's queue — this extension's content script matches `http://*/*`, and broad host access puts the item into in-depth review, which is measured in days and runs to weeks, with a rejection restarting the clock. This project has already paid once for an acceptance criterion whose evidence it could not produce: NFR-08 had to be narrowed on 2026-09-21 when six of its twelve cells proved permanently unreachable for want of a Mac. PLAN's milestone is therefore **submission**, which the project can evidence on the day it happens, not **approval**, which it cannot. **`VRM.md` is unchanged and stays at 34 rows** — it records verification status and evidence, not priority, and these three rows keep the status and evidence they already had.
 
 ---
 
@@ -224,7 +228,7 @@ This amendment adds no requirement and no VRM row; only NFR-08's own text, accep
 - **Feedforward guide overlay:** rendered at the stroke origin; shows each reachable command's remaining direction path and label; visually distinguishes the active (partially matched) path; disappears on release or abandonment.
 - **Trial prompt banner:** fixed-position display of the current prompted command and target context.
 - **Questionnaire screens:** NASA-TLX scales per block (FR-18); SUS at session end (NFR-05); consent screen at session start (NFR-07).
-- **Extension demonstrator UI (Could):** browser-action popup with enable/disable toggle and gesture recorder (FR-22, FR-23).
+- **Extension demonstrator UI (Should):** browser-action popup with enable/disable toggle and gesture recorder (FR-22, FR-23).
 
 ### 5.2 Software Interfaces — Browser APIs
 
