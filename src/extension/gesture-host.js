@@ -34,9 +34,11 @@
  *     bloomed layer's inline `z-index` in `onShow`. That is a property of the
  *     *page*, written on the element after the renderer made it; no testbed
  *     file is touched.
- *   - **Plates are kept inside the viewport** (W-T21). After the bloom and
- *     after every prune repaint, a plate whose rect leaves the viewport is
- *     nudged back inside; the layer (the origin) and the arms are not moved.
+ *   - **Arms and plates are kept inside the viewport** (W-T21, W-T22). After
+ *     the bloom and after every prune repaint, an arm that leaves the viewport
+ *     is shortened along its own direction(s) and its plate re-attached at the
+ *     new tip; only where that cannot fit is a plate nudged on its own. The
+ *     layer (the origin) is never moved.
  *
  * FR-02 IS NOT TOUCHED HERE, AND THAT MATTERS MORE ON A LIVE PAGE
  * ---------------------------------------------------------------
@@ -60,6 +62,7 @@
 
 import { createContextResolver } from '../engine/context-resolver.js';
 import { STATE_IDLE, createEngine } from '../engine/engine.js';
+import { DEFAULT_TOKEN_THRESHOLD_PX } from '../engine/tokenizer.js';
 import { SECONDARY_BUTTON, defaultNow } from '../engine/trigger-controller.js';
 import { createVocabularyTrie } from '../testbed/commands.js';
 import {
@@ -69,7 +72,10 @@ import {
   createGuidePruner,
 } from '../testbed/guide-prune.js';
 import {
+  CLASS_ENTRY,
   CLASS_PLATE,
+  CLASS_STEM,
+  DIRECTION_VECTORS,
   GUIDE_GEOMETRY,
   GUIDE_IDLE,
   HIDE_ABANDONED,
@@ -93,7 +99,28 @@ export const PLATE_GAP_PX = 4;
 /** W-T21: written on a nudged plate only — `"dx,dy"` in px, for inspection. */
 export const ATTR_PLATE_NUDGE = 'data-prism-nudge';
 
-// --- W-T21: keep every plate inside the viewport ----------------------------
+/**
+ * W-T22: written on an entry whose arm was shortened — its legs' drawn lengths
+ * in px, `"34,72"`, for inspection. Never written on an arm left as drawn.
+ */
+export const ATTR_ARM_FIT = 'data-prism-fit';
+
+/**
+ * W-T22: the shortest a leg is ever drawn. One token's worth of travel (the
+ * tokenizer's own 34 px, imported, not restated): a leg shorter than the move
+ * that emits its token would understate the gesture, and at 34 px its direction
+ * is still unmistakable. A leg the renderer drew shorter than this is never
+ * shortened at all.
+ */
+export const ARM_MIN_LEG_PX = DEFAULT_TOKEN_THRESHOLD_PX;
+
+/** W-T22: the step of the extra shortening tried to clear another plate. */
+const ARM_SHORTEN_STEP_PX = 4;
+
+/** Float tolerance for "already attached" and "already inside". */
+const EPSILON = 1e-6;
+
+// --- W-T21 / W-T22: keep every arm and plate inside the viewport -------------
 //
 // The testbed's layout clamps plates against the drawable bounds with its
 // nominal 200x52 box and only four candidate spots per arm (LOFI §2.5), which
@@ -103,15 +130,23 @@ export const ATTR_PLATE_NUDGE = 'data-prism-nudge';
 // renderer draws it and after every prune repaint:
 //
 //   - the layer (the origin) is never touched — OQ-1's anchor stands;
-//   - a plate already inside the viewport, with margin, is never touched, so a
+//   - an entry whose arm ends inside the viewport and whose plate sits, inside,
+//     at that tip exactly as the renderer attaches it is never touched, so a
 //     mid-screen guide is byte-identical to what the renderer painted;
-//   - an offending plate gets the smallest translation that puts its whole
-//     rect inside, then, if that lands it on another plate or on the origin's
-//     dead zone, the nearest free spot that is still inside;
-//   - arms are left exactly as drawn. They are the path the hand traces, so a
-//     re-aimed arm would misstate the gesture; the plate carries its own path
-//     text (`U`, `U,R`) and, for an edge the arm points at, the nudge slides
-//     the plate back along its own arm, so it stays beside it.
+//   - any other entry has its arm **shortened along its own direction(s)**:
+//     every leg keeps its direction, the first keeps its start, later legs are
+//     translated with the corner they hang from, and the plate is re-attached
+//     at the new tip by the renderer's own rule (`placeAt`/`choosePlate` in
+//     guide.js: the anchor sits `plateOffsetPx` perpendicular to the tip,
+//     clockwise first then counter-clockwise, and the box grows along
+//     direction + perpendicular). No leg goes below `ARM_MIN_LEG_PX`;
+//   - an arm fit that would land its plate on another plate or the origin's
+//     dead zone is shortened further, in `ARM_SHORTEN_STEP_PX` steps, before
+//     anything is allowed to overlap;
+//   - only where no such fit exists (the arm's own start is off-screen, or the
+//     plate cannot fit even at the minimum) does W-T21's plate clamp apply —
+//     with the arm shortened as far as its endpoints need, if they can fit.
+//   - a plate with no arm (`release now`, or a bare plate) keeps W-T21's clamp.
 
 /**
  * @param {unknown} value an inline `px` style value
@@ -133,12 +168,11 @@ function translateOf(transform) {
 
 /**
  * @param {object} element a DOM node
- * @returns {boolean} whether it is a guide plate
+ * @param {string} name a class name
+ * @returns {boolean} whether it carries that class
  */
-function isPlate(element) {
-  return (
-    typeof element?.className === 'string' && element.className.split(/\s+/).includes(CLASS_PLATE)
-  );
+function hasClass(element, name) {
+  return typeof element?.className === 'string' && element.className.split(/\s+/).includes(name);
 }
 
 /**
@@ -149,7 +183,7 @@ function platesOf(layer) {
   const found = [];
   const walk = (node) => {
     for (const child of Array.from(node?.children ?? [])) {
-      if (isPlate(child)) found.push(child);
+      if (hasClass(child, CLASS_PLATE)) found.push(child);
       else walk(child);
     }
   };
@@ -215,92 +249,459 @@ function clamp(value, low, high) {
 }
 
 /**
- * Nudge every plate of a painted layer that falls outside the viewport back
- * inside it, with `PLATE_EDGE_MARGIN_PX` to spare. Plates that already fit are
- * not written to at all, and the layer itself never is.
+ * Read an entry's arm back off the painted DOM. The renderer paints one
+ * `CLASS_STEM` per remaining token, in path order, then the plate, all inside
+ * one `CLASS_ENTRY` whose `data-prism-path` lists those tokens (guide.js
+ * `paint`). Each stem is an axis-aligned `div` positioned by `rectOf`, so the
+ * leg's start, direction and length are recovered exactly from its inline
+ * `left/top/width/height` and its token.
+ *
+ * @param {object} plate a plate
+ * @returns {{entry: object, stems: object[], legs: object[]} | null} the arm, or
+ *   null when the plate has none (a `release now` plate, or a bare plate)
+ */
+function armOf(plate) {
+  const entry = plate.parentNode ?? null;
+  if (entry === null || !hasClass(entry, CLASS_ENTRY) || typeof entry.getAttribute !== 'function') {
+    return null;
+  }
+  const path = String(entry.getAttribute('data-prism-path') ?? '')
+    .split(',')
+    .filter((token) => token !== '');
+  const stems = Array.from(entry.children ?? []).filter((child) => hasClass(child, CLASS_STEM));
+  if (path.length === 0 || stems.length !== path.length) return null;
+  const legs = [];
+  for (const [index, stem] of stems.entries()) {
+    const direction = DIRECTION_VECTORS[path[index]];
+    if (direction === undefined) return null;
+    const left = pxOf(stem.style?.left);
+    const top = pxOf(stem.style?.top);
+    const width = pxOf(stem.style?.width);
+    const height = pxOf(stem.style?.height);
+    if (direction.y === 0) {
+      legs.push({
+        direction,
+        start: { x: direction.x > 0 ? left : left + width, y: top + height / 2 },
+        length: width,
+        thickness: height,
+      });
+    } else {
+      legs.push({
+        direction,
+        start: { x: left + width / 2, y: direction.y > 0 ? top : top + height },
+        length: height,
+        thickness: width,
+      });
+    }
+  }
+  return { entry, stems, legs };
+}
+
+/**
+ * The arm drawn with the given leg lengths, and its plate attached at the tip
+ * by the renderer's own rule (guide.js `choosePlate` + `placeAt`, unpulled):
+ * anchor = tip + perpendicular x `plateOffsetPx`; the box grows along
+ * direction + perpendicular, so `translate` is -100% on any axis it grows
+ * negative on. Layer-local px.
+ *
+ * @param {object[]} legs the arm's legs
+ * @param {number[]} lengths one drawn length per leg
+ * @param {'cw' | 'ccw'} side which side of the last leg the plate sits
+ * @param {{width: number, height: number}} size the plate's size
+ * @returns {object} `{ points, anchor, translateX, translateY, box }`
+ */
+function armGeometry(legs, lengths, side, size) {
+  let cursor = legs[0].start;
+  const points = [cursor];
+  legs.forEach((leg, index) => {
+    cursor = {
+      x: cursor.x + leg.direction.x * lengths[index],
+      y: cursor.y + leg.direction.y * lengths[index],
+    };
+    points.push(cursor);
+  });
+  const last = legs[legs.length - 1].direction;
+  // guide.js perpCw / perpCcw.
+  const perp = side === 'cw' ? { x: -last.y, y: last.x } : { x: last.y, y: -last.x };
+  const offset = GUIDE_GEOMETRY.plateOffsetPx;
+  const anchor = { x: cursor.x + perp.x * offset, y: cursor.y + perp.y * offset };
+  const grow = { x: last.x + perp.x, y: last.y + perp.y };
+  const translateX = grow.x < 0 ? -1 : 0;
+  const translateY = grow.y < 0 ? -1 : 0;
+  return {
+    points,
+    anchor,
+    translateX,
+    translateY,
+    box: {
+      left: anchor.x + translateX * size.width,
+      top: anchor.y + translateY * size.height,
+      width: size.width,
+      height: size.height,
+    },
+  };
+}
+
+/**
+ * @param {number} value a coordinate
+ * @param {number} low the lowest allowed
+ * @param {number} high the highest allowed
+ * @returns {number} the shift that brings it inside (0 when it is)
+ */
+function shiftInto(value, low, high) {
+  if (value < low - EPSILON) return low - value;
+  if (value > high + EPSILON) return high - value;
+  return 0;
+}
+
+/**
+ * Shorten legs until every leg endpoint — and, with `withPlate`, the attached
+ * plate — is inside `bounds`. A point that overflows on one axis is pulled
+ * back by shortening the latest leg at or before it that points *toward* that
+ * overflow; everything after that leg translates with it, so corners and the
+ * plate stay joined and every leg keeps its direction.
+ *
+ * @param {object[]} legs the arm's legs
+ * @param {number[]} initial starting lengths
+ * @param {number[]} floors the minimum length of each leg
+ * @param {'cw' | 'ccw'} side the plate side
+ * @param {{width: number, height: number}} size the plate size
+ * @param {object} bounds layer-local `{lowX, highX, lowY, highY}`
+ * @param {boolean} withPlate whether the plate must fit too
+ * @returns {{lengths: number[], geometry: object} | null} the fit, or null
+ */
+function shortenToFit(legs, initial, floors, side, size, bounds, withPlate) {
+  const lengths = [...initial];
+  for (let round = 0; round < legs.length * 4 + 4; round += 1) {
+    const geometry = armGeometry(legs, lengths, side, size);
+    let violation = null;
+    for (let k = 1; k < geometry.points.length && violation === null; k += 1) {
+      const point = geometry.points[k];
+      const x = shiftInto(point.x, bounds.lowX, bounds.highX);
+      const y = shiftInto(point.y, bounds.lowY, bounds.highY);
+      if (x !== 0 || y !== 0) violation = { upTo: k - 1, x, y };
+    }
+    if (violation === null && withPlate) {
+      const { box } = geometry;
+      if (box.width > bounds.highX - bounds.lowX + EPSILON) return null;
+      if (box.height > bounds.highY - bounds.lowY + EPSILON) return null;
+      const x = shiftInto(box.left, bounds.lowX, bounds.highX - box.width);
+      const y = shiftInto(box.top, bounds.lowY, bounds.highY - box.height);
+      if (x !== 0 || y !== 0) violation = { upTo: legs.length - 1, x, y };
+    }
+    if (violation === null) return { lengths, geometry };
+    for (const axis of ['x', 'y']) {
+      let need = violation[axis];
+      for (let index = violation.upTo; index >= 0 && Math.abs(need) > EPSILON; index -= 1) {
+        // Shortening leg `index` by d moves everything after it by -dir*d.
+        if (legs[index].direction[axis] !== -Math.sign(need)) continue;
+        const room = lengths[index] - floors[index];
+        if (room <= EPSILON) continue;
+        const delta = Math.min(Math.abs(need), room);
+        lengths[index] -= delta;
+        need += legs[index].direction[axis] * delta;
+      }
+      if (Math.abs(need) > EPSILON) return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * W-T22's arm fit for one entry: the least total shortening, clockwise before
+ * counter-clockwise on a tie (the renderer's own preference), whose plate is
+ * inside and clear of every obstacle.
+ *
+ * @param {object[]} legs the arm's legs
+ * @param {{width: number, height: number}} size the plate size
+ * @param {object} bounds layer-local bounds
+ * @param {object[]} obstacles layer-local rects to keep clear of
+ * @returns {{lengths: number[], geometry: object} | null} the fit, or null
+ */
+function fitArm(legs, size, bounds, obstacles) {
+  const original = legs.map((leg) => leg.length);
+  const floors = original.map((length) => Math.min(length, ARM_MIN_LEG_PX));
+  // Every combination of extra shortening, cheapest first.
+  let combos = [[]];
+  original.forEach((length, index) => {
+    const room = length - floors[index];
+    const steps = [];
+    for (let extra = 0; extra < room; extra += ARM_SHORTEN_STEP_PX) steps.push(extra);
+    steps.push(room);
+    combos = combos.flatMap((combo) => steps.map((extra) => [...combo, extra]));
+  });
+  const total = (values) => values.reduce((sum, value) => sum + value, 0);
+  combos.sort((a, b) => total(a) - total(b));
+
+  let best = null;
+  for (const combo of combos) {
+    if (best !== null && total(combo) > best.cost + EPSILON) break;
+    const initial = original.map((length, index) => length - combo[index]);
+    for (const side of ['cw', 'ccw']) {
+      const fit = shortenToFit(legs, initial, floors, side, size, bounds, true);
+      if (fit === null) continue;
+      if (obstacles.some((box) => overlaps(fit.geometry.box, box))) continue;
+      const cost = total(original) - total(fit.lengths);
+      if (best === null || cost < best.cost - EPSILON) best = { ...fit, cost };
+    }
+  }
+  return best;
+}
+
+/**
+ * Whether the painted plate already sits at its arm's tip by the renderer's
+ * rule, on either side.
+ *
+ * @param {object} plate the plate
+ * @param {object[]} legs its arm
+ * @param {{width: number, height: number}} size its size
+ * @returns {boolean} whether it is attached
+ */
+function isAttached(plate, legs, size) {
+  const shift = translateOf(plate.style?.transform);
+  const lengths = legs.map((leg) => leg.length);
+  return ['cw', 'ccw'].some((side) => {
+    const geometry = armGeometry(legs, lengths, side, size);
+    return (
+      Math.abs(geometry.anchor.x - pxOf(plate.style?.left)) < EPSILON &&
+      Math.abs(geometry.anchor.y - pxOf(plate.style?.top)) < EPSILON &&
+      geometry.translateX === shift.x &&
+      geometry.translateY === shift.y
+    );
+  });
+}
+
+/**
+ * Redraw an arm at new lengths: each stem re-positioned by guide.js `rectOf`
+ * (same thickness, same direction), and the entry marked with the lengths.
+ *
+ * @param {{entry: object, stems: object[], legs: object[]}} arm the arm
+ * @param {number[]} lengths the new lengths
+ * @param {object[]} points its new polyline
+ * @returns {void}
+ */
+function drawArm(arm, lengths, points) {
+  arm.legs.forEach((leg, index) => {
+    const start = points[index];
+    const end = points[index + 1];
+    const half = leg.thickness / 2;
+    const style = arm.stems[index].style;
+    if (leg.direction.y === 0) {
+      style.left = `${Math.min(start.x, end.x)}px`;
+      style.top = `${start.y - half}px`;
+      style.width = `${Math.abs(end.x - start.x)}px`;
+      style.height = `${leg.thickness}px`;
+    } else {
+      style.left = `${start.x - half}px`;
+      style.top = `${Math.min(start.y, end.y)}px`;
+      style.width = `${leg.thickness}px`;
+      style.height = `${Math.abs(end.y - start.y)}px`;
+    }
+  });
+  if (typeof arm.entry.setAttribute === 'function') {
+    arm.entry.setAttribute(ATTR_ARM_FIT, lengths.join(','));
+  }
+}
+
+/**
+ * @param {object} plate a plate
+ * @param {object} geometry an `armGeometry` result
+ * @returns {void}
+ */
+function attachPlate(plate, geometry) {
+  plate.style.left = `${geometry.anchor.x}px`;
+  plate.style.top = `${geometry.anchor.y}px`;
+  plate.style.transform = `translate(${geometry.translateX * 100}%, ${geometry.translateY * 100}%)`;
+}
+
+/**
+ * W-T21's placement: the smallest translation inside, then the nearest free
+ * spot among the corners flush against each obstacle. Client px.
+ *
+ * @param {object} target the clamped rect
+ * @param {object} range `{lowX, highX, lowY, highY}` for the rect's corner
+ * @param {object[]} obstacles rects to keep clear of
+ * @returns {{box: object, collided: boolean}} where it goes
+ */
+function nearestFree(target, range, obstacles) {
+  const inside = (x, y) =>
+    x >= range.lowX - EPSILON &&
+    x <= range.highX + EPSILON &&
+    y >= range.lowY - EPSILON &&
+    y <= range.highY + EPSILON;
+  const xs = [target.left];
+  const ys = [target.top];
+  for (const box of obstacles) {
+    xs.push(box.left - target.width - PLATE_GAP_PX, box.left + box.width + PLATE_GAP_PX);
+    ys.push(box.top - target.height - PLATE_GAP_PX, box.top + box.height + PLATE_GAP_PX);
+  }
+  let best = null;
+  let bestDistance = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      if (!inside(x, y)) continue;
+      const candidate = { left: x, top: y, width: target.width, height: target.height };
+      if (obstacles.some((box) => overlaps(candidate, box))) continue;
+      const distance = Math.hypot(x - target.left, y - target.top);
+      if (distance < bestDistance) {
+        best = candidate;
+        bestDistance = distance;
+      }
+    }
+  }
+  if (best === null) {
+    // Nowhere free inside: visibility wins over separation. Never hidden.
+    return { box: { ...target }, collided: true };
+  }
+  return { box: best, collided: false };
+}
+
+/**
+ * @param {object} rect a rect
+ * @param {number} dx x shift
+ * @param {number} dy y shift
+ * @returns {object} it, shifted
+ */
+function moved(rect, dx, dy) {
+  return { left: rect.left + dx, top: rect.top + dy, width: rect.width, height: rect.height };
+}
+
+/**
+ * Keep every arm and plate of a painted layer inside the viewport, with
+ * `PLATE_EDGE_MARGIN_PX` to spare (W-T21, W-T22 — see the block comment above).
+ * Entries that already fit, attached, are not written to at all, and the layer
+ * itself never is.
  *
  * @param {object} layer the painted guide layer
  * @param {{width: number, height: number}} viewport `innerWidth` / `innerHeight`
- * @returns {{moved: number, collisions: number}} how many plates moved, and how
- *   many could not avoid overlapping something (a tiny viewport)
+ * @returns {{moved: number, collisions: number, fitted: number, fallbacks: number}}
+ *   plates nudged by W-T21's clamp; of those, how many could not avoid
+ *   overlapping something (a tiny viewport); arms shortened with their plate
+ *   re-attached; and arms that could not be fitted and fell back to the clamp
  */
 export function fitGuideToViewport(layer, viewport) {
-  const summary = { moved: 0, collisions: 0 };
+  const summary = { moved: 0, collisions: 0, fitted: 0, fallbacks: 0 };
   if (layer === null || typeof layer !== 'object') return summary;
   if (!Number.isFinite(viewport?.width) || !Number.isFinite(viewport?.height)) return summary;
 
   const margin = PLATE_EDGE_MARGIN_PX;
-  const items = platesOf(layer).map((plate) => {
-    const rect = measurePlate(plate, layer);
-    const lowX = margin;
-    const highX = Math.max(margin, viewport.width - margin - rect.width);
-    const lowY = margin;
-    const highY = Math.max(margin, viewport.height - margin - rect.height);
-    const target = {
-      ...rect,
-      left: clamp(rect.left, lowX, highX),
-      top: clamp(rect.top, lowY, highY),
-    };
-    const offending = target.left !== rect.left || target.top !== rect.top;
-    return { plate, rect, target, range: { lowX, highX, lowY, highY }, offending };
-  });
-
-  // What a nudged plate must keep clear of: the origin's dead zone (no ink in
-  // R0, LOFI §2.2 rule 1) and every plate already settled.
   const originX = pxOf(layer.style?.left);
   const originY = pxOf(layer.style?.top);
+  // The viewport less its margin, in layer-local px (for arm points).
+  const local = {
+    lowX: margin - originX,
+    highX: viewport.width - margin - originX,
+    lowY: margin - originY,
+    highY: viewport.height - margin - originY,
+  };
+  const toLocal = (rect) => moved(rect, -originX, -originY);
+  const toClient = (rect) => moved(rect, originX, originY);
+
+  const items = platesOf(layer).map((plate) => {
+    const rect = measurePlate(plate, layer);
+    const size = { width: rect.width, height: rect.height };
+    const range = {
+      lowX: margin,
+      highX: Math.max(margin, viewport.width - margin - rect.width),
+      lowY: margin,
+      highY: Math.max(margin, viewport.height - margin - rect.height),
+    };
+    const plateInside =
+      clamp(rect.left, range.lowX, range.highX) === rect.left &&
+      clamp(rect.top, range.lowY, range.highY) === rect.top;
+    const arm = armOf(plate);
+    let offending = !plateInside;
+    if (arm !== null && !offending) {
+      const points = armGeometry(arm.legs, arm.legs.map((leg) => leg.length), 'cw', size).points;
+      const armInside = points
+        .slice(1)
+        .every(
+          (point) =>
+            shiftInto(point.x, local.lowX, local.highX) === 0 &&
+            shiftInto(point.y, local.lowY, local.highY) === 0,
+        );
+      // A plate the renderer pulled back along its arm (LOFI §2.5) is detached
+      // from the tip: that is the W-T22 complaint, so it is refitted too.
+      offending = !armInside || !isAttached(plate, arm.legs, size);
+    }
+    return { plate, rect, size, range, arm, offending };
+  });
+
+  // What a moved plate must keep clear of: the origin's dead zone (no ink in
+  // R0, LOFI §2.2 rule 1) and every plate already settled. Client px.
   const dead = GUIDE_GEOMETRY.deadZonePx;
   const obstacles = [
     { left: originX - dead, top: originY - dead, width: dead * 2, height: dead * 2 },
     ...items.filter((item) => !item.offending).map((item) => item.rect),
   ];
 
+  // Pass 1 (W-T22): shorten each offending arm and re-attach its plate.
+  const pending = [];
   for (const item of items) {
     if (!item.offending) continue;
-    const { target, range } = item;
-    const inside = (x, y) =>
-      x >= range.lowX - 1e-6 &&
-      x <= range.highX + 1e-6 &&
-      y >= range.lowY - 1e-6 &&
-      y <= range.highY + 1e-6;
-
-    // Candidate corners: the clamped spot, plus flush against each side of
-    // every obstacle, on each axis — the nearest free spot is among them.
-    const xs = [target.left];
-    const ys = [target.top];
-    for (const box of obstacles) {
-      xs.push(box.left - target.width - PLATE_GAP_PX, box.left + box.width + PLATE_GAP_PX);
-      ys.push(box.top - target.height - PLATE_GAP_PX, box.top + box.height + PLATE_GAP_PX);
+    if (item.arm === null) {
+      pending.push(item);
+      continue;
     }
-    let best = null;
-    let bestDistance = Infinity;
-    for (const x of xs) {
-      for (const y of ys) {
-        if (!inside(x, y)) continue;
-        const candidate = { left: x, top: y, width: target.width, height: target.height };
-        if (obstacles.some((box) => overlaps(candidate, box))) continue;
-        const distance = Math.hypot(x - target.left, y - target.top);
-        if (distance < bestDistance) {
-          best = candidate;
-          bestDistance = distance;
-        }
+    const fit = fitArm(item.arm.legs, item.size, local, obstacles.map(toLocal));
+    if (fit === null) {
+      pending.push(item);
+      continue;
+    }
+    drawArm(item.arm, fit.lengths, fit.geometry.points);
+    attachPlate(item.plate, fit.geometry);
+    obstacles.push(toClient(fit.geometry.box));
+    summary.fitted += 1;
+  }
+
+  // Pass 2 (W-T21): whatever could not be fitted is clamped, after every
+  // fitted plate has claimed its spot at its tip.
+  for (const item of pending) {
+    let start = item.rect;
+    if (item.arm !== null) {
+      summary.fallbacks += 1;
+      const { legs } = item.arm;
+      const floors = legs.map((leg) => Math.min(leg.length, ARM_MIN_LEG_PX));
+      const original = legs.map((leg) => leg.length);
+      // Keep the arm on screen if its endpoints alone can be, then clamp the
+      // plate from where the renderer's rule attaches it to that tip. The
+      // side whose clamp lands clear of everything wins; clockwise first.
+      const ends = shortenToFit(legs, original, floors, 'cw', item.size, local, false);
+      const lengths = ends === null ? original : ends.lengths;
+      const choices = ['cw', 'ccw'].map((side) => {
+        const geometry = armGeometry(legs, lengths, side, item.size);
+        const box = toClient(geometry.box);
+        const target = {
+          ...box,
+          left: clamp(box.left, item.range.lowX, item.range.highX),
+          top: clamp(box.top, item.range.lowY, item.range.highY),
+        };
+        return { geometry, box, clear: !obstacles.some((other) => overlaps(target, other)) };
+      });
+      const choice = choices.find((option) => option.clear) ?? choices[0];
+      if (ends !== null && lengths.some((length, index) => length !== original[index])) {
+        drawArm(item.arm, lengths, choice.geometry.points);
       }
-    }
-    if (best === null) {
-      // Nowhere free inside: visibility wins over separation. Never hidden.
-      best = { left: target.left, top: target.top, width: target.width, height: target.height };
-      summary.collisions += 1;
+      attachPlate(item.plate, choice.geometry);
+      start = choice.box;
     }
 
-    const dx = best.left - item.rect.left;
-    const dy = best.top - item.rect.top;
+    const target = {
+      ...start,
+      left: clamp(start.left, item.range.lowX, item.range.highX),
+      top: clamp(start.top, item.range.lowY, item.range.highY),
+    };
+    const placed = nearestFree(target, item.range, obstacles);
+    if (placed.collided) summary.collisions += 1;
+    const dx = placed.box.left - start.left;
+    const dy = placed.box.top - start.top;
     const style = item.plate.style;
     style.left = `${pxOf(style.left) + dx}px`;
     style.top = `${pxOf(style.top) + dy}px`;
     if (typeof item.plate.setAttribute === 'function') {
       item.plate.setAttribute(ATTR_PLATE_NUDGE, `${dx},${dy}`);
     }
-    obstacles.push(best);
+    obstacles.push(placed.box);
     summary.moved += 1;
   }
   return summary;
@@ -473,13 +874,13 @@ export function createGestureHost(options = {}) {
     trie,
     getBounds: drawableBounds,
     now,
-    // W-T21: every repaint builds fresh plates at the layout's spots, so the
-    // viewport fit is applied again to whatever this swap left on screen.
+    // W-T21/W-T22: every repaint builds fresh arms and plates at the layout's
+    // spots, so the viewport fit is applied again to whatever this swap left.
     onPrune: (detail) => handlePrune(detail),
   });
 
   /**
-   * W-T21: nudge any plate of the on-screen layer back inside the viewport.
+   * W-T21/W-T22: fit every arm and plate of the on-screen layer to the viewport.
    *
    * @param {object | null} layer the painted layer
    * @returns {void}

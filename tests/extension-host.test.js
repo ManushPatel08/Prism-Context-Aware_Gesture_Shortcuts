@@ -68,7 +68,9 @@ import {
   sanitiseFileName,
 } from '../src/extension/commands-bridge.js';
 import {
+  ATTR_ARM_FIT,
   ATTR_PLATE_NUDGE,
+  ARM_MIN_LEG_PX,
   PLATE_EDGE_MARGIN_PX,
   createGestureHost,
   fitGuideToViewport,
@@ -1919,7 +1921,13 @@ function serialise(element) {
   return {
     className: element.className,
     style: { ...element.style },
-    attrs: ['data-prism-command', 'data-prism-path', 'data-prism-tokens', ATTR_PLATE_NUDGE].map(
+    attrs: [
+      'data-prism-command',
+      'data-prism-path',
+      'data-prism-tokens',
+      ATTR_PLATE_NUDGE,
+      ATTR_ARM_FIT,
+    ].map(
       (name) => element.getAttribute(name),
     ),
     text: element.textContent,
@@ -1970,7 +1978,8 @@ function assertAllInside(harness, layer, where) {
   // Nudged plates avoid every other plate where the viewport leaves room.
   const rects = plates.map((plate) => ({ plate, rect: plateRect(layer, plate) }));
   for (const a of rects) {
-    if (a.plate.getAttribute(ATTR_PLATE_NUDGE) === null) continue;
+    const fitted = a.plate.parentNode?.getAttribute(ATTR_ARM_FIT) !== null;
+    if (a.plate.getAttribute(ATTR_PLATE_NUDGE) === null && !fitted) continue;
     for (const b of rects) {
       if (a === b) continue;
       const apart =
@@ -1978,7 +1987,7 @@ function assertAllInside(harness, layer, where) {
         b.rect.right <= a.rect.left ||
         a.rect.bottom <= b.rect.top ||
         b.rect.bottom <= a.rect.top;
-      assert.ok(apart, `${where}: a nudged plate overlaps another`);
+      assert.ok(apart, `${where}: a nudged or fitted plate overlaps another`);
     }
   }
 }
@@ -1999,8 +2008,12 @@ for (const [edge, at] of [
     assert.equal(platesIn(layer).length, 6);
     assertAllInside(harness, layer, edge);
     assert.ok(
-      platesIn(layer).some((plate) => plate.getAttribute(ATTR_PLATE_NUDGE) !== null),
-      'this press needs at least one nudge',
+      platesIn(layer).some(
+        (plate) =>
+          plate.getAttribute(ATTR_PLATE_NUDGE) !== null ||
+          plate.parentNode.getAttribute(ATTR_ARM_FIT) !== null,
+      ),
+      'this press needs at least one nudge or arm fit',
     );
     assert.deepEqual(harness.errors, []);
     harness.host.stop();
@@ -2119,7 +2132,7 @@ test('W-T21 the browser rect is what decides, and the nudge is the smallest tran
     { left: 800, top: 700, width: 150, height: 40 }, // clear of every edge
   ]);
   const summary = fitGuideToViewport(layer, { width: 1000, height: 800 });
-  assert.deepEqual(summary, { moved: 2, collisions: 0 });
+  assert.deepEqual(summary, { moved: 2, collisions: 0, fitted: 0, fallbacks: 0 });
   assert.equal(plates[0].getAttribute(ATTR_PLATE_NUDGE), '48,0');
   assert.equal(plates[0].style.left, '48px');
   assert.equal(plates[1].getAttribute(ATTR_PLATE_NUDGE), '0,33');
@@ -2137,6 +2150,8 @@ test('W-T21 the browser rect is what decides, and the nudge is the smallest tran
   assert.deepEqual(fitGuideToViewport(far.layer, { width: 1000, height: 800 }), {
     moved: 0,
     collisions: 0,
+    fitted: 0,
+    fallbacks: 0,
   });
 });
 
@@ -2170,4 +2185,300 @@ test('W-T21 a viewport too small to separate them reports the collision and hide
     assert.ok(rect.left >= EDGE && rect.top >= EDGE);
     assert.ok(rect.left + rect.width <= 170 - EDGE && rect.top + rect.height <= 70 - EDGE);
   }
+});
+
+/* ------------------------------------------------------------------ *
+ * W-T22. An arm that leaves the viewport is shortened along its own
+ * direction(s), and its plate is re-attached at the new tip
+ * ------------------------------------------------------------------ *
+ * The arm is read back off the painted stems (one `prism-guide__stem` per
+ * token of `data-prism-path`, positioned by guide.js `rectOf`). "Attached as
+ * the unmodified guide attaches it" is checked against the renderer itself:
+ * the plate-to-tip offset and transform of the same entry in a mid-screen
+ * bloom, which the fit never touches.
+ */
+
+/**
+ * @param {object} layer the layer
+ * @param {string} path the entry's `data-prism-path`
+ * @returns {object} the entry
+ */
+function entryOf(layer, path) {
+  const entry = layer.children.find((node) => node.getAttribute('data-prism-path') === path);
+  assert.ok(entry, `no entry ${path}`);
+  return entry;
+}
+
+/**
+ * The drawn legs of an entry, layer-local, read from the stems' inline styles.
+ *
+ * @param {object} entry the entry
+ * @returns {object[]} `{ token, start, end, length, vertical }` per leg
+ */
+function drawnLegs(entry) {
+  const tokens = entry.getAttribute('data-prism-path').split(',');
+  const stems = entry.children.filter((child) => child.className === 'prism-guide__stem');
+  assert.equal(stems.length, tokens.length);
+  return stems.map((stem, index) => {
+    const left = parseFloat(stem.style.left);
+    const top = parseFloat(stem.style.top);
+    const width = parseFloat(stem.style.width);
+    const height = parseFloat(stem.style.height);
+    const token = tokens[index];
+    const vertical = token === 'U' || token === 'D';
+    // The stroke's thickness is the short side; the leg runs along the long one.
+    assert.equal(vertical ? width : height, GUIDE_GEOMETRY.stemPx, `${token} keeps its orientation`);
+    if (vertical) {
+      const x = left + width / 2;
+      const [from, to] = token === 'U' ? [top + height, top] : [top, top + height];
+      return { token, vertical, length: height, start: { x, y: from }, end: { x, y: to } };
+    }
+    const y = top + height / 2;
+    const [from, to] = token === 'L' ? [left + width, left] : [left, left + width];
+    return { token, vertical, length: width, start: { x: from, y }, end: { x: to, y } };
+  });
+}
+
+/**
+ * @param {object} entry the entry
+ * @returns {{dx: number, dy: number, transform: string}} its plate relative to its tip
+ */
+function plateToTip(entry) {
+  const legs = drawnLegs(entry);
+  const tip = legs[legs.length - 1].end;
+  const plate = platesIn(entry)[0];
+  return {
+    dx: parseFloat(plate.style.left) - tip.x,
+    dy: parseFloat(plate.style.top) - tip.y,
+    transform: plate.style.transform,
+  };
+}
+
+/**
+ * The renderer's own, unmodified attachment of an entry: a bloom (mid-screen
+ * by default) where the fit leaves that entry untouched.
+ *
+ * @param {string} path the entry's path
+ * @param {{x: number, y: number}} [at] the press point
+ * @returns {{legs: object[], attach: object}} its legs and plate-to-tip offset
+ */
+function referenceOf(path, at = { x: 720, y: 450 }) {
+  const harness = createHarness();
+  const layer = bloomAt(harness, at);
+  const entry = entryOf(layer, path);
+  assert.equal(entry.getAttribute(ATTR_ARM_FIT), null, 'the reference is never fitted');
+  assert.equal(platesIn(entry)[0].getAttribute(ATTR_PLATE_NUDGE), null, 'nor nudged');
+  const result = { legs: drawnLegs(entry), attach: plateToTip(entry) };
+  harness.host.stop();
+  return result;
+}
+
+/**
+ * @param {object} harness the harness
+ * @param {object} layer the layer
+ * @param {{x: number, y: number}} point a layer-local point
+ * @param {string} name for the message
+ * @returns {void}
+ */
+function assertPointInside(harness, layer, point, name) {
+  const x = parseFloat(layer.style.left) + point.x;
+  const y = parseFloat(layer.style.top) + point.y;
+  assert.ok(x >= EDGE - 1e-9 && x <= harness.win.innerWidth - EDGE + 1e-9, `${name}: x ${x}`);
+  assert.ok(y >= EDGE - 1e-9 && y <= harness.win.innerHeight - EDGE + 1e-9, `${name}: y ${y}`);
+}
+
+for (const [edge, at, path, expected] of [
+  // U: start 48 px above the origin; its plate grows 52 px past the tip, so
+  // the tip may reach 8 + 52 = 60 px: 160 - 48 - 60 = 52 px of leg. (Nearer
+  // 150 px its clockwise spot would touch the U,R plate, and it takes the
+  // renderer's mirrored side instead — collision avoidance, tested below.)
+  ['top', { x: 400, y: 160 }, 'U', 52],
+  // D: the plate grows down from the tip: 900 - 8 - 52 - (750 + 48) = 42.
+  ['bottom', { x: 700, y: 750 }, 'D', 42],
+  // L: the plate grows 200 px left of the tip: 300 - 48 - (8 + 200) = 44.
+  ['left', { x: 300, y: 450 }, 'L', 44],
+  // R: the plate grows 200 px right of the tip: 1440 - 8 - 200 - 1188 = 44.
+  ['right', { x: 1140, y: 450 }, 'R', 44],
+]) {
+  test(`W-T22 origin near the ${edge}: the ${path} arm is shortened and its plate sits at its tip`, () => {
+    const reference = referenceOf(path);
+    const harness = createHarness();
+    const layer = bloomAt(harness, at);
+    const entry = entryOf(layer, path);
+    const [leg] = drawnLegs(entry);
+
+    // Same direction, same start, shorter, never below one token.
+    assert.equal(leg.token, path);
+    assert.deepEqual(leg.start, reference.legs[0].start, 'the arm still starts at the dead zone');
+    assert.equal(leg.length, expected);
+    assert.ok(leg.length >= ARM_MIN_LEG_PX && leg.length < reference.legs[0].length);
+    assert.equal(entry.getAttribute(ATTR_ARM_FIT), String(expected));
+
+    // The endpoint is inside, and the plate hangs off it exactly as the
+    // renderer hangs it off an unmodified tip.
+    assertPointInside(harness, layer, leg.end, `${path} tip`);
+    assert.deepEqual(plateToTip(entry), reference.attach);
+    assert.equal(platesIn(entry)[0].getAttribute(ATTR_PLATE_NUDGE), null, 'fitted, not nudged');
+    assertAllInside(harness, layer, edge);
+
+    // The origin never moves.
+    assert.equal(layer.style.left, `${at.x}px`);
+    assert.equal(layer.style.top, `${at.y}px`);
+    assert.deepEqual(harness.errors, []);
+    harness.host.stop();
+  });
+}
+
+test('W-T22 U,R near the top: the vertical leg shortens, the corner and plate translate with it', () => {
+  const reference = referenceOf('U,R');
+  const harness = createHarness();
+  const at = { x: 400, y: 100 };
+  const layer = bloomAt(harness, at);
+  const entry = entryOf(layer, 'U,R');
+  const [up, right] = drawnLegs(entry);
+  const [refUp, refRight] = reference.legs;
+
+  // The vertical leg: same start, pointing up, shortened so the corner is at
+  // the 8 px margin: 100 - 48 - 8 = 44.
+  assert.equal(up.token, 'U');
+  assert.equal(right.token, 'R');
+  assert.deepEqual(up.start, refUp.start);
+  assert.equal(up.length, 44);
+  assert.equal(at.y + up.end.y, EDGE, 'the corner sits on the margin');
+  const shift = refUp.length - up.length;
+  assert.equal(shift, 28);
+
+  // The horizontal leg keeps its direction and length, moved by the same 28 px.
+  assert.equal(right.length, refRight.length);
+  assert.deepEqual(right.start, { x: refRight.start.x, y: refRight.start.y + shift });
+  assert.deepEqual(right.end, { x: refRight.end.x, y: refRight.end.y + shift });
+
+  // Joined: the corner is the start of the next leg, the plate is at the tip.
+  assert.deepEqual(up.end, right.start);
+  assert.deepEqual(plateToTip(entry), reference.attach);
+  assert.equal(entry.getAttribute(ATTR_ARM_FIT), '44,72');
+  assertPointInside(harness, layer, right.end, 'U,R tip');
+  assertAllInside(harness, layer, 'U,R top');
+  harness.host.stop();
+});
+
+test('W-T22 D,R near the bottom: the vertical leg shortens, the corner and plate translate with it', () => {
+  // Low on the page the renderer itself already mirrors D,R's plate above its
+  // R leg (counter-clockwise), unfitted: that is the attachment to match.
+  const reference = referenceOf('D,R', { x: 700, y: 710 });
+  assert.equal(reference.attach.dy, -GUIDE_GEOMETRY.plateOffsetPx);
+  const harness = createHarness();
+  // 810 px down, the full D leg would put the corner at 930: it may reach
+  // 900 - 8 = 892, so 892 - 810 - 48 = 34 px of D — exactly one token.
+  const at = { x: 700, y: 810 };
+  const layer = bloomAt(harness, at);
+  const entry = entryOf(layer, 'D,R');
+  const [down, right] = drawnLegs(entry);
+  assert.equal(down.token, 'D');
+  assert.deepEqual(down.start, reference.legs[0].start);
+  assert.equal(down.length, ARM_MIN_LEG_PX);
+  const shift = reference.legs[0].length - down.length;
+  assert.equal(right.token, 'R');
+  assert.equal(right.length, reference.legs[1].length, 'the later leg keeps its length');
+  assert.deepEqual(right.start, {
+    x: reference.legs[1].start.x,
+    y: reference.legs[1].start.y - shift,
+  });
+  assert.deepEqual(down.end, right.start);
+  assert.deepEqual(plateToTip(entry), reference.attach);
+  assert.equal(entry.getAttribute(ATTR_ARM_FIT), '34,72');
+  for (const leg of [down, right]) assertPointInside(harness, layer, leg.end, `D,R ${leg.token}`);
+  assertAllInside(harness, layer, 'D,R bottom');
+  harness.host.stop();
+});
+
+test('W-T22 the stackoverflow case (90 px down): U,R is fitted; U falls back with its arm on screen', () => {
+  const harness = createHarness();
+  const layer = bloomAt(harness, { x: 400, y: 90 });
+  const joined = entryOf(layer, 'U,R');
+  const [up, right] = drawnLegs(joined);
+  assert.equal(up.length, ARM_MIN_LEG_PX, '90 - 48 - 8 = 34: exactly one token');
+  assert.deepEqual(up.end, right.start);
+  assert.equal(platesIn(joined)[0].getAttribute(ATTR_PLATE_NUDGE), null);
+
+  // U's plate grows 52 px past its tip, and 90 px leaves no room for that even
+  // at the minimum leg, so the plate is clamped (W-T21) — but the arm itself
+  // is shortened to end on screen rather than running off the top.
+  const single = entryOf(layer, 'U');
+  const [leg] = drawnLegs(single);
+  assert.equal(leg.length, ARM_MIN_LEG_PX);
+  assertPointInside(harness, layer, leg.end, 'U tip');
+  assert.notEqual(platesIn(single)[0].getAttribute(ATTR_PLATE_NUDGE), null);
+  assertAllInside(harness, layer, 'stackoverflow');
+  assert.equal(harness.host.guide.getEntries().length, 6, 'no plate may be hidden');
+  harness.host.stop();
+});
+
+test('W-T22 a mid-screen guide is untouched: no arm fit, byte-identical to the renderer', () => {
+  const harness = createHarness();
+  const layer = bloomAt(harness, { x: 720, y: 450 });
+  const reference = harness.doc.createElement('div');
+  paintInto(harness.doc, reference, harness.host.guide.getModel());
+  assert.deepEqual(layer.children.map(serialise), reference.children.map(serialise));
+  assert.ok(layer.children.every((entry) => entry.getAttribute(ATTR_ARM_FIT) === null));
+  harness.host.stop();
+});
+
+test('W-T22 after a prune the remaining arms and plates are re-fitted', () => {
+  const harness = createHarness();
+  const at = { x: 1180, y: 450 };
+  const layer = bloomAt(harness, at);
+  // Up 40 px: the U token. U,R's R leg now hangs off the trail's end, and the
+  // pruner repaints it at full length — past the right edge with its plate.
+  harness.doc.documentElement.dispatch({
+    type: 'pointermove',
+    target: harness.nodes.paragraph,
+    buttons: 2,
+    pointerId: 21,
+    clientX: at.x,
+    clientY: at.y - 40,
+  });
+  assert.equal(harness.host.pruner.getPrefix().join(','), 'U');
+  assert.equal(harness.host.guide.getLayer(), layer, 'one layer per stroke');
+
+  const raw = harness.doc.createElement('div');
+  raw.style.left = layer.style.left;
+  raw.style.top = layer.style.top;
+  paintInto(harness.doc, raw, harness.host.pruner.getModel());
+  const [rawLeg] = drawnLegs(entryOf(raw, 'R'));
+  assert.equal(rawLeg.length, GUIDE_GEOMETRY.segmentPx, 'the repaint draws it at full length');
+
+  const entry = entryOf(layer, 'R');
+  const [leg] = drawnLegs(entry);
+  assert.equal(leg.token, 'R');
+  assert.deepEqual(leg.start, rawLeg.start, 'it still hangs off the trail');
+  // 1440 - 8 - 200 - 1180 = 52.
+  assert.equal(leg.length, 52);
+  assert.equal(entry.getAttribute(ATTR_ARM_FIT), '52');
+  const attach = plateToTip(entry);
+  assert.equal(attach.dx, 0);
+  assert.equal(Math.abs(attach.dy), GUIDE_GEOMETRY.plateOffsetPx);
+  assertPointInside(harness, layer, leg.end, 'R tip after prune');
+  assertAllInside(harness, layer, 'after U');
+  assert.equal(layer.style.left, `${at.x}px`);
+  assert.equal(layer.style.top, `${at.y}px`);
+  harness.host.stop();
+});
+
+test('W-T22 fitting is idempotent: a second pass rewrites nothing', () => {
+  const harness = createHarness();
+  const layer = bloomAt(harness, { x: 400, y: 150 });
+  assert.ok(layer.children.some((entry) => entry.getAttribute(ATTR_ARM_FIT) !== null));
+  // At 150 px U's clockwise spot would touch U,R's plate by 2 px, so the fit
+  // takes the renderer's mirrored (counter-clockwise) side rather than overlap.
+  assert.deepEqual(plateToTip(entryOf(layer, 'U')), {
+    dx: -GUIDE_GEOMETRY.plateOffsetPx,
+    dy: 0,
+    transform: 'translate(-100%, -100%)',
+  });
+  const before = layer.children.map(serialise);
+  const summary = fitGuideToViewport(layer, { width: 1440, height: 900 });
+  assert.equal(summary.fitted, 0);
+  assert.deepEqual(layer.children.map(serialise), before);
+  harness.host.stop();
 });
