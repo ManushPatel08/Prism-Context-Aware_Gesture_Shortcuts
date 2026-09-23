@@ -83,7 +83,8 @@ is used for one thing only: when you draw copy image, the extension re-fetches t
 policy, including what the copy commands put on your clipboard and which two commands open a
 third-party website at your request, is linked from this listing.
 
-Source code and the privacy policy are open; read them before installing if that matters to you.
+The privacy policy is public, and the installed code is readable: Chrome extensions ship their
+JavaScript to your computer, so you can inspect exactly what PRISM runs.
 ```
 
 ---

@@ -1,0 +1,112 @@
+<!doctype html><meta charset=utf-8><title>PRISM — Web Store paste sheet</title><style>body{font:15px/1.5 system-ui;max-width:860px;margin:24px auto;padding:0 16px;background:#f6f7f9;color:#111}h1{font-size:20px}h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#667;margin:26px 0 6px}.f{background:#fff;border:1px solid #d9dde3;border-radius:10px;padding:12px 14px;margin:10px 0}.f b{display:block;margin-bottom:6px}textarea{width:100%;box-sizing:border-box;font:13px/1.45 ui-monospace,Consolas,monospace;border:1px solid #d9dde3;border-radius:6px;padding:8px;resize:vertical}button{margin-top:6px;padding:6px 14px;border:0;border-radius:6px;background:#1a73e8;color:#fff;font-weight:600;cursor:pointer}button.ok{background:#188038}.n{background:#fff8e1;border:1px solid #f0d58a;border-radius:10px;padding:10px 14px}</style><h1>PRISM — Chrome Web Store paste sheet</h1><div class=n><b>How to use:</b> click <b>Copy</b>, then paste into the dashboard field with the same name. Uploads: store icon <code>srciconsicon128.png</code> · promo tile <code>store-assetspromo-small-440x280.png</code> · screenshot: your 1280×800 JPEG. <b>Data collected:</b> tick nothing · <b>Certifications:</b> tick all three · <b>Distribution:</b> free, all regions, Unlisted or Public.</div><h2>Store listing tab</h2><div class=f><b>Description</b><textarea id=t0 rows=18 readonly>PRISM is a research demonstrator from a Human–Computer Interaction course project at Stony Brook
+University. It puts one interaction technique on real web pages so that it can be tried, shown and
+discussed. It is a prototype, not a polished or supported product, and it is published in that
+spirit.
+
+WHAT IT DOES
+
+Hold the right mouse button and drag. Instead of the usual context menu, PRISM reads what is under
+your cursor — a page, a link, an image, or text you have selected — and offers only the commands
+that make sense there. Flick in a direction and the command runs.
+
+If you hold still for a quarter of a second before moving, a guide blooms around where you pressed
+and shows the directions available and what each one does. Start moving and the guide prunes itself
+down to the options still reachable from the direction you have taken. The guide is there to be
+read while you are learning and ignored once you are not; you never have to wait for it.
+
+Right-click still works. A right-click that moves 10 pixels or less always opens the website's own
+context menu, exactly as that site intended. The gesture only takes over once you have clearly
+started dragging.
+
+THE COMMAND SET
+
+16 commands across four contexts:
+
+  Page       scroll to bottom, scroll to top, back, forward, new tab, close tab
+  Link       open in a background tab, open in a new window, copy link, bookmark link
+  Image      save image, open image in a new tab, copy image
+  Selection  define, search this, copy
+
+You can also record your own gesture on the options page and bind it to any command in that
+context's list. Custom gestures are checked against the existing ones for collisions, are stored
+locally, and survive a browser restart.
+
+HONEST LIMITS
+
+- This is a course research prototype. Expect rough edges, and expect it to stop being updated when
+  the project ends.
+- The technique needs a mouse or trackpad with a right button and a drag. It is not usable with a
+  keyboard alone, and it is not designed for touch.
+- No study results are claimed. The evaluation this prototype was built for has not been run.
+
+PRIVACY
+
+No analytics, no telemetry, no server, no account, no tracking, and no data collection of any kind.
+The only thing it stores is the custom gestures you record yourself, in local browser storage on
+your machine. Three permissions are requested: "bookmarks", spent by the single call that the
+bookmark-link gesture makes; "storage", for those custom gestures; and "downloads", so the
+save-image gesture saves the picture to your Downloads folder. Host access to http and https sites
+is used for one thing only: when you draw copy image, the extension re-fetches that one picture
+(without cookies) so the picture itself, not just its address, can go on your clipboard. The full
+policy, including what the copy commands put on your clipboard and which two commands open a
+third-party website at your request, is linked from this listing.
+
+The privacy policy is public, and the installed code is readable: Chrome extensions ship their
+JavaScript to your computer, so you can inspect exactly what PRISM runs.</textarea><button onclick="cp(0,this)">Copy</button></div><div class=f><b>Category</b><textarea id=t1 rows=2 readonly>Productivity</textarea><button onclick="cp(1,this)">Copy</button></div><div class=f><b>Language</b><textarea id=t2 rows=2 readonly>English</textarea><button onclick="cp(2,this)">Copy</button></div><h2>Privacy tab</h2><div class=f><b>Single purpose</b><textarea id=t3 rows=9 readonly>PRISM has a single purpose: to let the user issue commands for the current tab by drawing a
+direction gesture with the right mouse button, with an on-screen guide that shows, before the
+gesture is completed, which commands are available for the page, link, image or text selection under
+the cursor. Every permission, page and script in the extension serves that one technique; the
+extension does nothing else.</textarea><button onclick="cp(3,this)">Copy</button></div><div class=f><b>Justification: bookmarks</b><textarea id=t4 rows=13 readonly>Required by exactly one command in the extension's command set: "Bookmark link", which the user runs
+by right-dragging to the right on a link. It is implemented by a single call to
+chrome.bookmarks.create({ title, url }), in the background service worker, with the title and URL of
+the link the user gestured on. That is the only bookmarks API the extension calls anywhere: it never
+reads, searches, lists, edits, moves or removes bookmarks, and it never enumerates the bookmark tree.
+Without this permission that command cannot be performed and the link context of the command set is
+incomplete.</textarea><button onclick="cp(4,this)">Copy</button></div><div class=f><b>Justification: storage</b><textarea id=t5 rows=18 readonly>Required to save the custom gestures the user records on the extension's options page. The extension
+writes one key, "prism.custom-bindings", to chrome.storage.local, holding only the gestures the user
+created: the context (page, link, image or selection), the direction tokens, the id of the command
+to run, and a creation timestamp. There are exactly two calls, a get and a set, on that one key.
+
+chrome.storage.local is used rather than an in-page store because a custom gesture must survive a
+browser restart, and because the options page and the content script must both reach it — a content
+script's localStorage belongs to the visited site, so it is per-origin, cleared with site data, and
+invisible to the options page. chrome.storage.sync is deliberately not used: nothing is uploaded to
+the user's Google account. No page content, URL, title or identifier is ever stored.</textarea><button onclick="cp(5,this)">Copy</button></div><div class=f><b>Justification: downloads</b><textarea id=t6 rows=17 readonly>Required by exactly one command in the extension's command set: "Save image", which the user runs by
+right-dragging down on an image. The background service worker calls
+chrome.downloads.download({ url, filename, saveAs: false }) with the address of the image the user
+gestured on (or a data: URL of an inline SVG figure's own markup), so the file is saved to the
+browser's default Downloads folder without a dialog, under a sanitised name derived from the image's
+description. To report truthfully whether the save finished, it reads the state of that one download
+only (chrome.downloads.search by its id, and onChanged filtered to that id). The extension never
+lists, opens, removes or erases any other download, and never reads the download history. Without
+this permission the command cannot be performed.</textarea><button onclick="cp(6,this)">Copy</button></div><div class=f><b>Justification: host permissions</b><textarea id=t7 rows=18 readonly>Required by exactly one command: "Copy image", which the user runs by right-dragging left on an
+image, and which puts the picture itself on the clipboard as a PNG. A web page cannot read the pixels
+of an image served from another site (its canvas is tainted), so the content script cannot do this
+alone. The background service worker makes a single fetch of the address of the image the user
+gestured on, with credentials omitted and the HTTP cache preferred, decodes it with
+createImageBitmap, re-encodes it as PNG with OffscreenCanvas, and returns the bytes to the content
+script, which writes them to the clipboard. The bytes go nowhere else and nothing is stored. Images
+can be on any site, so the grant covers http and https generally; it is not used to read, modify or
+inject into pages. If the fetch or the clipboard write fails, the image's address is copied instead
+and the user is told so. That fetch is the only network request the extension's code makes, and it
+happens only on the user's gesture.</textarea><button onclick="cp(7,this)">Copy</button></div><div class=f><b>(only if asked separately) Content-script site access</b><textarea id=t8 rows=18 readonly>The extension's page access comes from one content script whose match patterns are http://*/* and
+https://*/*, which is reviewed as broad host access.
+
+The breadth is inherent to the feature. The extension replaces the right-click context menu with a
+gesture, so it has to be present wherever the user right-drags. It cannot know in advance which
+sites those will be, and a narrower match list would make the gesture work on some pages and
+silently do nothing on others — an inconsistency that would defeat the purpose of the prototype,
+which is to find out how the technique behaves in ordinary browsing.
+
+What the content script actually does on a matched page: it adds pointer event listeners, injects
+its own stylesheet and its own overlay element for the guide, and reads the user's saved gestures
+from chrome.storage.local once per page load. At the moment a right-drag begins, and only then, it
+inspects the element under the pointer — its tag name, a link's href, an image's src — and the
+current text selection, solely to decide which of the four contexts applies and which command the
+stroke maps to. Nothing it reads is stored or retained after the gesture ends.
+
+The content script does not read page text beyond the user's own selection, does not touch form
+fields, passwords, cookies or site storage, does not scrape or collect page content, does not record
+browsing history, and issues no network requests (copy image's one fetch is made by the service
+worker, as described under host permissions). It installs no contextmenu handler and calls
+preventDefault() nowhere, so the site's own context menu still opens on a short right-click.</textarea><button onclick="cp(8,this)">Copy</button></div><div class=f><b>Remote code — choose No; if asked why</b><textarea id=t9 rows=4 readonly>All JavaScript ships in the package. The content script uses import(chrome.runtime.getURL(...)) to load modules from the extension’s own origin (declared in web_accessible_resources), because an MV3 content script is a classic script and cannot use a top-level import. Nothing is fetched from a remote server and eval is not used.</textarea><button onclick="cp(9,this)">Copy</button></div><div class=f><b>Privacy policy URL</b><textarea id=t10 rows=2 readonly>https://manushpatel08.github.io/Prism-privacy_policy/</textarea><button onclick="cp(10,this)">Copy</button></div><h2>Test instructions (if shown)</h2><div class=f><b>Instructions for reviewers</b><textarea id=t11 rows=4 readonly>Right-drag (hold the right mouse button and drag ~60 px) on any web page. On a link, drag down to open it in a background tab; hold still for a quarter-second to see all available commands. A right-click that moves less than 10 px still opens the normal context menu. Options page: record a custom gesture and bind it to a command. No account or login is needed.</textarea><button onclick="cp(11,this)">Copy</button></div><script>function cp(k,b){const t=document.getElementById("t"+k);t.select();let ok=false;try{ok=document.execCommand("copy")}catch(e){}if(!ok&&navigator.clipboard)navigator.clipboard.writeText(t.value);b.textContent="Copied ✓";b.className="ok";setTimeout(()=>{b.textContent="Copy";b.className=""},1500)}</script>
