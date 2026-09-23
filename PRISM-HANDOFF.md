@@ -954,3 +954,25 @@ Web Store submission (host PRIVACY.md, screenshots, upload). P1 accessibility ro
 freeze. Whether the study machine is offline. **The pilot.** Citations. After the pilot: NFR-08 (0 of 126) and
 the slot timetable. The testbed guide could clip at viewport edges the same way the extension did; check for it
 in the pilot and fix before the study if seen.
+
+---
+
+# 2026-09-23 (later) — submitted to the Chrome Web Store
+
+**Submitted for review on 2026-09-23.** Item ID `dffefhigobgkdlfhgcogefngbkffkphn`, title "PRISM — contextual
+gesture shortcuts", version 1.0.0. The dashboard warned "Publishing will be delayed — Broad Host Permissions",
+as expected. `activeTab` cannot replace the content script, because a right-drag is not an activeTab trigger,
+and the all-sites content script alone triggers the in-depth review. Expect days to weeks.
+
+- **Privacy policy (public):** `https://manushpatel08.github.io/Prism-privacy_policy/`. It is a copy of
+  `docs/extension/PRIVACY.md` in the public repo `Prism-privacy_policy`. **Update both copies together.**
+- **Store assets:** `store-assets/` holds the promo tile (440×280, 24-bit RGB) and three 1280×800 JPEG
+  screenshots of the page, link and image guides. Field texts are in `docs/pipeline/paste-sheet.html`.
+- **Changes made while submitting:** "(demonstrator)" was dropped from the manifest `name`; the store
+  description no longer claims the source is open (the repo is private); and the promo tile was re-encoded
+  without alpha, as the Store requires.
+- **Updates from now on:** bump `version` in `src/manifest.json` → `npm run pack` → dashboard Package →
+  Upload new package → Submit. Listing, privacy and assets carry over.
+
+**Next when the review returns:** record the listing URL here. If it is rejected, fix what the email cites and
+resubmit with a bumped version.
