@@ -127,7 +127,6 @@ The extension is **verified** (T9) but **not submittable**. Three blockers, in o
 2. ✅ **Icons done** — 16/32/48/128 px, generated with Node + zlib, zero dependencies.
 3. ✅ **Description rewritten** and version bumped to 1.0.0. Manifest changed in three keys only, so
    the shipped build is still the one T9 verified.
-   That string would ship in the listing.
 
 Also needed for submission: a **privacy policy**, a **permissions justification** (the content script
 matches `http://*/*`, which draws the slow broad-host review), and a **`chrome.storage.local` data
@@ -174,3 +173,32 @@ privacy 0 violations.
 
 **P1 through P4 are roughly 2½ hours and none of them needs a participant.** After that, the project
 is genuinely waiting on one thing: **four people and a day.**
+
+---
+
+# 2026-09-23 — current state and the student's manual steps
+
+**Lead-side work finished today:** the privacy audit now covers `src/extension/`. It uses a named
+allowlist of four disclosed navigations and a built-in negative control, so finding F-10 is closed.
+`npm run pack` builds `dist/prism-extension-1.0.0.zip`: 22 files, `manifest.json` at the root,
+deterministic, and every CRC re-checked. The stale step-15 button label and the walkthrough's
+pre-flight notes are corrected.
+
+**Manual steps, in order:**
+
+1. **Smoke-test the packaged ZIP (~2 min).** Unzip `dist/prism-extension-1.0.0.zip` into a new
+   folder. Go to `chrome://extensions`, remove the unpacked PRISM, then use **Load unpacked** on the
+   unzipped folder. You should see no Errors button, and a right-drag down on a Wikipedia link should
+   open a background tab. **This is needed because the ZIP has 11 fewer files than the `src/` folder
+   you verified**, and nobody has loaded the packaged build yet.
+2. **Web Store submission (~1 hr).** Host `docs/extension/PRIVACY.md` at a public URL (GitHub Pages
+   works). Take at least one 1280×800 screenshot. Paste the copy from `docs/extension/STORE-LISTING.md`,
+   upload the ZIP, and submit. **Submit early**, because broad-host review takes weeks.
+3. **Tell the lead the P1 results.** Row 11 is the RTLX sliders in high contrast; rows 21, 23 and 24
+   are the Narrator reading of the consent gate, the RTLX scales and the trial prompts. These close NFR-06.
+4. **Decide on the consent freeze.** Lines 9 and 131 of `CONSENT.md`, pending the instructor-approval
+   question in `RECRUITING.md` §220.
+5. **Is the study machine offline during sessions?** This is the last open NFR-07 caveat.
+6. **Pick a pilot date and recruit 3–4 people who have never seen the prototype.**
+7. **Citations (~1 hr), whenever you have time.**
+8. **After the pilot:** NFR-08's 126 checks, and the 16-slot timetable.

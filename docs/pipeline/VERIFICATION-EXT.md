@@ -176,7 +176,7 @@ profile, one sitting, ~25 minutes, and one deliberate restart of the browser in 
     reacting.** The panel should be headed **"Collision — confirm before saving"** and the entry
     should read **"Your new gesture is shadowed"** (the `extension` kind), naming `U,L`, `U` and
     "Scroll to top".
-15. Press **Confirm and save**. Expect a success status and a new row in **Saved gestures**:
+15. Press **Save anyway — I understand what it shadows** (wording corrected 2026-09-22; an earlier version said "Confirm and save"). Expect a success status and a new row in **Saved gestures**:
     `page · U,L · Scroll to top`, with a Delete button.
 16. **Restart Chrome — the whole browser.** Close every window. On Windows, check the notification
     area and Task Manager for a lingering `chrome.exe`; if "Continue running background apps when
@@ -263,7 +263,7 @@ at **153.0.8010.52**; this run measured **153.0.8010.53**. Second drift observed
 (Edge moved 4234.32 → 4234.48 earlier). Read the build per cell at run time; do not trust the
 inventory.
 
-**Documentation mismatch, step 15.** §4 says press **"Confirm and save"**. The button is labelled
+**Documentation mismatch, step 15.** §4 originally said press **"Confirm and save"**; fixed 2026-09-22. The button is labelled
 **"Save anyway — I understand what it shadows"**. Same action; the script's wording is stale.
 
 ### The device this ran on is itself a finding — read it carefully, and do not over-read it

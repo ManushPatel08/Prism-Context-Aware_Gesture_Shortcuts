@@ -319,7 +319,7 @@ steps 1–22.
 3. **FR-22, record and restart (steps 11–17).** Options page → record **U then L** → bind to
    **page / Scroll to top** → Save. **Step 14 is *supposed* to warn** — a "Collision — confirm before
    saving" panel reading "Your new gesture is shadowed". That is correct behaviour; **read §4.3
-   before reacting to it**, and screenshot it. Confirm and save, then **restart the whole browser** —
+   before reacting to it**, and screenshot it. Press "Save anyway — I understand what it shadows", then **restart the whole browser** —
    close every window, and on Windows **check the notification area and Task Manager for a lingering
    `chrome.exe`**; if "continue running background apps" is on, quit from the tray. A surviving
    process makes the persistence claim meaningless. After relaunch, `customBindings` must read

@@ -22,3 +22,6 @@ data/
 
 # Local agent/pipeline definitions — kept on disk, not versioned
 .claude/
+
+# Packaged extension ZIP (built by npm run pack)
+dist/

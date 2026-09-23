@@ -46,8 +46,8 @@
  *   node tools/audit/privacy.mjs --help
  */
 
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONTEXTS } from '../../src/engine/context-resolver.js';
@@ -1202,6 +1202,272 @@ function staticScan() {
 }
 
 /* ------------------------------------------------------------------ *
+ * 7 — the extension scan (F-10)
+ * ------------------------------------------------------------------ *
+ * The testbed scan above is NFR-07's evidence and is left exactly as it was.
+ * The MV3 demonstrator in `src/extension/` is scanned here, separately,
+ * because its rules differ: `chrome.runtime` messaging and
+ * `chrome.storage.local` are how an extension works (docs/extension/PRIVACY.md
+ * §2–§4), so the testbed's "extension messaging" rule cannot apply. What must
+ * never appear is **network egress**. The detectors are the testbed's own
+ * `FORBIDDEN_PATTERNS` entries, reused by name, plus the two the extension
+ * adds (a remote `importScripts` and a bare remote literal).
+ *
+ * Opening a page the user asked for is navigation, not egress, but it is still
+ * the only way anything leaves the machine, so it is allowlisted by name, by
+ * file, and — for hosts — by the constant that carries it. Anything else fails.
+ */
+
+const EXTENSION_DIR = 'src/extension';
+
+/**
+ * Every `.js` and `.html` file under `src/extension/`, enumerated rather than
+ * listed so a file added later is scanned without editing this tool.
+ *
+ * @param {string} [dir] repo-relative directory
+ * @returns {string[]} repo-relative paths, sorted
+ */
+function listExtensionFiles(dir = EXTENSION_DIR) {
+  const found = [];
+  for (const entry of readdirSync(resolve(PROJECT_ROOT, ...dir.split('/')), { withFileTypes: true })) {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) found.push(...listExtensionFiles(path));
+    else if (entry.isFile() && /\.(?:js|html)$/.test(entry.name)) found.push(path);
+  }
+  return found.sort();
+}
+
+/** A relative static `import … from '…'`, `export … from '…'` or bare `import '…'`. */
+const RELATIVE_IMPORT =
+  /\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]|\bimport\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+
+/**
+ * The shared engine/testbed modules the extension actually loads: the
+ * manifest's web-accessible resources plus every relative import reachable
+ * from the extension's own files. They carry the two allowlisted hosts.
+ *
+ * @param {string[]} extensionFiles the enumerated extension files
+ * @param {(path: string) => string} read the file reader
+ * @returns {string[]} repo-relative paths outside `src/extension/`, sorted
+ */
+function listSharedModules(extensionFiles, read) {
+  const manifest = JSON.parse(read('src/manifest.json'));
+  const queue = [...extensionFiles];
+  for (const block of manifest.web_accessible_resources ?? []) {
+    for (const resource of block.resources ?? []) {
+      if (/\.(?:js|css)$/.test(resource)) queue.push(`src/${resource}`);
+    }
+  }
+  const seen = new Set();
+  while (queue.length > 0) {
+    const path = queue.shift();
+    if (seen.has(path)) continue;
+    seen.add(path);
+    if (!path.endsWith('.js')) continue;
+    for (const match of stripComments(path, read(path)).matchAll(RELATIVE_IMPORT)) {
+      queue.push(posix.join(posix.dirname(path), match[1] ?? match[2]));
+    }
+  }
+  return [...seen].filter((path) => !path.startsWith(`${EXTENSION_DIR}/`)).sort();
+}
+
+/** @param {string} what a FORBIDDEN_PATTERNS name @returns {Array} that entry, reused unchanged */
+function forbidden(what) {
+  const entry = FORBIDDEN_PATTERNS.find(([name]) => name === what);
+  if (entry === undefined) throw new Error(`privacy: no FORBIDDEN_PATTERNS entry named ${what}`);
+  return entry;
+}
+
+/** Programmatic egress. Any hit in an extension file or a module it loads is a FAIL. */
+const EXTENSION_EGRESS_PATTERNS = Object.freeze([
+  forbidden('network call'),
+  forbidden('remote URL'),
+  forbidden('remote import'),
+  forbidden('telemetry or analytics'),
+  ['remote importScripts', /\bimportScripts\s*\(\s*(?:['"`](?:[a-z][a-z0-9+.-]*:|\/\/)|[^'"`\s])/i],
+]);
+
+/**
+ * Anything that sends the browser somewhere. Run over the extension's own
+ * files; every hit must match an allowlist entry. The shared modules are held
+ * to the egress and remote-host rules instead: their one opener, `win.open` in
+ * commands.js, is reached from the extension only for a `blob:` URL of inline
+ * SVG markup, because commands-bridge.js routes every real address through
+ * `chrome.tabs.create`.
+ */
+const NAVIGATION_API =
+  /\b(?:chrome|browser)\s*\.\s*(?:tabs|windows)\s*\.\s*(?:create|update|duplicate)\s*\(|\.open\s*(?:\?\.)?\s*\(|\blocation\s*\.\s*(?:assign|replace)\s*\(|\blocation(?:\s*\.\s*href)?\s*=(?!=)|\.submit\s*\(|\b(?:chrome|browser)\s*\.\s*downloads\s*\.\s*download\s*\(/g;
+
+/** Any absolute remote URL literal. Every hit must match an allowlisted host. */
+const REMOTE_LITERAL = /\b(?:https?|wss?|ftp):\/\/([^\s'"`/?#)\\]+)/gi;
+
+/**
+ * The extension's only sanctioned ways off the page. Narrow on purpose: a
+ * name, the files it may appear in, and — for a host — the constant whose
+ * declaration must carry it. Anything not matched here fails the scan.
+ */
+const EXTENSION_NAVIGATION_ALLOWLIST = Object.freeze([
+  {
+    kind: 'api',
+    name: 'chrome.tabs.create',
+    files: ['src/extension/background.js'],
+    reason: 'user-drawn link/page gestures open a tab via the service worker — docs/extension/PRIVACY.md §3–§4',
+  },
+  {
+    kind: 'api',
+    name: 'chrome.windows.create',
+    files: ['src/extension/background.js'],
+    reason: 'the user-drawn "open link in new window" gesture — docs/extension/PRIVACY.md §3–§4',
+  },
+  {
+    kind: 'host',
+    name: 'en.wiktionary.org',
+    files: ['src/testbed/commands.js'],
+    constant: 'DEFINE_URL_TEMPLATE',
+    reason: 'selection D (Define), opened because content.js sets openRealPages: true — docs/extension/PRIVACY.md §6',
+  },
+  {
+    kind: 'host',
+    name: 'duckduckgo.com',
+    files: ['src/testbed/commands.js'],
+    constant: 'SEARCH_URL_TEMPLATE',
+    reason: 'selection U (Search this), opened because content.js sets openRealPages: true — docs/extension/PRIVACY.md §6',
+  },
+]);
+
+/**
+ * @param {string} text stripped source
+ * @param {number} index a match offset
+ * @returns {number} the 1-based line
+ */
+function lineOf(text, index) {
+  return text.slice(0, index).split('\n').length;
+}
+
+/**
+ * `stripComments`, but keeping every newline so a reported line number is the
+ * line in the file on disk.
+ *
+ * @param {string} path the file path
+ * @param {string} text its contents
+ * @returns {string} the text with comments blanked
+ */
+function stripKeepingLines(path, text) {
+  const blank = (comment) => comment.replace(/[^\n]/g, '');
+  if (path.endsWith('.html')) return text.replace(/<!--[\s\S]*?-->/g, blank);
+  if (path.endsWith('.css')) return text.replace(/\/\*[\s\S]*?\*\//g, blank);
+  return text.replace(/\/\*[\s\S]*?\*\//g, blank).replace(/^[ \t]*\/\/.*$/gm, '');
+}
+
+/**
+ * Scan the extension. `read` is injectable so the negative control can feed
+ * it an in-memory copy; the files on disk are never written.
+ *
+ * @param {(path: string) => string} [read] the file reader
+ * @returns {object} the findings
+ */
+function extensionScan(read = readRepo) {
+  const files = listExtensionFiles();
+  const shared = listSharedModules(files, read);
+  const egress = new Map(EXTENSION_EGRESS_PATTERNS.map(([what]) => [what, []]));
+  const unlistedNavigation = [];
+  const unlistedHosts = [];
+  const allowed = new Map(EXTENSION_NAVIGATION_ALLOWLIST.map((entry) => [entry.name, []]));
+
+  for (const path of [...files, ...shared]) {
+    const stripped = stripKeepingLines(path, read(path));
+    const lines = stripped.split('\n');
+    const ownFile = path.startsWith(`${EXTENSION_DIR}/`);
+    for (const [what, pattern] of EXTENSION_EGRESS_PATTERNS) {
+      const match = pattern.exec(stripped);
+      if (match !== null) egress.get(what).push(`${path}:${lineOf(stripped, match.index)} ${match[0].slice(0, 48)}`);
+    }
+    for (const match of ownFile ? stripped.matchAll(NAVIGATION_API) : []) {
+      const name = match[0].replace(/[\s(]/g, '');
+      const where = `${path}:${lineOf(stripped, match.index)}`;
+      const entry = EXTENSION_NAVIGATION_ALLOWLIST.find(
+        (item) => item.kind === 'api' && item.name === name && item.files.includes(path),
+      );
+      if (entry === undefined) unlistedNavigation.push(`${where} ${match[0].slice(0, 48)}`);
+      else allowed.get(entry.name).push(where);
+    }
+    for (const match of stripped.matchAll(REMOTE_LITERAL)) {
+      const host = match[1].toLowerCase();
+      const line = lineOf(stripped, match.index);
+      const where = `${path}:${line}`;
+      const entry = EXTENSION_NAVIGATION_ALLOWLIST.find(
+        (item) =>
+          item.kind === 'host' &&
+          item.name === host &&
+          item.files.includes(path) &&
+          new RegExp(`\\bconst\\s+${item.constant}\\s*=`).test(lines[line - 1]),
+      );
+      if (entry === undefined) unlistedHosts.push(`${where} ${match[0].slice(0, 48)}`);
+      else allowed.get(entry.name).push(where);
+    }
+  }
+
+  const label = `${files.length} ext + ${shared.length} shared`;
+  const row = (what, found) => ({
+    verdict: found.length === 0 ? 'PASS' : 'FAIL',
+    file: label,
+    what,
+    evidence: found.length === 0 ? '0 hits' : found.join('; ').slice(0, 96),
+  });
+  const rows = [...egress].map(([what, found]) => row(what, found));
+  rows.push(row('navigation API not allowlisted', unlistedNavigation));
+  rows.push(row('remote host not allowlisted', unlistedHosts));
+
+  return {
+    files,
+    shared,
+    rows,
+    egressApis: [...egress.values()].reduce((sum, found) => sum + found.length, 0),
+    unlistedNavigation,
+    unlistedHosts,
+    allowlist: EXTENSION_NAVIGATION_ALLOWLIST.map((entry) => ({ ...entry, foundAt: allowed.get(entry.name) })),
+    failures: rows.filter((item) => item.verdict !== 'PASS').length,
+  };
+}
+
+/** The injections the negative control makes, each into an in-memory copy only. */
+const EXTENSION_INJECTIONS = Object.freeze([
+  { name: 'synthetic fetch', code: "fetch('https://example.com');" },
+  { name: 'unlisted navigation', code: "chrome.tabs.create({ url: 'https://tracker.example/' });" },
+]);
+
+/**
+ * Prove the extension scan bites: inject each synthetic egress into an
+ * in-memory copy of an extension file and expect FAIL, then feed the same
+ * in-memory copy back without the injection and expect PASS. Nothing on disk
+ * is written.
+ *
+ * @returns {object[]} one row per injection
+ */
+function probeExtensionScan() {
+  const files = listExtensionFiles();
+  const target = files.includes(`${EXTENSION_DIR}/content.js`) ? `${EXTENSION_DIR}/content.js` : files[0];
+  const original = readRepo(target);
+  const rows = [];
+  for (const injection of EXTENSION_INJECTIONS) {
+    const memory = new Map([[target, `${original}\n${injection.code}\n`]]);
+    const read = (path) => (memory.has(path) ? memory.get(path) : readRepo(path));
+    const injected = extensionScan(read);
+    memory.set(target, original);
+    const restored = extensionScan(read);
+    rows.push({
+      injection: injection.name,
+      target,
+      code: injection.code,
+      injectedFailures: injected.failures,
+      restoredFailures: restored.failures,
+      held: injected.failures > 0 && restored.failures === 0,
+    });
+  }
+  return rows;
+}
+
+/* ------------------------------------------------------------------ *
  * Report
  * ------------------------------------------------------------------ */
 
@@ -1375,6 +1641,60 @@ function print(audit) {
   );
   out.push('');
 
+  const ext = audit.extensionScan;
+  out.push('5. EXTENSION STATIC SCAN (src/extension/, reported separately; not part of NFR-07)');
+  out.push('');
+  out.push(`Extension files (enumerated): ${ext.files.join(', ')}.`);
+  out.push(`Shared modules it loads: ${ext.shared.join(', ')}.`);
+  out.push('');
+  out.push(
+    table(
+      ext.rows.map((row) => ({ verdict: row.verdict, file: row.file, what: row.what, evidence: row.evidence })),
+      ['verdict', 'file', 'what', 'evidence'],
+      ['RESULT', 'FILE', 'WHAT', 'EVIDENCE'],
+    ),
+  );
+  out.push('');
+  out.push('Allowlisted navigations (user-initiated, disclosed):');
+  out.push('');
+  out.push(
+    table(
+      ext.allowlist.map((entry) => ({
+        kind: entry.kind,
+        name: entry.name,
+        found: entry.foundAt.length === 0 ? 'not present' : entry.foundAt.join(', '),
+        reason: entry.reason,
+      })),
+      ['kind', 'name', 'found', 'reason'],
+      ['KIND', 'ALLOWED', 'FOUND AT', 'REASON'],
+    ),
+  );
+  out.push('');
+  out.push('Negative control (in-memory copy only; nothing on disk is written):');
+  out.push('');
+  out.push(
+    table(
+      audit.extensionProbe.map((row) => ({
+        verdict: row.held ? 'PASS' : 'FAIL',
+        injection: `${row.injection} into ${row.target}`,
+        injected: row.injectedFailures > 0 ? `FAIL (${row.injectedFailures} findings)` : 'PASS — did not bite',
+        restored: row.restoredFailures === 0 ? 'PASS' : `FAIL (${row.restoredFailures} findings)`,
+      })),
+      ['verdict', 'injection', 'injected', 'restored'],
+      ['RESULT', 'INJECTION', 'WITH INJECTION', 'INJECTION REMOVED'],
+    ),
+  );
+  out.push('');
+  out.push(
+    `extension: ${ext.files.length} files scanned · ${ext.egressApis} egress APIs · ` +
+      `${ext.unlistedNavigation.length + ext.unlistedHosts.length} unlisted navigations · ` +
+      `${ext.allowlist.filter((entry) => entry.foundAt.length > 0).length} allowlisted navigations ` +
+      `(${ext.allowlist.filter((entry) => entry.kind === 'api' && entry.foundAt.length > 0).length} APIs, ` +
+      `${ext.allowlist.filter((entry) => entry.kind === 'host' && entry.foundAt.length > 0).length} hosts) · ` +
+      `negative control ${audit.extensionProbe.every((row) => row.held) ? 'bites' : 'DID NOT BITE'}.`,
+  );
+  out.push('');
+
   out.push('WHAT THIS RUN COULD NOT CHECK');
   out.push('');
   for (const note of NOT_CHECKED) out.push(`  · ${note}`);
@@ -1423,6 +1743,8 @@ const schema = review.fields;
 const enums = review.enums;
 const enumProbe = probeEnumGuard(session.parsed);
 const scan = staticScan();
+const extScan = extensionScan();
+const extensionProbe = probeExtensionScan();
 
 const hostCallSummary = [];
 for (const call of session.hostCalls) {
@@ -1439,6 +1761,8 @@ const violations =
   enumProbe.filter((row) => !row.held).length +
   consent.filter((row) => !row.blocked).length +
   scan.filter((row) => row.verdict !== 'PASS').length +
+  extScan.failures +
+  extensionProbe.filter((row) => !row.held).length +
   (session.loggedTrials === BLOCKS * LOGGED_TRIALS_PER_BLOCK ? 0 : 1);
 
 const audit = {
@@ -1450,6 +1774,8 @@ const audit = {
   enumProbe,
   consent,
   scan,
+  extensionScan: extScan,
+  extensionProbe,
   violations,
 };
 
