@@ -2,6 +2,7 @@
 
 **Applies to:** PRISM — contextual gesture shortcuts (demonstrator), extension version 0.1.0
 **Last updated:** 23 September 2026
+**Effective date:** 2026-09-23
 
 ---
 
@@ -16,9 +17,8 @@ It is not a supported consumer product. It has no company behind it, no support 
 guarantee of continued maintenance. **No study results are claimed here, because the study has not
 been run yet.**
 
-This policy describes what the published code actually does. Every statement below was checked
-against the source (`src/manifest.json`, `src/extension/`, `src/engine/`, `src/testbed/`) rather
-than written from memory.
+This policy describes what the published extension actually does. Every statement below was checked
+against the extension's source code rather than written from memory.
 
 ---
 
@@ -235,21 +235,24 @@ browser as any download is.
 
 ## 8. How you can check these claims
 
-- **The code is open.** Read `src/manifest.json` and `src/extension/` — the permission reasoning is
-  written in the header comments of `background.js`, `commands-bridge.js` and `bindings.js`, next to
-  the lines that spend them.
+- **The installed code is readable.** A Chrome extension ships its JavaScript to your computer in
+  readable form, so anyone who installs PRISM can inspect exactly what it runs — for example via
+  `chrome://extensions` → PRISM → **Details**, on disk in the `Extensions` folder of your Chrome
+  profile, or with a CRX viewer. Start with `manifest.json`; the permission reasoning is written in
+  the header comments of `background.js`, `commands-bridge.js` and `bindings.js`, next to the lines
+  that spend them. (The project's development repository is not public; you do not need it to check
+  any claim here.)
 - **A comment-stripped static scan** of the 21 source files of the shared engine and study
   instrument looked for network calls, remote URLs, remote `@import`, `localStorage` /
   `sessionStorage` / `indexedDB` / `document.cookie`, and analytics or telemetry names, and found
-  **0 hits in every category** (`docs/pipeline/AUDIT-P4.md` §2.1). The extension's own files are
-  searched for the same primitives — `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`,
-  `EventSource`, `importScripts`, and the common analytics names — by `tools/audit/privacy.mjs`. The
+  **0 hits in every category**. The extension's own files are searched for the same primitives —
+  `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `EventSource`, `importScripts`, and the
+  common analytics names — by an automated source audit that is part of the project's checks. The
   **one** permitted match is Copy image's `fetch` in `background.js` (§5); the audit allows it only
   in that file, only inside that handler, and only once, and fails on any other `fetch` anywhere in
   the extension.
-- **A DevTools network capture of a full session** in a throwaway Chrome profile,
-  `docs/pipeline/nfr07-capture-2026-09-22.har`, contains **20 requests, every one to
-  `http://localhost:8080`, none external** (`docs/pipeline/AUDIT-P4.md` §3.3).
+- **A DevTools network capture of a full session** in a throwaway Chrome profile, taken on
+  22 September 2026, recorded **20 requests, every one to `http://localhost:8080`, none external**.
 - **Scope note, stated rather than glossed over:** that capture was taken with `--disable-extensions`
   so that other installed extensions stayed out of the measurement. It is therefore evidence about
   the engine, guide and command modules this extension loads — not a recording of a browsing session
