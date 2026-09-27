@@ -976,3 +976,18 @@ and the all-sites content script alone triggers the in-depth review. Expect days
 
 **Next when the review returns:** record the listing URL here. If it is rejected, fix what the email cites and
 resubmit with a bumped version.
+
+---
+
+# 2026-09-27 — the extension is published on the Chrome Web Store
+
+**Live listing:** `https://chromewebstore.google.com/detail/dffefhigobgkdlfhgcogefngbkffkphn`. Checked on
+2026-09-27: HTTP 200, title "PRISM — contextual gesture shortcuts - Chrome Web Store", 1 user. It was approved
+within about 4 days of the 2026-09-23 submission, despite the broad-host in-depth review warning.
+
+- **Updates:** bump `version` in `src/manifest.json` → `npm run pack` → dashboard Package → Upload new package
+  → Submit. Every update is reviewed again; installed copies update automatically.
+- **If the pilot changes 10 px / 34 px / 250 ms:** update the store description (§3 of
+  `docs/extension/STORE-LISTING.md`) together with the new package.
+- **Third-party directories** (e.g. an unsolicited "claim your listing" email from ExtensionLaunch): not needed
+  for the project, and they are the student's decision. No listing has been made on the lead's side.
