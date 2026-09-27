@@ -79,6 +79,12 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
+  /*
+   * W-T31: size to content, capped by `max-width`. The layer is 0x0, so an
+   * `auto` (or `fit-content`) width shrinks to min-content and the label would
+   * wrap one word per line; LOFI §2.2 wants a 200 px plate wrapping to 2 lines.
+   */
+  width: max-content;
   max-width: 200px;
   padding: 6px 10px;
   background: #ffffff;

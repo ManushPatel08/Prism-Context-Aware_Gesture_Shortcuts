@@ -1010,3 +1010,30 @@ could not work.
 - **Student to do:** Dashboard → Package → Upload new package (`dist/prism-extension-1.0.1.zip`) → Submit for review.
 - **Open:** a `role=img` with no image source still takes image context. It shows the honest notice but is not
   re-resolved the way links are.
+
+---
+
+# 2026-09-27 — extension 1.0.2: scroll the list you are in; labels stop wrapping per word
+
+Two bugs the student found in Gmail.
+
+- **W-T30, Gmail "Scroll to bottom" moved nothing.** Gmail (like Slack, Docs and Notion) does not scroll the
+  window: the list scrolls inside a nested `overflow-y: auto` container. The extension used the testbed's
+  scroll, which moves only the window and always says it scrolled. The extension now has its own `scrollTo`
+  (`src/extension/commands-bridge.js`, `scrollContainerFor`). It walks up from the pressed element to the nearest
+  scrollable container, and otherwise scrolls the page. The status is truthful: "Scrolled to the bottom of
+  the page / this list / this panel", "Already at the bottom of …", or "Nothing to scroll here". A page locked
+  with `overflow: hidden` is not scrolled. `src/testbed` and `src/engine` scroll is untouched. 6 new tests.
+- **W-T31, guide labels wrapped one word per line** ("Scroll / to / top", "Search / this"), in the testbed
+  and the extension alike. Cause: the guide layer is 0×0, so an absolutely positioned plate with `width: auto`
+  shrank to min-content. LOFI-LAYOUT §2.2 specifies a plate up to 200 px wide, wrapping to 2 lines. Fix:
+  `width: max-content` on `.prism-guide__plate` in `src/testbed/guide.css` (the `max-width` cap stays). **This
+  corrects the study apparatus to its baselined design before the pilot.** Nothing else in the guide changed.
+  New `tests/guide-css.test.js`. The existing store screenshots show the old wrapping and should be retaken.
+- **W-T32:** version **1.0.2**, packed to `dist/prism-extension-1.0.2.zip`. It supersedes 1.0.1, so upload 1.0.2
+  whether or not 1.0.1 was submitted.
+- **Student to do:** retest in Gmail and Wikipedia with the unpacked `src/` build. Then Dashboard → Package → Upload
+  new package (`dist/prism-extension-1.0.2.zip`) → Submit. Optionally replace the store screenshots.
+- **Presentation example (selection context):** Wikipedia "Fitts's law". Select "ergonomics", hold on it, and
+  the guide shows Define / Search this / Copy; flick D and Wiktionary opens. Do not use the Gmail screenshot
+  (bank statement, account number).

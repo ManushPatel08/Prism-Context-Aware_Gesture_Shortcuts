@@ -37,6 +37,10 @@
  *                                                  address is the page, and no
  *                                                  command, on any target, ever
  *                                                  shows the SIMULATED badge
+ *   9. scroll what the user is looking at        — W-T30: page D/U scroll the
+ *                                                  nearest scrollable container
+ *                                                  under the press, else the page,
+ *                                                  and never claim a no-op scroll
  *
  * Everything runs under plain Node against a DOM shim and a stubbed `chrome`:
  * no browser, no real timers, no extension. The browser half of FR-21 is
@@ -85,6 +89,7 @@ import {
   linkAddressOf,
   planNativeAction,
   sanitiseFileName,
+  scrollContainerFor,
 } from '../src/extension/commands-bridge.js';
 import {
   ATTR_ARM_FIT,
@@ -345,7 +350,7 @@ function createHarness(options = {}) {
   const chromeStub = options.chromeStub ?? createChromeStub();
   const dispatch = createRuntimeDispatch({ runtime: chromeStub.runtime });
   const base = createRecordingEffects();
-  const effects = createExtensionEffects({ base, dispatch });
+  const effects = createExtensionEffects({ base, dispatch, doc: page.doc, win: page.win });
   const runner = createCommandRunner({
     effects,
     getSelectionText: () => String(page.win.getSelection() ?? ''),
@@ -1158,6 +1163,7 @@ function createLiveHarness(options = {}) {
     // W-T23: null = no Navigation API, the observed fallback.
     navigation: options.navigation ?? null,
     win: page.win,
+    doc: page.doc,
     clipboard: options.clipboard ?? null,
   });
   const runner = createCommandRunner({ effects, getSelectionText: () => '' });
@@ -2928,6 +2934,8 @@ test('W-T28 classifyHref: javascript:, empty and bare # are no address; mailto:,
 test('W-T28 a role="link" with no href is the page: six page commands in the guide, and D scrolls', async () => {
   const harness = createHarness();
   const f = addLiveFixtures(harness);
+  const root = makeScrollable(harness.doc.documentElement, { scrollHeight: 3000, clientHeight: 900 });
+  harness.doc.scrollingElement = root;
   const { entries, resolution, latched, result } = pressDwellAndDraw(harness, f.roleLink, SHAPE_PATHS.D);
 
   assert.equal(resolution.context, 'page');
@@ -2944,7 +2952,10 @@ test('W-T28 a role="link" with no href is the page: six page commands in the gui
   assert.equal(result.commandId, 'scroll-to-bottom', 'the command runs in the overridden context');
   assert.equal(result.context, 'page');
   await settle();
-  assert.deepEqual(harness.base.calls.map((call) => call.method), ['scrollTo']);
+  // W-T30: the extension scrolls what it measured, never through the testbed adapter.
+  assert.deepEqual(harness.base.calls.map((call) => call.method), []);
+  assert.equal(result.effect.scrolled, true);
+  assert.equal(root.scrollTop, 2100, 'D scrolled the page to its bottom');
   assert.equal(harness.chromeStub.messages.length, 0);
   assert.equal(harness.strokes.at(-1).resolvedContext, 'page');
   harness.host.stop();
@@ -3281,4 +3292,225 @@ test('W-T28 a notice stays up long enough to read, then clears', () => {
   page.clock.advance(NOTICE_MS - 2600);
   assert.equal(banner.getAttribute('data-prism-status'), 'idle');
   announcer.destroy();
+});
+
+/* ------------------------------------------------------------------ *
+ * 12. W-T30 — scroll what the user is looking at
+ * ------------------------------------------------------------------ *
+ * Gmail's inbox, like Slack, Docs and Notion, does not scroll the window: the
+ * list scrolls inside a nested `overflow-y: auto` container. The testbed's
+ * `window.scrollTo` moved nothing there and still said "Scrolled to the
+ * bottom of the page." These pin the fix: the nearest scrollable container
+ * under the press moves, the page moves as before, and a no-op is said as one.
+ */
+
+/**
+ * Give a shim element a scroll box: its computed `overflow-y`, its heights,
+ * and a `scrollTo` that records each call and lands at once (a real smooth
+ * scroll lands later; where it is aimed is what matters).
+ *
+ * @param {object} element a shim element
+ * @param {object} box `{ overflowY, scrollHeight, clientHeight, scrollTop }`
+ * @returns {object} the element
+ */
+function makeScrollable(element, { overflowY = 'visible', scrollHeight, clientHeight, scrollTop = 0 }) {
+  Object.assign(element, {
+    computedOverflowY: overflowY,
+    scrollHeight,
+    clientHeight,
+    scrollTop,
+    scrollCalls: [],
+  });
+  element.scrollTo = (options) => {
+    element.scrollCalls.push(options);
+    element.scrollTop = Math.max(0, Math.min(options.top, scrollHeight - clientHeight));
+  };
+  return element;
+}
+
+/**
+ * The live stack with a layout: `getComputedStyle` reads each shim's
+ * `computedOverflowY`, the root is the scrolling element, and every window
+ * scroll and every call to the testbed adapter's own scroll is recorded.
+ *
+ * @returns {object} the harness, plus `windowScrolls` and `baseScrolls`
+ */
+function createScrollHarness() {
+  const harness = createLiveHarness();
+  const windowScrolls = [];
+  harness.win.scrollTo = (...args) => windowScrolls.push(args);
+  harness.win.getComputedStyle = (element) => ({ overflowY: element.computedOverflowY ?? 'visible' });
+  harness.doc.scrollingElement = harness.doc.documentElement;
+  const baseScrolls = [];
+  const original = harness.base.scrollTo;
+  harness.base.scrollTo = (...args) => {
+    baseScrolls.push(args);
+    return original.apply(harness.base, args);
+  };
+  return { ...harness, windowScrolls, baseScrolls };
+}
+
+/**
+ * An inbox shaped like Gmail's: the page fills the viewport exactly and only
+ * the message list, nested in the app shell, overflows.
+ *
+ * @param {object} harness a scroll harness
+ * @param {object} [options] `{ scrollTop }` of the list
+ * @returns {{list: object, row: object}} the list and a row's text
+ */
+function addInbox(harness, { scrollTop = 0 } = {}) {
+  makeScrollable(harness.doc.documentElement, { scrollHeight: 900, clientHeight: 900 });
+  const main = addElement(harness, 'div', { attributes: { role: 'main' } });
+  const list = makeScrollable(addElement(harness, 'div', { attributes: { role: 'list' }, parent: main }), {
+    overflowY: 'auto',
+    scrollHeight: 5000,
+    clientHeight: 600,
+    scrollTop,
+  });
+  const item = addElement(harness, 'div', { attributes: { role: 'listitem' }, parent: list });
+  const row = addElement(harness, 'span', { text: 'Weekly digest: 3 new items', parent: item });
+  return { list, row };
+}
+
+test('W-T30 D and U in a nested overflow-y:auto list scroll that list, and never the window', () => {
+  const harness = createScrollHarness();
+  const { list, row } = addInbox(harness);
+  const root = harness.doc.documentElement;
+
+  const down = stroke(harness, { target: row, path: SHAPE_PATHS.D });
+  assert.equal(down.commandId, 'scroll-to-bottom');
+  assert.equal(down.context, 'page');
+  assert.deepEqual(list.scrollCalls, [{ top: 4400, behavior: 'smooth' }]);
+  assert.equal(list.scrollTop, 4400, 'scrollHeight - clientHeight: the bottom');
+  assert.equal(down.effect.scrolled, true);
+  assert.equal(down.effect.container, 'element');
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to bottom — Scrolled to the bottom of this list.');
+
+  const up = stroke(harness, { target: row, path: SHAPE_PATHS.U });
+  assert.equal(up.commandId, 'scroll-to-top');
+  assert.deepEqual(list.scrollCalls.at(-1), { top: 0, behavior: 'smooth' });
+  assert.equal(list.scrollTop, 0);
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to top — Scrolled to the top of this list.');
+
+  assert.deepEqual(harness.windowScrolls, [], 'the window is untouched');
+  assert.deepEqual(root.scrollCalls, [], 'and so is the page');
+  assert.equal(root.scrollTop, 0);
+  assert.deepEqual(harness.baseScrolls, [], "the testbed's window scroll is never used");
+  assert.deepEqual(harness.errors, []);
+  harness.host.stop();
+});
+
+test('W-T30 the nearest scrollable container wins, and one that is not a list is named plainly', () => {
+  const harness = createScrollHarness();
+  const { list } = addInbox(harness);
+  // A preview pane inside the list, with its own overflow: the press is over it.
+  const pane = makeScrollable(addElement(harness, 'div', { parent: list }), {
+    overflowY: 'scroll',
+    scrollHeight: 1200,
+    clientHeight: 300,
+  });
+  const text = addElement(harness, 'p', { text: 'Message body', parent: pane });
+
+  stroke(harness, { target: text, path: SHAPE_PATHS.D });
+  assert.deepEqual(pane.scrollCalls, [{ top: 900, behavior: 'smooth' }]);
+  assert.deepEqual(list.scrollCalls, [], 'the outer list stays where it was');
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to bottom — Scrolled to the bottom of this panel.');
+  harness.host.stop();
+});
+
+test('W-T30 a plain page scrolls document.scrollingElement, as before', () => {
+  const harness = createScrollHarness();
+  const root = makeScrollable(harness.doc.documentElement, { scrollHeight: 3000, clientHeight: 900 });
+  // `overflow-x: auto` computes `overflow-y` to auto too, but with no vertical
+  // overflow it is not a scroll container: the page is.
+  makeScrollable(harness.nodes.article, { overflowY: 'auto', scrollHeight: 400, clientHeight: 400 });
+
+  const down = stroke(harness, { target: harness.nodes.paragraph, path: SHAPE_PATHS.D });
+  assert.equal(down.commandId, 'scroll-to-bottom');
+  assert.deepEqual(root.scrollCalls, [{ top: 2100, behavior: 'smooth' }]);
+  assert.equal(root.scrollTop, 2100);
+  assert.equal(down.effect.container, 'page');
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to bottom — Scrolled to the bottom of the page.');
+
+  stroke(harness, { target: harness.nodes.paragraph, path: SHAPE_PATHS.U });
+  assert.deepEqual(root.scrollCalls.at(-1), { top: 0, behavior: 'smooth' });
+  assert.equal(root.scrollTop, 0);
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to top — Scrolled to the top of the page.');
+  assert.deepEqual(harness.nodes.article.scrollCalls, []);
+  assert.deepEqual(harness.baseScrolls, []);
+  harness.host.stop();
+});
+
+test('W-T30 already at the bottom or top says so, scrolls nothing and claims no success', () => {
+  const harness = createScrollHarness();
+  // 0.8 px short of the bottom is at it: sub-pixel layout.
+  const { list, row } = addInbox(harness, { scrollTop: 4399.2 });
+
+  const down = stroke(harness, { target: row, path: SHAPE_PATHS.D });
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to bottom — Already at the bottom of this list.');
+  assert.equal(down.effect.scrolled, false);
+
+  list.scrollTop = 0.5;
+  stroke(harness, { target: row, path: SHAPE_PATHS.U });
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to top — Already at the top of this list.');
+
+  // The page, too.
+  const page = createScrollHarness();
+  makeScrollable(page.doc.documentElement, { scrollHeight: 3000, clientHeight: 900, scrollTop: 2100 });
+  stroke(page, { target: page.nodes.paragraph, path: SHAPE_PATHS.D });
+  assert.equal(textOf(page.shown.at(-1)), 'Scroll to bottom — Already at the bottom of the page.');
+
+  for (const each of [harness, page]) {
+    assert.equal(each.shown.some((detail) => /Scrolled/.test(textOf(detail))), false, 'no success claim');
+    assert.equal(each.shown.some((detail) => detail.tone === 'success'), false);
+    assert.deepEqual(each.doc.documentElement.scrollCalls, []);
+    assert.deepEqual(each.windowScrolls, []);
+    each.host.stop();
+  }
+  assert.deepEqual(list.scrollCalls, []);
+});
+
+test('W-T30 nothing scrollable says "Nothing to scroll here" and moves nothing', () => {
+  const harness = createScrollHarness();
+  const root = makeScrollable(harness.doc.documentElement, { scrollHeight: 900, clientHeight: 900 });
+  // Overflowing but `hidden` is not a container; `auto` with no overflow is not either.
+  const clipped = makeScrollable(harness.nodes.article, {
+    overflowY: 'hidden',
+    scrollHeight: 2000,
+    clientHeight: 500,
+  });
+
+  const down = stroke(harness, { target: harness.nodes.paragraph, path: SHAPE_PATHS.D });
+  assert.equal(down.commandId, 'scroll-to-bottom');
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to bottom — Nothing to scroll here.');
+  assert.equal(down.ok, false);
+  assert.equal(down.effect.scrolled, false);
+  stroke(harness, { target: harness.nodes.paragraph, path: SHAPE_PATHS.U });
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to top — Nothing to scroll here.');
+
+  // A page the site has frozen (a modal's `overflow: hidden`) is not scrolled either.
+  Object.assign(root, { computedOverflowY: 'hidden', scrollHeight: 3000 });
+  stroke(harness, { target: harness.nodes.paragraph, path: SHAPE_PATHS.D });
+  assert.equal(textOf(harness.shown.at(-1)), 'Scroll to bottom — Nothing to scroll here.');
+
+  assert.deepEqual([root.scrollCalls, clipped.scrollCalls, harness.windowScrolls], [[], [], []]);
+  assert.equal(harness.shown.some((detail) => /Scrolled/.test(textOf(detail))), false);
+  harness.host.stop();
+});
+
+test('W-T30 the body scrolls as a container only when the root does not hand it the viewport', () => {
+  const harness = createScrollHarness();
+  const root = harness.doc.documentElement;
+  const body = makeScrollable(harness.doc.body, { overflowY: 'auto', scrollHeight: 4000, clientHeight: 900 });
+  const surroundings = { doc: harness.doc, win: harness.win };
+
+  // `html { overflow: hidden } body { overflow: auto; height: 100% }`: the body is the scroller.
+  makeScrollable(root, { overflowY: 'hidden', scrollHeight: 900, clientHeight: 900 });
+  assert.deepEqual(scrollContainerFor(harness.nodes.paragraph, surroundings), { element: body, isPage: false });
+
+  // `html` visible: the body's overflow is the viewport's, so the page is what scrolls.
+  makeScrollable(root, { overflowY: 'visible', scrollHeight: 4000, clientHeight: 900 });
+  assert.deepEqual(scrollContainerFor(harness.nodes.paragraph, surroundings), { element: root, isPage: true });
+  assert.equal(scrollContainerFor(null, { doc: null, win: null }), null, 'no document: nothing to scroll');
+  harness.host.stop();
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PRISM — contextual gesture shortcuts",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Research demonstrator from an HCI course project: contextual direction-gesture shortcuts with live feedforward guidance.",
   "icons": {
     "16": "icons/icon16.png",

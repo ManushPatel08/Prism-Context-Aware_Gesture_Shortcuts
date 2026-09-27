@@ -86,6 +86,19 @@
  * resolves to the page context instead (gesture-host.js), so its guide offers
  * commands that can run; the notices here are the safety net behind that.
  *
+ * SCROLL WHAT THE USER IS LOOKING AT (W-T30)
+ * ------------------------------------------
+ * The testbed's scroll moves the window. Gmail, Slack, Docs and Notion do not
+ * scroll the window: their content scrolls inside a nested `overflow-y: auto`
+ * container, so page D and U moved nothing while the status line said they
+ * had. The extension's `scrollTo` walks up from the pressed element to the
+ * nearest container that can scroll (computed `overflow-y` `auto`, `scroll` or
+ * `overlay`, and `scrollHeight > clientHeight + 1`), else falls back to
+ * `document.scrollingElement` when the page can scroll (a plain page, as
+ * before). It says "Already at the bottom/top" at an edge (within 1 px) and
+ * "Nothing to scroll here" when nothing can scroll; "Scrolled" only when
+ * something will move. The testbed's own scroll is untouched.
+ *
  * PERMISSIONS — the justification the manifest cannot carry
  * ---------------------------------------------------------
  * `manifest.json` must stay strictly valid JSON, so there is nowhere in it to
@@ -142,6 +155,7 @@ import {
   EFFECT_CLIPBOARD,
   EFFECT_HISTORY,
   EFFECT_NEW_TAB,
+  EFFECT_SCROLL,
   NATIVE,
   STATUS_ERROR,
   STATUS_EXECUTED,
@@ -1167,6 +1181,113 @@ export function createStatusAnnouncer({ doc, win } = {}) {
   };
 }
 
+// --- scrolling what the user is looking at (W-T30) --------------------------
+
+/** Computed `overflow-y` values that make an element a scroll container. */
+const SCROLLABLE_OVERFLOW = Object.freeze(['auto', 'scroll', 'overlay']);
+
+/** Viewport `overflow-y` values that lock the page: the site has frozen it. */
+const LOCKED_OVERFLOW = Object.freeze(['hidden', 'clip']);
+
+/** Sub-pixel layout slack, px: this close to an edge is at it. */
+export const SCROLL_EDGE_PX = 1;
+
+/** How far the scroll walk climbs. App DOMs nest deeper than the address walk's 64. */
+const MAX_SCROLL_WALK_DEPTH = 512;
+
+/** Tags and roles that make a scroll container "this list" in the status line. */
+const LIST_TAGS = Object.freeze(['UL', 'OL', 'TABLE', 'TBODY']);
+const LIST_ROLES = Object.freeze(['list', 'listbox', 'grid', 'treegrid', 'tree', 'feed', 'table']);
+const LIST_SELECTOR = ['ul', 'ol', 'table', ...LIST_ROLES.map((role) => `[role="${role}"]`)].join(', ');
+
+/**
+ * @param {object | null} element an element
+ * @param {object | null} view its window, for `getComputedStyle`
+ * @returns {string} its computed `overflow-y`, lower case, or '' when unreadable
+ */
+function overflowYOf(element, view) {
+  if (!isElementNode(element) || typeof view?.getComputedStyle !== 'function') return '';
+  try {
+    const value = view.getComputedStyle(element)?.overflowY;
+    return typeof value === 'string' ? value.trim().toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * @param {object | null} element an element
+ * @returns {number} how far it can scroll vertically, px (`scrollHeight - clientHeight`)
+ */
+function scrollRangeOf(element) {
+  const height = Number(element?.scrollHeight);
+  const client = Number(element?.clientHeight);
+  return Number.isFinite(height) && Number.isFinite(client) ? Math.max(0, height - client) : 0;
+}
+
+/**
+ * What page D and U scroll: the nearest scrollable ancestor of the press, or
+ * the page itself. Reads layout and computed style only; moves nothing.
+ *
+ * The walk starts at the pressed element and stops below the root, which is
+ * the fallback's. The body is a candidate only when the root's `overflow-y`
+ * is not `visible`: otherwise the body's value is the viewport's, and the body
+ * is no scroll container of its own. The page counts as scrollable when it has
+ * room and the viewport's `overflow-y` is not `hidden` / `clip` (a site that
+ * froze its page, e.g. under a modal, is not scrolled behind the user's back).
+ *
+ * @param {object | null} target the press target
+ * @param {{doc?: object | null, win?: object | null}} [surroundings] the
+ *   document and window, used when the target does not name its own
+ * @returns {{element: object, isPage: boolean} | null} the container, and
+ *   whether it is `document.scrollingElement`; null when nothing can scroll
+ */
+export function scrollContainerFor(target, { doc = null, win = null } = {}) {
+  const start = elementOrParent(target);
+  const owner = start?.ownerDocument ?? doc ?? null;
+  const view = owner?.defaultView ?? win ?? null;
+  const root = owner?.documentElement ?? null;
+  const body = owner?.body ?? null;
+  const page = owner?.scrollingElement ?? root;
+  const rootOverflow = overflowYOf(root, view);
+  const bodyIsViewport = rootOverflow === '' || rootOverflow === 'visible';
+
+  let node = start;
+  for (let depth = 0; node !== null && depth < MAX_SCROLL_WALK_DEPTH; depth += 1) {
+    if (node === root || node === page) break;
+    if (
+      !(node === body && bodyIsViewport) &&
+      scrollRangeOf(node) > SCROLL_EDGE_PX &&
+      SCROLLABLE_OVERFLOW.includes(overflowYOf(node, view))
+    ) {
+      return { element: node, isPage: false };
+    }
+    node = parentElementOf(node);
+  }
+
+  if (!isElementNode(page) || scrollRangeOf(page) <= SCROLL_EDGE_PX) return null;
+  const viewportOverflow = bodyIsViewport ? overflowYOf(body, view) : rootOverflow;
+  if (LOCKED_OVERFLOW.includes(viewportOverflow)) return null;
+  return { element: page, isPage: true };
+}
+
+/**
+ * @param {object} container a scroll container that is not the page
+ * @returns {string} what the status line calls it
+ */
+function containerNoun(container) {
+  const role = (attributeOf(container, 'role') ?? '').trim().toLowerCase();
+  if (LIST_TAGS.includes(tagNameOf(container)) || LIST_ROLES.includes(role)) return 'this list';
+  try {
+    if (typeof container.querySelector === 'function' && container.querySelector(LIST_SELECTOR) !== null) {
+      return 'this list';
+    }
+  } catch {
+    // Unreadable is not a list.
+  }
+  return 'this panel';
+}
+
 // --- the effects override ---------------------------------------------------
 
 /**
@@ -1216,8 +1337,10 @@ function previewOf(text) {
  * permission, so the demonstrator uses it. Back and Forward use the page's real
  * history when `history` is given (below). Copy text says "Copied" only once
  * the clipboard promise resolves (W-T23; the testbed's adapter announces it
- * before). Scroll, and copy without an async clipboard, are the testbed's own
- * native effects, untouched.
+ * before). Scroll moves the nearest scrollable container under the press, or
+ * the page, and never claims a scroll that did not happen (W-T30; the header's
+ * SCROLL section). Copy without an async clipboard is the testbed's own native
+ * effect, untouched.
  *
  * W-T28: the base's `simulate`, `historyGo` and `openTab` are never called.
  * Each can show the testbed's SIMULATED badge, and a live page must never see
@@ -1253,8 +1376,10 @@ function previewOf(text) {
  * @param {object | null} [options.navigation] the Navigation API object;
  *   defaults to the content script's `navigation` (Chrome 102+, the manifest's
  *   minimum), read when the effects are built, not at module load
- * @param {object | null} [options.win] the window, for the navigation events and
- *   the watch timer; defaults to the content script's `window`
+ * @param {object | null} [options.win] the window, for the navigation events,
+ *   the watch timer and computed styles; defaults to the content script's `window`
+ * @param {object | null} [options.doc] the document scroll falls back to when
+ *   the press target names none; defaults to the content script's `document`
  * @param {object | null} [options.clipboard] `navigator.clipboard`; defaults to the global
  * @returns {object} an effects object satisfying `EFFECT_METHODS`
  */
@@ -1265,6 +1390,7 @@ export function createExtensionEffects({
   history = null,
   navigation = globalThis.navigation ?? null,
   win = globalThis.window ?? null,
+  doc = globalThis.document ?? null,
   clipboard = globalThis.navigator?.clipboard ?? null,
 } = {}) {
   if (base === null || typeof base !== 'object') {
@@ -1316,7 +1442,74 @@ export function createExtensionEffects({
   }
 
   return {
-    scrollTo: (payload) => base.scrollTo(payload),
+    /**
+     * W-T30: scroll what the press is over — the nearest scrollable container,
+     * else the page — and say only what happened. Never the testbed's
+     * `scrollTo`, which moves the window and always says it scrolled.
+     *
+     * @param {{position: string, commandId?: string, target?: object | null}} payload
+     * @returns {object} a scroll effect; `scrolled` says whether anything will move
+     */
+    scrollTo(payload) {
+      const toBottom = payload?.position === 'bottom';
+      const edge = toBottom ? 'bottom' : 'top';
+      const title = getCommand(payload?.commandId)?.label ?? (toBottom ? 'Scroll to bottom' : 'Scroll to top');
+      const effect = { type: EFFECT_SCROLL, native: true, position: edge };
+      const found = scrollContainerFor(payload?.target ?? null, { doc, win });
+
+      if (found === null) {
+        say({ tone: 'error', title, message: 'Nothing to scroll here.' });
+        return {
+          ...effect,
+          ok: false,
+          scrolled: false,
+          container: null,
+          summary: 'Nothing to scroll here — no scrollable container under the press, and the page cannot scroll',
+        };
+      }
+
+      const { element, isPage } = found;
+      const where = isPage ? 'the page' : containerNoun(element);
+      const container = isPage ? 'page' : 'element';
+      const range = scrollRangeOf(element);
+      const current = Number(element.scrollTop);
+      const at = Number.isFinite(current) ? current : 0;
+      if (toBottom ? range - at <= SCROLL_EDGE_PX : at <= SCROLL_EDGE_PX) {
+        say({ tone: 'error', title, message: `Already at the ${edge} of ${where}.` });
+        return {
+          ...effect,
+          ok: true,
+          scrolled: false,
+          container,
+          summary: `Already at the ${edge} of ${where}; nothing scrolled`,
+        };
+      }
+
+      const top = toBottom ? range : 0;
+      try {
+        if (typeof element.scrollTo === 'function') element.scrollTo({ top, behavior: 'smooth' });
+        else element.scrollTop = top;
+      } catch (error) {
+        say({ tone: 'error', title, message: `the browser refused to scroll ${where} (${reasonOf(error)}).` });
+        return {
+          ...effect,
+          ok: false,
+          scrolled: false,
+          container,
+          summary: `Scroll refused: ${reasonOf(error)}`,
+        };
+      }
+      say({ tone: 'success', title, message: `Scrolled to the ${edge} of ${where}.` });
+      return {
+        ...effect,
+        ok: true,
+        scrolled: true,
+        container,
+        top,
+        summary: `Scrolled ${where} to the ${edge} (${isPage ? 'document.scrollingElement' : 'nearest scrollable container'})`,
+      };
+    },
+
     historyGo(payload) {
       const back = payload?.delta < 0;
       const delta = back ? -1 : 1;
