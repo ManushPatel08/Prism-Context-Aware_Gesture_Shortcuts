@@ -1006,6 +1006,7 @@ could not work.
   commands across 23 targets and finds no "SIMULATED" badge and no "would" wording. `mailto:`/`tel:` can be copied
   or bookmarked; the "open" commands say they are not web pages. `src/testbed` and `src/engine` are untouched.
 - **W-T29:** version **1.0.1**, packed as `dist/prism-extension-1.0.1.zip` (22 files). 737 tests pass.
-- **Student to do:** Dashboard → Package → Upload new package → Submit for review.
+- **Confirmed in a real browser 2026-09-27 (Gmail inbox, unpacked `src/` build):** pressing on an email row blooms the six page commands. The Unsubscribe notice and real links inside emails were not screenshotted.
+- **Student to do:** Dashboard → Package → Upload new package (`dist/prism-extension-1.0.1.zip`) → Submit for review.
 - **Open:** a `role=img` with no image source still takes image context. It shows the honest notice but is not
   re-resolved the way links are.
