@@ -52,6 +52,40 @@
  * (or the SVG markup) is copied instead, and the status line says so. It never
  * reports a picture that was not copied, nor a save that did not happen.
  *
+ * NOTHING IS SIMULATED ON A LIVE PAGE (W-T28)
+ * -------------------------------------------
+ * The testbed's `createDomEffects` shows its SIMULATED badge (and a
+ * "(simulated)" curtain) from four places: `simulate`; `historyGo` with no
+ * in-session entry; `openTab` with no address; and `openTab` when
+ * `window.open` returns null, which with `noopener` it always does. The
+ * published build showed "SIMULATED · Open in background tab · Unsubscribe
+ * would open in a tab behind this one" on Gmail: a `role="link"` with no href
+ * planned to `null` and fell through to the testbed runner. Every route is
+ * closed:
+ *
+ *   - the six simulated cells never reach the runner. One that cannot be
+ *     planned is refused here, with a notice, and nothing is done;
+ *   - the four link commands act only on a usable address, found by walking up
+ *     from the press to the nearest `href`. Anything else gets a specific
+ *     notice ("… isn't a web link …") and nothing is opened, copied or
+ *     bookmarked. The element is never clicked or sent an event: it may be a
+ *     destructive button;
+ *   - the three image commands act only on a real image address or inline SVG
+ *     markup. `<img src="">` and a styled `role="img"` get a notice;
+ *   - `createExtensionEffects` never calls the base's `simulate`, `historyGo`
+ *     or `openTab`. Inline SVG opens through the worker as a `data:` URL, and
+ *     every "cannot" is said on this module's status line, never with a badge.
+ *
+ * ADDRESSES. Usable: `http:` / `https:` for every link command; `mailto:`,
+ * `tel:` and `ftp:` for copy link and bookmark link only. Opening one of those
+ * three "in a background tab" or "in a new window" would hand it to another app
+ * (mail, the dialler; Chrome no longer shows FTP), so the promised tab would be
+ * a false claim. The notice says what the link is and to click it. Not usable:
+ * `javascript:`, an empty href, a bare `#`, no href, and any other scheme
+ * (`data:`, `blob:`, `file:`, `chrome:`, app links). A press on such a "link"
+ * resolves to the page context instead (gesture-host.js), so its guide offers
+ * commands that can run; the notices here are the safety net behind that.
+ *
  * PERMISSIONS — the justification the manifest cannot carry
  * ---------------------------------------------------------
  * `manifest.json` must stay strictly valid JSON, so there is nowhere in it to
@@ -103,6 +137,7 @@
  * change for W-T20.
  */
 
+import { CONTEXT_LINK } from '../engine/context-resolver.js';
 import {
   EFFECT_CLIPBOARD,
   EFFECT_HISTORY,
@@ -124,6 +159,13 @@ import {
  * would misreport A-3, so the demonstrator names its own.
  */
 export const EFFECT_NATIVE = 'native-command';
+
+/**
+ * Effect type for a command the extension declined to perform (W-T28), because
+ * there was nothing real to act on. It is said on the status line; it is never
+ * a simulation.
+ */
+export const EFFECT_NOT_PERFORMED = 'not-performed';
 
 /** Content script -> service worker: perform one native action. */
 export const MESSAGE_COMMAND = 'prism:command';
@@ -351,8 +393,372 @@ function svgNamespaceOf(target) {
 function imageAddressOf(info) {
   const src = urlOrNull(info?.src);
   if (src !== null) return src;
-  const markup = urlOrNull(info?.markup);
-  return markup === null ? null : svgDataUrl(ensureSvgNamespace(markup, info.svgNamespace ?? null));
+  // Only SVG markup is a picture. `describeTarget` serialises whatever element
+  // it found, so an `<img>` with no source or a styled `role="img"` would
+  // otherwise "save" as a broken .svg file.
+  return isSvgMarkup(info?.markup)
+    ? svgDataUrl(ensureSvgNamespace(info.markup, info.svgNamespace ?? null))
+    : null;
+}
+
+// --- what a gesture can act on (W-T28) --------------------------------------
+
+/** `http:` / `https:`: a web page. Every link command acts on it. */
+export const ADDRESS_WEB = 'web';
+
+/** `mailto:`: copied and bookmarked, never "opened in a tab". */
+export const ADDRESS_MAIL = 'mail';
+
+/** `tel:`: as `mailto:`. */
+export const ADDRESS_PHONE = 'phone';
+
+/** `ftp:`: as `mailto:`. Chrome no longer shows FTP in a tab. */
+export const ADDRESS_FTP = 'ftp';
+
+/** `javascript:`: page script. Never opened, copied or bookmarked. */
+export const ADDRESS_SCRIPT = 'script';
+
+/** No address at all: no href, an empty one, or a bare `#`. */
+export const ADDRESS_NONE = 'none';
+
+/** Any other scheme: `data:`, `blob:`, `file:`, `chrome:`, app links. */
+export const ADDRESS_OTHER = 'other';
+
+/** @type {Readonly<Record<string, string>>} */
+const ADDRESS_BY_SCHEME = Object.freeze({
+  'http:': ADDRESS_WEB,
+  'https:': ADDRESS_WEB,
+  'mailto:': ADDRESS_MAIL,
+  'tel:': ADDRESS_PHONE,
+  'ftp:': ADDRESS_FTP,
+  'javascript:': ADDRESS_SCRIPT,
+});
+
+/**
+ * The address kinds that make a press a link (gesture-host.js) and that copy
+ * link and bookmark link act on. Open in background tab and open in new window
+ * act on `ADDRESS_WEB` alone.
+ *
+ * @type {ReadonlyArray<string>}
+ */
+export const USABLE_ADDRESS_KINDS = Object.freeze([
+  ADDRESS_WEB,
+  ADDRESS_MAIL,
+  ADDRESS_PHONE,
+  ADDRESS_FTP,
+]);
+
+/** How far the address and image walks climb before giving up. */
+const MAX_WALK_DEPTH = 64;
+
+/**
+ * @param {unknown} node a DOM node
+ * @returns {boolean} whether it is an element
+ */
+function isElementNode(node) {
+  return Boolean(node) && typeof node === 'object' && node.nodeType === 1;
+}
+
+/**
+ * @param {unknown} node a DOM node
+ * @returns {object | null} its parent element, or null
+ */
+function parentElementOf(node) {
+  if (!node || typeof node !== 'object') return null;
+  const parent = node.parentElement ?? node.parentNode ?? null;
+  return isElementNode(parent) ? parent : null;
+}
+
+/**
+ * @param {unknown} node the press target, possibly a text node
+ * @returns {object | null} it, or its parent when it is not an element
+ */
+function elementOrParent(node) {
+  return isElementNode(node) ? node : parentElementOf(node);
+}
+
+/**
+ * @param {object | null} node an element
+ * @param {string} name an attribute name
+ * @returns {string | null} its value, or null when absent or unreadable
+ */
+function attributeOf(node, name) {
+  if (!isElementNode(node) || typeof node.getAttribute !== 'function') return null;
+  try {
+    const value = node.getAttribute(name);
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {object | null} node an element
+ * @returns {string} its tag name, upper case, or ''
+ */
+function tagNameOf(node) {
+  return isElementNode(node) && typeof node.tagName === 'string' ? node.tagName.toUpperCase() : '';
+}
+
+/**
+ * @param {object | null} node an element
+ * @returns {string} its collapsed text, or ''
+ */
+function textContentOf(node) {
+  return typeof node?.textContent === 'string' ? node.textContent.replace(/\s+/g, ' ').trim() : '';
+}
+
+/**
+ * @param {object | null} element an element
+ * @returns {string | undefined} the base a relative href resolves against
+ */
+function baseUrlOf(element) {
+  const doc = element?.ownerDocument ?? globalThis.document ?? null;
+  const base = doc?.baseURI;
+  return typeof base === 'string' && base.length > 0 ? base : undefined;
+}
+
+/**
+ * Classify one href.
+ *
+ * The raw attribute decides "no address": a browser reflects `href=""` and
+ * `href="#"` as the page's own URL, which is not what the author gave. The
+ * resolved URL (the element's `.href`, or the attribute against the base)
+ * decides the scheme, so `JavaScript:`, leading spaces and embedded tabs are
+ * all caught by the URL parser rather than by a pattern.
+ *
+ * @param {unknown} raw the `href` attribute as written
+ * @param {unknown} [resolved] the element's resolved `.href`, when it has one
+ * @param {string} [base] the base URL for a relative `raw`
+ * @returns {{kind: string, url: string | null, scheme: string | null}} the address;
+ *   `url` is null for no address and for `javascript:`
+ */
+export function classifyHref(raw, resolved = null, base = undefined) {
+  const none = { kind: ADDRESS_NONE, url: null, scheme: null };
+  if (typeof raw !== 'string') return none;
+  const text = raw.trim();
+  if (text === '' || text === '#') return none;
+  const source = typeof resolved === 'string' && resolved.length > 0 ? resolved : text;
+  let parsed;
+  try {
+    parsed = new URL(source, base);
+  } catch {
+    return none;
+  }
+  const scheme = parsed.protocol.toLowerCase();
+  const kind = ADDRESS_BY_SCHEME[scheme] ?? ADDRESS_OTHER;
+  return { kind, url: kind === ADDRESS_SCRIPT ? null : parsed.href, scheme };
+}
+
+/**
+ * @param {{kind?: string} | null} address a `classifyHref` / `linkAddressOf` result
+ * @returns {boolean} whether it is an address copy link and bookmark link act on
+ */
+export function isUsableAddress(address) {
+  return USABLE_ADDRESS_KINDS.includes(address?.kind);
+}
+
+/**
+ * The address a link gesture acts on. Walks up from the press target through
+ * every element that is an `<a>` or carries an `href` (the elements
+ * `describeTarget` reads) and returns the first usable one, so a
+ * `role="link"` inside an `<a href>` still has its address. When none is
+ * usable, the nearest one found says why; when there is none at all, the kind
+ * is `ADDRESS_NONE`. Reads attributes only.
+ *
+ * @param {object | null} target the press target
+ * @returns {{kind: string, url: string | null, scheme: string | null, element: object | null}}
+ *   the address and the element that carries it
+ */
+export function linkAddressOf(target) {
+  let node = elementOrParent(target);
+  let nearest = null;
+  for (let depth = 0; node !== null && depth < MAX_WALK_DEPTH; depth += 1) {
+    const raw = attributeOf(node, 'href');
+    if (raw !== null || tagNameOf(node) === 'A') {
+      const resolved = typeof node.href === 'string' ? node.href : null;
+      const address = { ...classifyHref(raw, resolved, baseUrlOf(node)), element: node };
+      if (isUsableAddress(address)) return Object.freeze(address);
+      if (nearest === null) nearest = address;
+    }
+    node = parentElementOf(node);
+  }
+  return Object.freeze(nearest ?? { kind: ADDRESS_NONE, url: null, scheme: null, element: null });
+}
+
+/**
+ * @param {object | null} target the press target
+ * @returns {string} the accessible name of the link-like element pressed, or ''
+ */
+function linkNameOf(target) {
+  let node = elementOrParent(target);
+  for (let depth = 0; node !== null && depth < MAX_WALK_DEPTH; depth += 1) {
+    const role = (attributeOf(node, 'role') ?? '').trim().toLowerCase();
+    if (tagNameOf(node) === 'A' || attributeOf(node, 'href') !== null || role === 'link') {
+      const label = (attributeOf(node, 'aria-label') ?? '').replace(/\s+/g, ' ').trim();
+      return label || textContentOf(node);
+    }
+    node = parentElementOf(node);
+  }
+  return textContentOf(elementOrParent(target));
+}
+
+/**
+ * @param {unknown} markup candidate markup
+ * @returns {boolean} whether it is an SVG element's markup, i.e. a picture
+ */
+export function isSvgMarkup(markup) {
+  return typeof markup === 'string' && /^\s*<svg[\s>/]/i.test(markup);
+}
+
+/**
+ * The element `describeTarget` reads for an image press — the same climb.
+ *
+ * @param {object | null} target the press target
+ * @returns {object | null} the image element
+ */
+function imageElementOf(target) {
+  let node = elementOrParent(target);
+  for (let depth = 0; node !== null && depth < MAX_WALK_DEPTH; depth += 1) {
+    if (
+      ['IMG', 'SVG', 'PICTURE', 'CANVAS'].includes(tagNameOf(node)) ||
+      attributeOf(node, 'src') !== null ||
+      (attributeOf(node, 'role') ?? '') === 'img'
+    ) {
+      return node;
+    }
+    node = parentElementOf(node);
+  }
+  return elementOrParent(target);
+}
+
+/**
+ * Whether an image press has anything real to act on: an image address, or
+ * inline SVG markup. `<img src="">` reflects its `src` as the page's own URL,
+ * so the attribute, not the property, decides that one.
+ *
+ * @param {object} info the target description
+ * @param {object | null} target the press target
+ * @returns {boolean} whether the image commands can act on it
+ */
+export function hasImageSource(info, target) {
+  const element = imageElementOf(target);
+  const raw = attributeOf(element, 'src');
+  const current = typeof element?.currentSrc === 'string' ? element.currentSrc : '';
+  const emptySrc = raw !== null && raw.trim() === '' && current === '';
+  if (urlOrNull(info?.src) !== null && !emptySrc) return true;
+  return isSvgMarkup(info?.markup);
+}
+
+// --- the "not done" notices (W-T28) -----------------------------------------
+
+/**
+ * How long a notice that something was NOT done stays on screen, ms. It
+ * explains why and what to do instead, so it is read, not glanced at.
+ */
+export const NOTICE_MS = 6000;
+
+/** Longest quoted name in a notice, characters. */
+const NOTICE_NAME_CHARS = 40;
+
+/**
+ * @param {unknown} name the element's name
+ * @param {string} fallback what to call it when it has none
+ * @returns {string} the name, quoted and truncated, or the fallback
+ */
+function quotedName(name, fallback) {
+  const text = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+  if (text.length === 0) return fallback;
+  return `"${text.length > NOTICE_NAME_CHARS ? `${text.slice(0, NOTICE_NAME_CHARS - 1)}…` : text}"`;
+}
+
+/**
+ * The four link commands: the verb each notice uses, and where an opened link
+ * would have gone (only the two that open).
+ *
+ * @type {Readonly<Record<string, {verb: string, place: string | null}>>}
+ */
+const LINK_WORDS = Object.freeze({
+  'open-in-background-tab': Object.freeze({ verb: 'open', place: 'tab' }),
+  'open-in-new-window': Object.freeze({ verb: 'open', place: 'window' }),
+  'copy-link': Object.freeze({ verb: 'copy', place: null }),
+  'bookmark-link': Object.freeze({ verb: 'bookmark', place: null }),
+});
+
+/** The four link command ids, for the tests. */
+export const LINK_COMMAND_IDS = Object.freeze(Object.keys(LINK_WORDS));
+
+/** The three image commands, and the verb each notice uses. */
+const IMAGE_VERBS = Object.freeze({
+  'open-image-in-tab': 'open',
+  'save-image': 'save',
+  'copy-image': 'copy',
+});
+
+/** The three image command ids, for the tests. */
+export const IMAGE_COMMAND_IDS = Object.freeze(Object.keys(IMAGE_VERBS));
+
+/** What a usable, non-web address is, in words. */
+const APP_LINK_NOUNS = Object.freeze({
+  [ADDRESS_MAIL]: 'an email link',
+  [ADDRESS_PHONE]: 'a phone link',
+  [ADDRESS_FTP]: 'an FTP link',
+});
+
+/**
+ * The notice for a link command that has nothing it may act on, or null when
+ * it may act.
+ *
+ * @param {string} commandId one of the four link commands
+ * @param {{kind: string, scheme: string | null}} address `linkAddressOf(target)`
+ * @param {string} name the link's name
+ * @returns {{reason: string, title: string, message: string} | null} the notice
+ */
+export function linkNotice(commandId, address, name) {
+  const words = LINK_WORDS[commandId];
+  if (words === undefined) return null;
+  const kind = address?.kind ?? ADDRESS_NONE;
+  if (kind === ADDRESS_WEB) return null;
+  if (words.place === null && isUsableAddress(address)) return null;
+
+  const subject = quotedName(name, 'This item');
+  const tail = words.place === null ? '' : ' Click it normally.';
+  let message;
+  if (APP_LINK_NOUNS[kind] !== undefined) {
+    message = `${subject} is ${APP_LINK_NOUNS[kind]}, not a web page, so there's no page to open in a ${words.place}.${tail}`;
+  } else if (kind === ADDRESS_SCRIPT) {
+    message = `${subject} isn't a web link (it runs a script on this page), so there's no address to ${words.verb}.${tail}`;
+  } else if (kind === ADDRESS_OTHER) {
+    message = `${subject} isn't a web link (it's a ${address.scheme} address), so there's no web address to ${words.verb}.${tail}`;
+  } else {
+    message = `${subject} isn't a web link (it works like a button on this page), so there's no address to ${words.verb}.${tail}`;
+  }
+  return { reason: kind, title: getCommand(commandId)?.label ?? commandId, message };
+}
+
+/**
+ * @param {string} commandId one of the three image commands
+ * @param {object} info the target description
+ * @returns {{reason: string, title: string, message: string}} the notice
+ */
+export function imageNotice(commandId, info) {
+  const subject = quotedName(info?.text, 'This image');
+  return {
+    reason: ADDRESS_NONE,
+    title: getCommand(commandId)?.label ?? commandId,
+    message: `${subject} has no image address, so there's nothing to ${IMAGE_VERBS[commandId] ?? 'do'}.`,
+  };
+}
+
+/**
+ * The last-resort notice, for a path that should be unreachable.
+ *
+ * @param {string} title the command label
+ * @param {string} [why] what is missing
+ * @returns {object} the announcement
+ */
+function unperformed(title, why = "PRISM can't do this on this page") {
+  return { tone: 'error', title, message: `${why}, so nothing happened.`, holdMs: NOTICE_MS };
 }
 
 // --- planning ---------------------------------------------------------------
@@ -365,13 +771,16 @@ function urlOrNull(value) {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+/** The two link actions that put a page in a tab or window: web addresses only. */
+const OPEN_ACTIONS = Object.freeze([ACTION_BACKGROUND_TAB, ACTION_OPEN_WINDOW]);
+
 /**
- * Decide the native action for one matched command, or `null` to leave it to
- * the testbed runner.
+ * Decide the native action for one matched command, or `null`.
  *
- * Returning `null` is the normal, safe answer: it means "this command is not
- * one of A-3's five, or it is but its target carries no URL", and the caller
- * then runs the testbed's own effect. No command is ever dropped.
+ * `null` means "not one of A-3's six cells", and the caller runs the testbed's
+ * own (native) effect; or "one of the six, but with nothing it may act on" —
+ * no URL, a `javascript:` URL, a `mailto:` to open in a tab — and the caller
+ * refuses it with a notice (W-T28). It never means "simulate it".
  *
  * @param {unknown} commandId the matched command id, or null for no match
  * Save image acts on the image's address (its `src`, or a `data:` URL of its
@@ -402,6 +811,9 @@ export function planNativeAction(commandId, info = {}) {
 
   const url = urlOrNull(description.url);
   if (URL_ACTIONS.includes(action) && url === null) return null;
+  // W-T28: the worker is never handed an address it must not act on.
+  if (OPEN_ACTIONS.includes(action) && classifyHref(url).kind !== ADDRESS_WEB) return null;
+  if (action === ACTION_BOOKMARK && !isUsableAddress(classifyHref(url))) return null;
 
   const text = typeof description.text === 'string' ? description.text.trim() : '';
   return Object.freeze({
@@ -703,7 +1115,8 @@ export function createStatusAnnouncer({ doc, win } = {}) {
 
   return {
     /**
-     * @param {{tone?: string, title: string, message?: string}} detail what to say
+     * @param {{tone?: string, title: string, message?: string, holdMs?: number}} detail
+     *   what to say; `holdMs` keeps a longer notice up long enough to read
      * @returns {object | null} the banner element, or null when there is no DOM
      */
     announce(detail = {}) {
@@ -722,11 +1135,12 @@ export function createStatusAnnouncer({ doc, win } = {}) {
       // The pending state has no timeout: it is replaced by whatever it
       // resolves to, so a request still in flight never looks finished.
       if (tone !== 'pending' && typeof host?.setTimeout === 'function') {
+        const hold = Number.isFinite(detail.holdMs) && detail.holdMs > 0 ? detail.holdMs : ANNOUNCE_MS;
         timer = host.setTimeout(() => {
           style(banner, { display: 'none' });
           banner.setAttribute('data-prism-status', 'idle');
           timer = null;
-        }, ANNOUNCE_MS);
+        }, hold);
       }
       return banner;
     },
@@ -802,8 +1216,13 @@ function previewOf(text) {
  * permission, so the demonstrator uses it. Back and Forward use the page's real
  * history when `history` is given (below). Copy text says "Copied" only once
  * the clipboard promise resolves (W-T23; the testbed's adapter announces it
- * before). Everything else — scroll and the one remaining simulation — is the
- * testbed's own effect, untouched.
+ * before). Scroll, and copy without an async clipboard, are the testbed's own
+ * native effects, untouched.
+ *
+ * W-T28: the base's `simulate`, `historyGo` and `openTab` are never called.
+ * Each can show the testbed's SIMULATED badge, and a live page must never see
+ * it. `simulate` and a Back/Forward with no `history` say, on this module's
+ * status line, that nothing happened; inline SVG opens through the worker.
  *
  * BACK AND FORWARD NEVER CLAIM A MOVE THAT DID NOT HAPPEN (W-T23)
  *   `navigation.canGoBack/canGoForward` true   `history.go(±1)`, "Went back
@@ -824,12 +1243,13 @@ function previewOf(text) {
  * @param {(request: object) => Promise<object>} options.dispatch the dispatcher
  * @param {object} [options.announcer] the status surface
  * @param {{go: Function, length?: number}} [options.history] the page's real
- *   `window.history`. When given, Back and Forward call `history.go(-1 | +1)`
- *   directly instead of the testbed's session-guarded `historyGo`. That guard
- *   exists so a study participant can never Back out of the testbed and lose an
+ *   `window.history`. Back and Forward call `history.go(-1 | +1)` directly
+ *   instead of the testbed's session-guarded `historyGo`. That guard exists so
+ *   a study participant can never Back out of the testbed and lose an
  *   unexported log (FR-17, FR-19); on a live website it means Back and Forward
- *   never navigate. The testbed's guard is untouched — it is bypassed only on
- *   the effects object the extension uses.
+ *   never navigate, and it answers with a SIMULATED badge. The testbed's guard
+ *   is untouched — the extension never calls it. Without a `history`, Back and
+ *   Forward say they did nothing (W-T28).
  * @param {object | null} [options.navigation] the Navigation API object;
  *   defaults to the content script's `navigation` (Chrome 102+, the manifest's
  *   minimum), read when the effects are built, not at module load
@@ -898,11 +1318,23 @@ export function createExtensionEffects({
   return {
     scrollTo: (payload) => base.scrollTo(payload),
     historyGo(payload) {
-      if (history === null || typeof history?.go !== 'function') return base.historyGo(payload);
       const back = payload?.delta < 0;
       const delta = back ? -1 : 1;
       const title = back ? 'Back' : 'Forward';
       const way = back ? 'back' : 'forward';
+      if (history === null || typeof history?.go !== 'function') {
+        // W-T28: never the testbed's guarded step, whose refusal is simulated.
+        say(unperformed(title, "PRISM can't reach this page's history"));
+        return {
+          type: EFFECT_HISTORY,
+          ok: false,
+          native: false,
+          performed: false,
+          navigated: false,
+          delta,
+          summary: `${title} not performed — the extension was given no page history`,
+        };
+      }
       const went = { tone: 'success', title, message: `Went ${way} one page.` };
       const nothing = { tone: 'error', title, message: `nothing to go ${way} to.` };
       const effect = { type: EFFECT_HISTORY, ok: true, native: true, delta };
@@ -1030,21 +1462,61 @@ export function createExtensionEffects({
         done,
       };
     },
-    simulate: (payload) => base.simulate(payload),
+    /**
+     * W-T28: the testbed's simulation is never shown on a live page. The
+     * bridge refuses every simulated cell before the runner, so this is a
+     * backstop: it says nothing happened, and does nothing.
+     *
+     * @param {object} payload the testbed's simulate payload
+     * @returns {object} a not-performed effect
+     */
+    simulate(payload) {
+      const title =
+        typeof payload?.title === 'string' && payload.title.length > 0 ? payload.title : 'PRISM';
+      say(unperformed(title));
+      return {
+        type: EFFECT_NOT_PERFORMED,
+        ok: false,
+        native: false,
+        performed: false,
+        commandId: payload?.commandId ?? null,
+        summary: `${title} not performed — the extension never simulates a command`,
+      };
+    },
 
     openTab(payload) {
-      const url = urlOrNull(payload?.url);
-      // No address — an inline SVG figure, say. The testbed adapter knows how
-      // to make a blob URL of it; this module does not duplicate that.
-      if (url === null) return base.openTab(payload);
+      let url = urlOrNull(payload?.url);
+      let shown = url;
+      if (url === null && isSvgMarkup(payload?.markup)) {
+        // An inline SVG figure: a local `data:` URL of its own markup, opened
+        // by the worker like any other address (the testbed's `window.open`
+        // of a blob URL answers null under `noopener`, and so announced a
+        // SIMULATED "Could not open a tab" for a tab that did open).
+        url = svgDataUrl(ensureSvgNamespace(payload.markup, svgNamespaceOf(payload.target ?? null)));
+        shown = 'the inline SVG image';
+      }
+      if (url === null) {
+        const title = getCommand(payload?.commandId)?.label ?? 'Open in a new tab';
+        say(unperformed(title, "there's no address to open"));
+        return {
+          type: EFFECT_NEW_TAB,
+          ok: false,
+          native: false,
+          opened: false,
+          performed: false,
+          url: null,
+          purpose: payload?.purpose,
+          summary: 'Nothing to open — the target has no address',
+        };
+      }
 
-      say({ tone: 'pending', title: 'Opening in a new tab', message: url });
+      say({ tone: 'pending', title: 'Opening in a new tab', message: shown });
       dispatch({ action: ACTION_FOREGROUND_TAB, url }).then((response) => {
         if (response.invalidated === true) return; // the context guard speaks
         say(
           response.ok
-            ? { tone: 'success', title: 'Opened in a new tab', message: url }
-            : { tone: 'error', title: 'Could not open a tab', message: response.error ?? url },
+            ? { tone: 'success', title: 'Opened in a new tab', message: shown }
+            : { tone: 'error', title: 'Could not open a tab', message: response.error ?? shown },
         );
       });
 
@@ -1056,7 +1528,7 @@ export function createExtensionEffects({
         pending: true,
         url,
         purpose: payload.purpose,
-        summary: `Opening ${url} in a new tab (chrome.tabs.create)`,
+        summary: `Opening ${shown} in a new tab (chrome.tabs.create)`,
       };
     },
 
@@ -1166,11 +1638,13 @@ function downloadAnnouncement(response, plan) {
 /**
  * The executor the gesture host calls on every matched release.
  *
- * One decision, taken per command: if `planNativeAction` produces a request,
- * the service worker performs it for real (A-3); copy image puts the picture on
- * the clipboard (see COPY IMAGE in the header); otherwise the testbed's own
- * runner executes the command exactly as the study instrument does. The match
- * itself is `commandIdFor()` from `commands.js` — the same table, read once.
+ * One decision, taken per command: a link or image command with nothing real
+ * to act on is refused with a notice (W-T28); if `planNativeAction` produces a
+ * request, the service worker performs it for real (A-3); copy image puts the
+ * picture on the clipboard (see COPY IMAGE in the header); otherwise the
+ * testbed's own runner executes the command exactly as the study instrument
+ * does — only ever for the ten cells it performs natively. The match itself is
+ * `commandIdFor()` from `commands.js` — the same table, read once.
  *
  * The returned object is shaped like `commands.js`'s own `CommandResult`, so a
  * caller cannot tell the paths apart except by `effect.native`. A native
@@ -1214,6 +1688,36 @@ export function createCommandBridge({
    */
   function say(detail) {
     if (announcer !== null && typeof announcer.announce === 'function') announcer.announce(detail);
+  }
+
+  /**
+   * Decline a command that has nothing real to act on (W-T28): say why on the
+   * status line, perform nothing, and report it as an error — never as a
+   * simulation.
+   *
+   * @param {string} context the context
+   * @param {string[]} sequence the tokens
+   * @param {string} commandId the command
+   * @param {object} info the target description
+   * @param {{reason: string, title: string, message: string}} notice what to say
+   * @returns {object} a `CommandResult`
+   */
+  function refuse(context, sequence, commandId, info, notice) {
+    say({ tone: 'error', title: notice.title, message: notice.message, holdMs: NOTICE_MS });
+    return {
+      ok: false,
+      status: STATUS_ERROR,
+      commandId,
+      label: getCommand(commandId)?.label ?? null,
+      context,
+      tokens: sequence,
+      kind: NATIVE,
+      simulated: false,
+      effect: null,
+      target: info,
+      error: notice.message,
+      reason: notice.reason,
+    };
   }
 
   /** @returns {boolean} whether a picture can be written to the clipboard at all */
@@ -1377,9 +1881,29 @@ export function createCommandBridge({
       const commandId = commandIdFor(context, sequence);
       const describeOptions =
         typeof getSelectionText === 'function' ? { getSelectionText } : {};
-      const described = describeTarget(context, target, describeOptions);
-      const info =
-        described.markup === null ? described : { ...described, svgNamespace: svgNamespaceOf(target) };
+
+      // W-T28: a link command acts on the element that carries a usable
+      // address, or on nothing. The pressed element is only read — never
+      // clicked, focused or sent an event.
+      let subject = target;
+      let address = null;
+      if (context === CONTEXT_LINK && LINK_WORDS[commandId] !== undefined) {
+        address = linkAddressOf(target);
+        const notice = linkNotice(commandId, address, linkNameOf(target));
+        if (notice !== null) {
+          return refuse(context, sequence, commandId, describeTarget(context, target, describeOptions), notice);
+        }
+        subject = address.element;
+      }
+
+      const described = describeTarget(context, subject, describeOptions);
+      let info =
+        described.markup === null ? described : { ...described, svgNamespace: svgNamespaceOf(subject) };
+      if (address !== null) info = { ...info, url: address.url };
+
+      if (IMAGE_VERBS[commandId] !== undefined && !hasImageSource(info, subject)) {
+        return refuse(context, sequence, commandId, info, imageNotice(commandId, info));
+      }
 
       if (commandId === COPY_IMAGE_COMMAND && canWritePictures()) {
         return copyPicture(context, sequence, info);
@@ -1387,32 +1911,18 @@ export function createCommandBridge({
 
       const plan = planNativeAction(commandId, info);
 
-      if (plan === null && NATIVE_ACTION_BY_COMMAND[commandId] === ACTION_DOWNLOAD) {
-        // An image with neither an address nor markup (a CSS background, say):
-        // there is nothing to save, and the testbed's simulated "Saved as"
-        // would be a false claim on a live page.
-        const command = getCommand(commandId);
-        const error = 'this image has no address to save';
-        say({ tone: 'error', title: 'Save image failed', message: error });
-        return {
-          ok: false,
-          status: STATUS_ERROR,
-          commandId,
-          label: command.label,
-          context,
-          tokens: sequence,
-          kind: NATIVE,
-          simulated: false,
-          effect: null,
-          target: info,
-          error,
-        };
+      if (plan === null && NATIVE_ACTION_BY_COMMAND[commandId] !== undefined) {
+        // One of the six cells the testbed simulates, with nothing it may act
+        // on. The checks above answer every case known; this keeps the runner
+        // (and its SIMULATED badge) out of reach of any case they miss.
+        const label = getCommand(commandId)?.label ?? commandId;
+        const notice = unperformed(label);
+        return refuse(context, sequence, commandId, info, { reason: 'unplanned', ...notice });
       }
 
       if (plan === null) {
-        // Not one of A-3's cells (or it has no URL to act on): the study
-        // instrument's own effect, unchanged.
-        return runner.execute(context, sequence, target, describeOptions);
+        // Not one of A-3's cells: the study instrument's own native effect.
+        return runner.execute(context, sequence, subject, describeOptions);
       }
 
       const command = getCommand(commandId);

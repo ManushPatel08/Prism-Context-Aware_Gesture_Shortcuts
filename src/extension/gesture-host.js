@@ -39,6 +39,16 @@
  *     is shortened along its own direction(s) and its plate re-attached at the
  *     new tip; only where that cannot fit is a plate nudged on its own. The
  *     layer (the origin) is never moved.
+ *   - **A "link" with no usable address is the page** (W-T28). The resolver
+ *     counts `role="link"` as a link, which is right for the study's marked-up
+ *     page. On a live site it is often a script-driven control (Gmail's inbox
+ *     rows, its Unsubscribe) with no href, where none of the four link commands
+ *     can run. At press, before the guide can bloom, `refineResolution` checks
+ *     the address the link commands would act on (`linkAddressOf`, walking up
+ *     to the nearest `href`); if there is none usable, the stroke is latched to
+ *     the next context down A-7's precedence, normally `page`. The engine, the
+ *     guide, the pruner and the command all see that one context. The resolver
+ *     itself is not touched.
  *
  * FR-02 IS NOT TOUCHED HERE, AND THAT MATTERS MORE ON A LIVE PAGE
  * ---------------------------------------------------------------
@@ -60,7 +70,13 @@
  * how its context resolution and its command dispatch are unit-tested (NFR-10).
  */
 
-import { createContextResolver } from '../engine/context-resolver.js';
+import {
+  CONTEXT_LINK,
+  CONTEXT_PAGE,
+  CONTEXT_PRECEDENCE,
+  SOURCE_DEFAULT,
+  createContextResolver,
+} from '../engine/context-resolver.js';
 import { STATE_IDLE, createEngine } from '../engine/engine.js';
 import { DEFAULT_TOKEN_THRESHOLD_PX } from '../engine/tokenizer.js';
 import { SECONDARY_BUTTON, defaultNow } from '../engine/trigger-controller.js';
@@ -82,6 +98,7 @@ import {
   HIDE_RELEASE,
   createGuideRenderer,
 } from '../testbed/guide.js';
+import { isUsableAddress, linkAddressOf } from './commands-bridge.js';
 
 /**
  * Inline `z-index` written on the bloomed guide layer so a live page's own
@@ -707,6 +724,54 @@ export function fitGuideToViewport(layer, viewport) {
   return summary;
 }
 
+// --- W-T28: a link with nothing to act on is not a link ---------------------
+
+/**
+ * Re-resolve a `link` press that has no usable address as the next context
+ * down A-7's precedence (selection > image > link > page). Selection and image
+ * already lost, or the resolver would not have said `link`, so the answer is a
+ * page marker on the chain if there is one, and otherwise `page` by default.
+ * Every other resolution is returned unchanged, as the same object.
+ *
+ * @param {object} detail the resolver's `resolveDetail` result
+ * @param {object | null} target the press target
+ * @returns {object} the resolution the stroke latches; an overridden one also
+ *   carries `override: { from, reason, element }`
+ */
+export function refineResolution(detail, target) {
+  if (detail === null || typeof detail !== 'object' || detail.context !== CONTEXT_LINK) return detail;
+  const address = linkAddressOf(target);
+  if (isUsableAddress(address)) return detail;
+
+  const override = Object.freeze({
+    from: CONTEXT_LINK,
+    reason: address.kind,
+    element: detail.element ?? null,
+  });
+  const candidates = Array.isArray(detail.candidates) ? detail.candidates : [];
+  for (const context of CONTEXT_PRECEDENCE.slice(CONTEXT_PRECEDENCE.indexOf(CONTEXT_LINK) + 1)) {
+    const winner = candidates.find((candidate) => candidate.context === context);
+    if (winner !== undefined) {
+      return {
+        ...detail,
+        context,
+        source: winner.source,
+        element: winner.element,
+        depth: winner.depth,
+        override,
+      };
+    }
+  }
+  return {
+    ...detail,
+    context: CONTEXT_PAGE,
+    source: SOURCE_DEFAULT,
+    element: null,
+    depth: -1,
+    override,
+  };
+}
+
 /**
  * @param {object} event a pointer event
  * @returns {{x: number, y: number} | null} its client point
@@ -999,8 +1064,10 @@ export function createGestureHost(options = {}) {
       pressPoint = pointOf(event);
       lastCommand = null;
       // FR-06 with A-7: selection > image > link > page, by the resolver's own
-      // precedence loop, against the live page's real DOM.
-      resolution = resolver.resolveDetail(event);
+      // precedence loop, against the live page's real DOM. W-T28: a link with
+      // no usable address falls to the next context before anything latches,
+      // so the guide never offers link commands that cannot run.
+      resolution = refineResolution(resolver.resolveDetail(event), pressTarget);
       strokeContext = resolution.context;
       engine.setContext(strokeContext);
       beginGuideStroke(now());

@@ -33,6 +33,10 @@
  *   7. the manifest matches the code             — the permissions spent, and every
  *                                                  module of the import graph
  *                                                  web-accessible
+ *   8. nothing is simulated on a live page       — W-T28: a "link" with no usable
+ *                                                  address is the page, and no
+ *                                                  command, on any target, ever
+ *                                                  shows the SIMULATED badge
  *
  * Everything runs under plain Node against a DOM shim and a stubbed `chrome`:
  * no browser, no real timers, no extension. The browser half of FR-21 is
@@ -54,18 +58,31 @@ import {
   ACTION_IMAGE_PNG,
   ACTION_NEW_TAB,
   ACTION_OPEN_WINDOW,
+  ADDRESS_FTP,
+  ADDRESS_MAIL,
+  ADDRESS_NONE,
+  ADDRESS_OTHER,
+  ADDRESS_PHONE,
+  ADDRESS_SCRIPT,
+  ADDRESS_WEB,
+  EFFECT_NOT_PERFORMED,
+  IMAGE_COMMAND_IDS,
+  LINK_COMMAND_IDS,
   MANIFEST_PERMISSIONS,
   MESSAGE_COMMAND,
   NATIVE_COMMAND_IDS,
   NAVIGATION_EVENTS,
   NAVIGATION_WATCH_MS,
+  NOTICE_MS,
   RELOAD_NOTICE,
+  classifyHref,
   createCommandBridge,
   createContextGuard,
   createExtensionEffects,
   createRuntimeDispatch,
   createStatusAnnouncer,
   isContextInvalidatedError,
+  linkAddressOf,
   planNativeAction,
   sanitiseFileName,
 } from '../src/extension/commands-bridge.js';
@@ -76,11 +93,13 @@ import {
   PLATE_EDGE_MARGIN_PX,
   createGestureHost,
   fitGuideToViewport,
+  refineResolution,
 } from '../src/extension/gesture-host.js';
 import { SECONDARY_BUTTON } from '../src/engine/trigger-controller.js';
 import { paintInto } from '../src/testbed/guide-prune.js';
 import { GUIDE_GEOMETRY } from '../src/testbed/guide.js';
 import {
+  COMMANDS,
   createCommandRunner,
   createDomEffects,
   createRecordingEffects,
@@ -623,7 +642,8 @@ test('planNativeAction maps exactly the six privileged cells, and nothing else',
   assert.equal(planNativeAction('save-image', info), null, 'a link URL is not an image');
   assert.equal(planNativeAction('scroll-to-bottom', info), null);
   assert.equal(planNativeAction(null, info), null);
-  // A link with no href has nothing to open, so it falls back to the testbed.
+  // A link with no href has nothing to open, so it is never planned (the
+  // bridge then refuses it with a notice — W-T28 — never the testbed's simulation).
   assert.equal(planNativeAction('open-in-background-tab', {}), null);
 });
 
@@ -1141,7 +1161,13 @@ function createLiveHarness(options = {}) {
     clipboard: options.clipboard ?? null,
   });
   const runner = createCommandRunner({ effects, getSelectionText: () => '' });
-  const bridge = createCommandBridge({ runner, dispatch, announcer, getSelectionText: () => '' });
+  const bridge = createCommandBridge({
+    runner,
+    dispatch,
+    announcer,
+    getSelectionText: () => '',
+    ...options.bridge,
+  });
 
   const errors = [];
   const strokes = [];
@@ -1177,6 +1203,7 @@ function createLiveHarness(options = {}) {
     historyCalls,
     base,
     effects,
+    bridge,
     host,
     guard,
     shown,
@@ -1385,11 +1412,20 @@ test('W-T23 a refused clipboard write says "Copy failed" and never "Copied"', as
   harness.host.stop();
 });
 
-test('without a history the extension effects keep the testbed guarded historyGo', () => {
+test('W-T28 without a history, Back says it did nothing and never reaches the testbed guarded historyGo', () => {
   const base = createRecordingEffects();
-  const effects = createExtensionEffects({ base, dispatch: async () => ({ ok: true }) });
-  effects.historyGo({ delta: -1 });
-  assert.deepEqual(base.calls.map((call) => call.method), ['historyGo']);
+  const shown = [];
+  const effects = createExtensionEffects({
+    base,
+    dispatch: async () => ({ ok: true }),
+    announcer: { announce: (detail) => shown.push(detail) },
+  });
+  const effect = effects.historyGo({ delta: -1 });
+  // The testbed's guard answers an empty session with a SIMULATED badge.
+  assert.deepEqual(base.calls, []);
+  assert.equal(effect.ok, false);
+  assert.equal(effect.navigated, false);
+  assert.equal(textOf(shown.at(-1)), "Back — PRISM can't reach this page's history, so nothing happened.");
 });
 
 test('isContextInvalidatedError recognises the Chrome error and nothing else', () => {
@@ -2649,4 +2685,600 @@ test('W-T22 fitting is idempotent: a second pass rewrites nothing', () => {
   assert.equal(summary.fitted, 0);
   assert.deepEqual(layer.children.map(serialise), before);
   harness.host.stop();
+});
+
+/* ------------------------------------------------------------------ *
+ * 11. W-T28 — nothing is ever simulated on a live page
+ * ------------------------------------------------------------------ *
+ * The published build showed "SIMULATED · Open in background tab ·
+ * Unsubscribe would open in a tab behind this one" on Gmail: a `role="link"`
+ * with no href planned to null and fell through to the testbed's simulation.
+ * These pin the two halves of the fix: a "link" with no usable address is
+ * latched as the page at press, so its guide offers commands that can run;
+ * and behind that, no command on any target can reach a SIMULATED badge.
+ */
+
+/** The page's own URL: what a browser reflects `href=""` and `src=""` as. */
+const PAGE_URL = 'https://example.com/inbox';
+
+/** One drawn path per stroke shape in the §3.2 vocabulary. */
+const SHAPE_PATHS = Object.freeze({
+  D: [{ dx: 0, dy: 40 }],
+  U: [{ dx: 0, dy: -40 }],
+  L: [{ dx: -40, dy: 0 }],
+  R: [{ dx: 40, dy: 0 }],
+  'D,R': [
+    { dx: 0, dy: 40 },
+    { dx: 40, dy: 40 },
+  ],
+  'U,R': [
+    { dx: 0, dy: -40 },
+    { dx: 40, dy: -40 },
+  ],
+});
+
+/** @param {string} context a context @returns {string[]} its command ids, table order */
+function commandIdsOf(context) {
+  return COMMANDS.filter((command) => command.context === context).map((command) => command.id);
+}
+
+/**
+ * @param {string} id a command id
+ * @returns {string[]} its tokens
+ */
+function tokensOf(id) {
+  return [...COMMANDS.find((command) => command.id === id).tokens];
+}
+
+/**
+ * @param {object} harness a harness
+ * @param {string} tag the tag
+ * @param {object} [spec] `{ attributes, properties, text, parent }`
+ * @returns {object} the element, appended to the article (or to `parent`)
+ */
+function addElement(harness, tag, { attributes = {}, properties = {}, text = '', parent = null } = {}) {
+  const element = harness.doc.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  Object.assign(element, properties);
+  if (text) element.textContent = text;
+  (parent ?? harness.nodes.article).appendChild(element);
+  return element;
+}
+
+/**
+ * The live-site shapes the fix is about, shaped as a browser reflects them:
+ * `a.href` is the resolved URL, so `href=""` reads as the page itself.
+ *
+ * @param {object} harness a harness
+ * @returns {Record<string, object>} the fixtures
+ */
+function addLiveFixtures(harness) {
+  const f = {};
+  const link = (resolved, href, text) =>
+    addElement(harness, 'a', { attributes: { href }, properties: { href: resolved }, text });
+  // Gmail's Unsubscribe, and an inbox row whose text sits in a child span.
+  f.roleLink = addElement(harness, 'span', {
+    attributes: { role: 'link', tabindex: '0' },
+    text: 'Unsubscribe',
+  });
+  f.row = addElement(harness, 'div', { attributes: { role: 'link' } });
+  f.rowText = addElement(harness, 'span', { text: 'Weekly digest: 3 new items', parent: f.row });
+  f.anchorNoHref = addElement(harness, 'a', { properties: { href: '' }, text: 'Placeholder' });
+  f.emptyHref = link(PAGE_URL, '', 'Reload');
+  f.hashHref = link(`${PAGE_URL}#`, '#', 'Menu');
+  f.jsHref = link('javascript:void(0)', 'javascript:void(0)', 'Archive');
+  f.mailto = link('mailto:help@example.com', 'mailto:help@example.com', 'Email us');
+  f.tel = link('tel:+15550100', 'tel:+15550100', 'Call us');
+  f.dataHref = link('data:text/plain,hi', 'data:text/plain,hi', 'Download notes');
+  // A role="link" inside a real link: the real link's address is used.
+  f.wrapped = link('https://example.com/story', 'https://example.com/story', '');
+  f.wrappedRole = addElement(harness, 'span', {
+    attributes: { role: 'link' },
+    text: 'Read the story',
+    parent: f.wrapped,
+  });
+  // Images with nothing to act on, and an inline SVG that has its markup.
+  f.emptySrc = addElement(harness, 'img', {
+    attributes: { src: '', alt: 'Avatar' },
+    properties: { src: PAGE_URL, currentSrc: '' },
+  });
+  f.roleImg = addElement(harness, 'div', {
+    attributes: { role: 'img', 'aria-label': 'Company logo' },
+    properties: { outerHTML: '<div role="img" aria-label="Company logo"></div>' },
+  });
+  f.svg = addElement(harness, 'svg', {
+    attributes: { 'aria-label': 'A chart' },
+    properties: { outerHTML: '<svg viewBox="0 0 10 10" aria-label="A chart"><circle r="4"/></svg>' },
+  });
+  return f;
+}
+
+/**
+ * Record, as it happens, every sign of a simulation on the page: the testbed
+ * banner's SIMULATED badge made visible, its `data-prism-effect="simulated"`,
+ * and any text saying "simulated" or "would" (the testbed's simulated wording,
+ * and its "(simulated)" curtain). Elements created from now on are watched.
+ *
+ * @param {object} doc the document shim
+ * @returns {string[]} what was seen; empty is the pass
+ */
+function watchForSimulation(doc) {
+  const seen = [];
+  const create = doc.createElement;
+  doc.createElement = (tag) => {
+    const element = create(tag);
+    let text = '';
+    Object.defineProperty(element, 'textContent', {
+      configurable: true,
+      get: () => text,
+      set(value) {
+        text = String(value);
+        // The badge's own label is written once, hidden; showing it is the fault.
+        if (text !== 'SIMULATED' && /simulat|\bwould\b/i.test(text)) seen.push(`text: ${text}`);
+      },
+    });
+    element.style = new Proxy(
+      {},
+      {
+        set(styles, property, value) {
+          styles[property] = value;
+          if (property === 'display' && value !== 'none' && text === 'SIMULATED') {
+            seen.push('the SIMULATED badge was shown');
+          }
+          return true;
+        },
+      },
+    );
+    const setAttribute = element.setAttribute;
+    element.setAttribute = (name, value) => {
+      if (name === 'data-prism-effect' && String(value) === 'simulated') {
+        seen.push('data-prism-effect="simulated"');
+      }
+      setAttribute(name, value);
+    };
+    return element;
+  };
+  return seen;
+}
+
+/**
+ * Spy on the three base effects that can show the SIMULATED badge. The
+ * extension must never call them.
+ *
+ * @param {object} base the testbed effects adapter
+ * @returns {string[]} the calls made
+ */
+function spyOnSimulatingEffects(base) {
+  const calls = [];
+  for (const name of ['simulate', 'historyGo', 'openTab']) {
+    const original = base[name];
+    base[name] = (...args) => {
+      calls.push(name);
+      return original.apply(base, args);
+    };
+  }
+  return calls;
+}
+
+/**
+ * Press, dwell 250 ms, read the bloomed guide, then draw and release.
+ *
+ * @param {object} harness a harness
+ * @param {object} target the press target
+ * @param {Array<{dx: number, dy: number}>} path the drawn path
+ * @returns {{entries: string[], resolution: object, latched: string | null, result: object | null}}
+ */
+function pressDwellAndDraw(harness, target, path) {
+  const surface = harness.doc.documentElement;
+  const press = {
+    type: 'pointerdown',
+    target,
+    button: SECONDARY_BUTTON,
+    buttons: 2,
+    pointerId: 9,
+    clientX: 400,
+    clientY: 300,
+  };
+  surface.dispatch(press);
+  const resolution = harness.host.getResolution();
+  const latched = harness.host.engine.getStrokeContext();
+  harness.clock.advance(250);
+  const entries = harness.host.guide.getEntries().map((entry) => entry.command);
+  for (const step of path) {
+    surface.dispatch({
+      ...press,
+      type: 'pointermove',
+      button: undefined,
+      clientX: 400 + step.dx,
+      clientY: 300 + step.dy,
+    });
+  }
+  const last = path.at(-1);
+  surface.dispatch({
+    ...press,
+    type: 'pointerup',
+    buttons: 0,
+    clientX: 400 + last.dx,
+    clientY: 300 + last.dy,
+  });
+  return { entries, resolution, latched, result: harness.host.getLastCommand() };
+}
+
+test('W-T28 classifyHref: javascript:, empty and bare # are no address; mailto:, tel:, ftp: are usable', () => {
+  assert.equal(classifyHref(null).kind, ADDRESS_NONE);
+  assert.equal(classifyHref('').kind, ADDRESS_NONE);
+  assert.equal(classifyHref('   ', PAGE_URL).kind, ADDRESS_NONE, 'the attribute, not the reflected URL');
+  assert.equal(classifyHref('#', `${PAGE_URL}#`).kind, ADDRESS_NONE);
+  assert.equal(classifyHref('javascript:void(0)').kind, ADDRESS_SCRIPT);
+  assert.equal(classifyHref(' JavaScript:alert(1)').kind, ADDRESS_SCRIPT);
+  assert.equal(classifyHref('java\tscript:alert(1)').kind, ADDRESS_SCRIPT, 'the URL parser strips the tab');
+  assert.equal(classifyHref('javascript:void(0)').url, null, 'a script URL is never handed on');
+  assert.equal(classifyHref('https://example.com/a').kind, ADDRESS_WEB);
+  assert.equal(classifyHref('http://example.com/a').kind, ADDRESS_WEB);
+  assert.equal(classifyHref('#section', `${PAGE_URL}#section`).kind, ADDRESS_WEB, 'a real fragment link');
+  assert.equal(classifyHref('/story', null, PAGE_URL).url, 'https://example.com/story');
+  assert.equal(classifyHref('mailto:help@example.com').kind, ADDRESS_MAIL);
+  assert.equal(classifyHref('tel:+15550100').kind, ADDRESS_PHONE);
+  assert.equal(classifyHref('ftp://files.example.com/a').kind, ADDRESS_FTP);
+  assert.equal(classifyHref('data:text/plain,hi').kind, ADDRESS_OTHER);
+  assert.equal(classifyHref('blob:https://example.com/1').kind, ADDRESS_OTHER);
+  assert.equal(classifyHref('/story').kind, ADDRESS_NONE, 'a relative href with no base has no address');
+});
+
+test('W-T28 a role="link" with no href is the page: six page commands in the guide, and D scrolls', async () => {
+  const harness = createHarness();
+  const f = addLiveFixtures(harness);
+  const { entries, resolution, latched, result } = pressDwellAndDraw(harness, f.roleLink, SHAPE_PATHS.D);
+
+  assert.equal(resolution.context, 'page');
+  assert.equal(resolution.source, 'default');
+  assert.deepEqual(
+    { from: resolution.override.from, reason: resolution.override.reason },
+    { from: 'link', reason: ADDRESS_NONE },
+  );
+  assert.equal(resolution.override.element, f.roleLink, 'the resolver said link; the host overrode it');
+  assert.equal(latched, 'page', 'the context latched at press is the overridden one (FR-06)');
+  assert.deepEqual(entries.slice().sort(), commandIdsOf('page').sort(), 'the guide offers the six page commands');
+  assert.equal(entries.some((id) => LINK_COMMAND_IDS.includes(id)), false, 'and no link command');
+
+  assert.equal(result.commandId, 'scroll-to-bottom', 'the command runs in the overridden context');
+  assert.equal(result.context, 'page');
+  await settle();
+  assert.deepEqual(harness.base.calls.map((call) => call.method), ['scrollTo']);
+  assert.equal(harness.chromeStub.messages.length, 0);
+  assert.equal(harness.strokes.at(-1).resolvedContext, 'page');
+  harness.host.stop();
+});
+
+test('W-T28 an inbox row, an <a> with no href, href="", href="#", javascript: and data: all resolve as the page', () => {
+  const harness = createHarness();
+  const f = addLiveFixtures(harness);
+  const cases = [
+    ['rowText', ADDRESS_NONE],
+    // The resolver itself never calls an <a> without an href a link.
+    ['anchorNoHref', null],
+    ['emptyHref', ADDRESS_NONE],
+    ['hashHref', ADDRESS_NONE],
+    ['jsHref', ADDRESS_SCRIPT],
+    ['dataHref', ADDRESS_OTHER],
+  ];
+  for (const [name, reason] of cases) {
+    const { entries, resolution, latched, result } = pressDwellAndDraw(harness, f[name], SHAPE_PATHS.D);
+    assert.equal(resolution.context, 'page', `${name}: page`);
+    assert.equal(resolution.override?.reason ?? null, reason, `${name}: ${reason}`);
+    assert.equal(latched, 'page', `${name}: latched as page`);
+    assert.deepEqual(entries.slice().sort(), commandIdsOf('page').sort(), `${name}: page guide`);
+    assert.equal(result.commandId, 'scroll-to-bottom', `${name}: D scrolls`);
+  }
+  assert.equal(harness.chromeStub.messages.length, 0, 'nothing reached the worker');
+  harness.host.stop();
+});
+
+test('W-T28 a role="link" inside an <a href> stays a link and acts on that address', async () => {
+  const harness = createHarness();
+  const f = addLiveFixtures(harness);
+  const { entries, resolution, latched, result } = pressDwellAndDraw(harness, f.wrappedRole, SHAPE_PATHS.D);
+  assert.equal(resolution.context, 'link');
+  assert.equal('override' in resolution, false);
+  assert.equal(latched, 'link');
+  assert.deepEqual(entries.slice().sort(), commandIdsOf('link').sort());
+  assert.equal(result.commandId, 'open-in-background-tab');
+  await settle();
+  assert.equal(harness.chromeStub.messages.length, 1);
+  assert.equal(harness.chromeStub.messages[0].action, ACTION_BACKGROUND_TAB);
+  assert.equal(harness.chromeStub.messages[0].url, 'https://example.com/story');
+  assert.equal(linkAddressOf(f.wrappedRole).element, f.wrapped);
+  harness.host.stop();
+});
+
+test('W-T28 a plain <a href="https://…"> is unchanged: link context, the same resolution object', async () => {
+  const harness = createHarness();
+  const detail = harness.host.resolver.resolveDetail({ target: harness.nodes.linkSpan });
+  assert.equal(refineResolution(detail, harness.nodes.linkSpan), detail, 'not even copied');
+  const { resolution, latched, result } = pressDwellAndDraw(harness, harness.nodes.linkSpan, SHAPE_PATHS.D);
+  assert.equal(resolution.context, 'link');
+  assert.equal(resolution.source, 'inferred');
+  assert.equal(latched, 'link');
+  assert.equal(result.commandId, 'open-in-background-tab');
+  await settle();
+  assert.equal(harness.chromeStub.messages[0].url, 'https://example.com/target');
+  harness.host.stop();
+});
+
+test('W-T28 refineResolution falls to a page marker when there is one, and leaves other contexts alone', () => {
+  const harness = createHarness();
+  const f = addLiveFixtures(harness);
+  const marker = { tagName: 'MAIN' };
+  const detail = {
+    context: 'link',
+    source: 'inferred',
+    element: f.roleLink,
+    depth: 0,
+    candidates: [
+      { context: 'link', source: 'inferred', depth: 0, element: f.roleLink },
+      { context: 'page', source: 'marker', depth: 3, element: marker },
+    ],
+  };
+  const refined = refineResolution(detail, f.roleLink);
+  assert.equal(refined.context, 'page');
+  assert.equal(refined.source, 'marker');
+  assert.equal(refined.element, marker);
+  assert.equal(refined.depth, 3);
+  for (const context of ['selection', 'image', 'page']) {
+    const other = { ...detail, context };
+    assert.equal(refineResolution(other, f.roleLink), other, `${context} is never touched`);
+  }
+  harness.host.stop();
+});
+
+test('W-T28 safety net: the four link commands on a role="link" with no href say why, and do nothing', async () => {
+  const harness = createHarness();
+  const f = addLiveFixtures(harness);
+  const touched = [];
+  for (const method of ['click', 'focus', 'dispatchEvent']) {
+    f.roleLink[method] = () => touched.push(method);
+  }
+  const why = '"Unsubscribe" isn\'t a web link (it works like a button on this page)';
+  const expected = {
+    'open-in-background-tab': `Open in background tab — ${why}, so there's no address to open. Click it normally.`,
+    'open-in-new-window': `Open in new window — ${why}, so there's no address to open. Click it normally.`,
+    'copy-link': `Copy link — ${why}, so there's no address to copy.`,
+    'bookmark-link': `Bookmark link — ${why}, so there's no address to bookmark.`,
+  };
+  assert.deepEqual(Object.keys(expected).sort(), LINK_COMMAND_IDS.slice().sort());
+  for (const [id, text] of Object.entries(expected)) {
+    const result = harness.bridge.execute('link', tokensOf(id), f.roleLink);
+    assert.equal(result.commandId, id);
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 'error');
+    assert.equal(result.simulated, false, `${id}: never a simulation`);
+    assert.equal(result.reason, ADDRESS_NONE);
+    const notice = harness.shown.at(-1);
+    assert.equal(textOf(notice), text);
+    assert.equal(notice.tone, 'error');
+    assert.equal(notice.holdMs, NOTICE_MS);
+  }
+  await settle();
+  assert.equal(harness.chromeStub.messages.length, 0, 'nothing reached the worker');
+  assert.deepEqual(harness.base.calls, [], 'nothing reached the testbed effects, simulate above all');
+  assert.deepEqual(touched, [], 'the element was never clicked, focused or sent an event');
+  harness.host.stop();
+});
+
+test('W-T28 safety net: a javascript: link and a data: link are refused with their own reason', () => {
+  const harness = createHarness();
+  const f = addLiveFixtures(harness);
+  harness.bridge.execute('link', ['D'], f.jsHref);
+  assert.equal(
+    textOf(harness.shown.at(-1)),
+    'Open in background tab — "Archive" isn\'t a web link (it runs a script on this page), so there\'s no address to open. Click it normally.',
+  );
+  harness.bridge.execute('link', ['L'], f.jsHref);
+  assert.equal(
+    textOf(harness.shown.at(-1)),
+    'Copy link — "Archive" isn\'t a web link (it runs a script on this page), so there\'s no address to copy.',
+  );
+  harness.bridge.execute('link', ['R'], f.dataHref);
+  assert.equal(
+    textOf(harness.shown.at(-1)),
+    'Bookmark link — "Download notes" isn\'t a web link (it\'s a data: address), so there\'s no web address to bookmark.',
+  );
+  harness.bridge.execute('link', ['D'], f.emptyHref);
+  assert.match(textOf(harness.shown.at(-1)), /^Open in background tab — "Reload" isn't a web link/);
+  assert.deepEqual(harness.base.calls, []);
+  assert.equal(harness.chromeStub.messages.length, 0);
+  harness.host.stop();
+});
+
+test('W-T28 mailto: and tel: stay links: copy and bookmark act on them, the two opens say why not', async () => {
+  const harness = createHarness();
+  const f = addLiveFixtures(harness);
+  const { entries, latched } = pressDwellAndDraw(harness, f.mailto, SHAPE_PATHS.D);
+  assert.equal(latched, 'link');
+  assert.deepEqual(entries.slice().sort(), commandIdsOf('link').sort());
+  assert.equal(
+    textOf(harness.shown.at(-1)),
+    'Open in background tab — "Email us" is an email link, not a web page, so there\'s no page to open in a tab. Click it normally.',
+  );
+  harness.bridge.execute('link', ['U'], f.tel);
+  assert.equal(
+    textOf(harness.shown.at(-1)),
+    'Open in new window — "Call us" is a phone link, not a web page, so there\'s no page to open in a window. Click it normally.',
+  );
+  await settle();
+  assert.equal(harness.chromeStub.messages.length, 0, 'no tab, no window, no outside app');
+
+  const copied = harness.bridge.execute('link', ['L'], f.mailto);
+  assert.equal(copied.commandId, 'copy-link');
+  assert.equal(harness.base.calls.at(-1).method, 'copyText');
+  assert.equal(harness.base.calls.at(-1).payload.text, 'mailto:help@example.com');
+
+  harness.bridge.execute('link', ['R'], f.tel);
+  await settle();
+  assert.equal(harness.chromeStub.messages.length, 1);
+  assert.equal(harness.chromeStub.messages[0].action, ACTION_BOOKMARK);
+  assert.equal(harness.chromeStub.messages[0].url, 'tel:+15550100');
+  harness.host.stop();
+});
+
+test('W-T28 image commands with no image address say so; nothing is saved, opened or copied', async () => {
+  for (const withClipboard of [false, true]) {
+    const harness = withClipboard ? createPictureHarness() : createHarness();
+    const f = addLiveFixtures(harness);
+    for (const [name, subject] of [
+      ['emptySrc', '"Avatar"'],
+      ['roleImg', '"Company logo"'],
+    ]) {
+      for (const [id, verb] of [
+        ['save-image', 'save'],
+        ['open-image-in-tab', 'open'],
+        ['copy-image', 'copy'],
+      ]) {
+        const result = harness.bridge.execute('image', tokensOf(id), f[name]);
+        assert.equal(result.ok, false, `${name} ${id}`);
+        assert.equal(result.simulated, false);
+        const label = COMMANDS.find((command) => command.id === id).label;
+        assert.equal(
+          textOf(harness.shown.at(-1)),
+          `${label} — ${subject} has no image address, so there's nothing to ${verb}.`,
+        );
+      }
+    }
+    await settle();
+    assert.equal(harness.chromeStub.messages.length, 0, 'no download, no tab, no fetch');
+    assert.deepEqual(harness.base.calls, []);
+    if (withClipboard) assert.deepEqual([harness.clipboard.written, harness.clipboard.texts], [[], []]);
+    harness.host.stop();
+  }
+  assert.deepEqual(IMAGE_COMMAND_IDS.slice().sort(), ['copy-image', 'open-image-in-tab', 'save-image']);
+});
+
+test('W-T28 open image in tab on an inline SVG goes through the worker, never the testbed opener', async () => {
+  const harness = createLiveHarness();
+  const calls = spyOnSimulatingEffects(harness.base);
+  const f = addLiveFixtures(harness);
+  const result = stroke(harness, { target: f.svg, path: SHAPE_PATHS.U });
+  assert.equal(result.commandId, 'open-image-in-tab');
+  await settle();
+  // Its `window.open(…, 'noopener')` answers null, so it said a SIMULATED
+  // "Could not open a tab" even when the tab opened.
+  assert.deepEqual(calls, [], "the testbed's openTab is not used");
+  assert.equal(harness.messages.length, 1);
+  assert.equal(harness.messages[0].action, ACTION_FOREGROUND_TAB);
+  assert.match(harness.messages[0].url, /^data:image\/svg\+xml;charset=utf-8,/);
+  assert.match(decodeURIComponent(harness.messages[0].url), /<circle r="4"\/><\/svg>$/);
+  assert.equal(textOf(harness.shown.at(-1)), 'Opened in a new tab — the inline SVG image');
+  harness.host.stop();
+});
+
+test('W-T28 the extension effects never call the base simulate, historyGo or openTab, whatever they are given', () => {
+  const page = buildPage();
+  const seen = watchForSimulation(page.doc);
+  const base = createDomEffects({ doc: page.doc, win: page.win, openRealPages: false });
+  const calls = spyOnSimulatingEffects(base);
+  const shown = [];
+  const effects = createExtensionEffects({
+    base,
+    dispatch: async () => ({ ok: true }),
+    announcer: { announce: (detail) => shown.push(detail) },
+    win: page.win,
+    clipboard: null,
+  });
+
+  const simulated = effects.simulate({
+    commandId: 'close-tab',
+    title: 'Close tab',
+    message: 'This tab would now close.',
+    variant: 'overlay',
+  });
+  assert.equal(simulated.type, EFFECT_NOT_PERFORMED);
+  assert.equal(textOf(shown.at(-1)), "Close tab — PRISM can't do this on this page, so nothing happened.");
+  effects.historyGo({ delta: 1 });
+  effects.openTab({ url: null, markup: null, commandId: 'open-image-in-tab', purpose: 'image' });
+  assert.equal(textOf(shown.at(-1)), "Open image in tab — there's no address to open, so nothing happened.");
+  effects.openTab({ url: '', markup: '<div role="img"></div>', purpose: 'image' });
+
+  assert.deepEqual(calls, []);
+  assert.deepEqual(seen, []);
+  assert.equal(shown.some((detail) => /simulat|\bwould\b/i.test(textOf(detail))), false);
+});
+
+test('W-T28 no command in the extension, on any target, ever shows the SIMULATED badge', async () => {
+  const harness = createLiveHarness({
+    navigation: createNavigationStub({ canGoBack: true, canGoForward: true, entries: 3 }),
+  });
+  const seen = watchForSimulation(harness.doc);
+  const calls = spyOnSimulatingEffects(harness.base);
+  const f = addLiveFixtures(harness);
+  const n = harness.nodes;
+  const targets = {
+    page: [n.paragraph, f.roleLink, f.rowText, null],
+    link: [
+      n.linkSpan,
+      f.wrappedRole,
+      f.roleLink,
+      f.rowText,
+      f.anchorNoHref,
+      f.emptyHref,
+      f.hashHref,
+      f.jsHref,
+      f.mailto,
+      f.tel,
+      f.dataHref,
+      null,
+    ],
+    image: [n.image, f.svg, f.emptySrc, f.roleImg, null],
+    selection: [n.paragraph, null],
+  };
+
+  // All sixteen, called directly, with and without something to act on.
+  assert.equal(COMMANDS.length, 16);
+  let runs = 0;
+  for (const command of COMMANDS) {
+    for (const target of targets[command.context]) {
+      const result = harness.bridge.execute(command.context, [...command.tokens], target);
+      assert.equal(result.commandId, command.id);
+      assert.equal(result.simulated, false, `${command.id}: never simulated`);
+      if (result.effect?.done instanceof Promise) await result.effect.done;
+      await settle();
+      harness.clock.advance(NAVIGATION_WATCH_MS + 1);
+      runs += 1;
+    }
+  }
+  assert.equal(runs, 6 * 4 + 4 * 12 + 3 * 5 + 3 * 2);
+
+  // And every stroke shape drawn on every target, through the host's own
+  // context resolution — the path the published build took.
+  const pressable = [...new Set(Object.values(targets).flat())].filter((target) => target !== null);
+  for (const target of pressable) {
+    for (const path of Object.values(SHAPE_PATHS)) {
+      const result = stroke(harness, { target, path });
+      if (result?.effect?.done instanceof Promise) await result.effect.done;
+      assert.equal(result?.simulated ?? false, false);
+      await settle();
+      harness.clock.advance(NAVIGATION_WATCH_MS + 1);
+    }
+  }
+
+  assert.deepEqual(seen, [], 'no SIMULATED badge, no "(simulated)" curtain, no "would" wording');
+  assert.deepEqual(calls, [], "the testbed's simulate, historyGo and openTab were never reached");
+  assert.equal(harness.shown.some((detail) => /simulat|\bwould\b/i.test(textOf(detail))), false);
+  assert.deepEqual(harness.errors, []);
+  harness.host.stop();
+});
+
+test('W-T28 a notice stays up long enough to read, then clears', () => {
+  const page = buildPage();
+  const announcer = createStatusAnnouncer({ doc: page.doc, win: page.win });
+  const banner = announcer.announce({
+    tone: 'error',
+    title: 'Copy link',
+    message: 'no address',
+    holdMs: NOTICE_MS,
+  });
+  page.clock.advance(2600);
+  assert.equal(banner.getAttribute('data-prism-status'), 'error', 'still up after the usual 2600 ms');
+  page.clock.advance(NOTICE_MS - 2600);
+  assert.equal(banner.getAttribute('data-prism-status'), 'idle');
+  announcer.destroy();
 });

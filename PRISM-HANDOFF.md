@@ -991,3 +991,21 @@ within about 4 days of the 2026-09-23 submission, despite the broad-host in-dept
   `docs/extension/STORE-LISTING.md`) together with the new package.
 - **Third-party directories** (e.g. an unsolicited "claim your listing" email from ExtensionLaunch): not needed
   for the project, and they are the student's decision. No listing has been made on the lead's side.
+
+---
+
+# 2026-09-27 — extension 1.0.1: no "SIMULATED" in the public build; pseudo-links become page
+
+Found by the student on Gmail. A right-drag on "Unsubscribe" (a `role="link"` element with no `href`) showed the
+testbed's **"SIMULATED"** toast. The inbox rows (also link-like with no `href`) offered four link commands that
+could not work.
+
+- **W-T28:** at press time the extension re-resolves a link with no usable web address to the next context down,
+  normally **page**, so the guide shows commands that work. Real `a[href]` ancestors are still found and used.
+  Every path to the testbed's simulated effects is closed, and an honest notice replaces them. A test sweeps all 16
+  commands across 23 targets and finds no "SIMULATED" badge and no "would" wording. `mailto:`/`tel:` can be copied
+  or bookmarked; the "open" commands say they are not web pages. `src/testbed` and `src/engine` are untouched.
+- **W-T29:** version **1.0.1**, packed as `dist/prism-extension-1.0.1.zip` (22 files). 737 tests pass.
+- **Student to do:** Dashboard → Package → Upload new package → Submit for review.
+- **Open:** a `role=img` with no image source still takes image context. It shows the honest notice but is not
+  re-resolved the way links are.
