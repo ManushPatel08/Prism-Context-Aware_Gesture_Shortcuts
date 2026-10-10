@@ -101,7 +101,7 @@ pilot can invalidate stays parked.
 
 ---
 
-## ⬜ P1 — Finish NFR-06 · *you · ~15 min* ⬅ **best value left**
+## ✅ P1 — Finish NFR-06 · DONE 2026-10-10: all 29 rows pass; VRM NFR-06 → passed
 
 Four rows, and they close a **Must-priority** requirement that currently reads *partly met*. Nothing
 here depends on the pilot. Sheet: `M4-M5-RESULT-SHEET.md`.
@@ -115,7 +115,7 @@ here depends on the pilot. Sheet: `M4-M5-RESULT-SHEET.md`.
 Row 22 already passed — the refusal *is* spoken. Record Narrator as a substitution for NVDA, which is
 not installed.
 
-## ⬜ P2 — The Web Store track · *decision first, then ~1 hr* ⬅ **you already paid for this**
+## ✅ P2 — The Web Store track · DONE: published; 1.0.2 live 2026-09-29
 
 The extension is **verified** (T9) but **not submittable**. Three blockers, in order:
 

@@ -47,7 +47,7 @@ Keep your eyes on the focus ring the whole way. Do not use the mouse.
 | 1 | **2.4.3 focus order — sense** | DOM order is already proven. Is the order *meaningful* to a person moving through the task? | **PASS — accepted by the student, 2026-09-22.** The order stands as built: skip link, then the twelve experimenter controls, then the article | **21 focusable elements. The experimenter panel (positions 2–13) precedes every article link (14–21).** Accepted on the grounds that the skip link at position 1 exists to jump the panel, and participants are not expected to tab the experimenter's controls. See the list below |
 | 2 | **2.4.7 focus appearance** | Is the ring visible on every control, including the UA-drawn checkbox, radios and slider? | **PASS (computed)** — **0 of 21** focusable elements resolve to `outline-width: 0` with no box-shadow fallback | Computed style is the rendered ring. Whether it has enough *contrast* against forced colours is row 12 |
 | 3 | **2.4.11 focus not obscured** | Does the fixed banner (**z 30**) or the docked panel (**z 35**) ever cover the focused control? | **PASS on the tabbing path** — each of the 21 was focused in turn and hit-tested at its own centre: **0 obscured** | Tested the path a keyboard user actually takes (`focus()` auto-scrolls, as tabbing does). **A deliberate focus-then-scroll was not tested** — still worth a human look |
-| 4 | **Keyboard trap / reachability** | Can you reach Export and get back out of every panel without the mouse? | **partial** — `BUTTON#export-button` is reachable at position 13 of 21 | Whether any panel *traps* focus needs a human; scripted focusing bypasses trapping |
+| 4 | **Keyboard trap / reachability** | Can you reach Export and get back out of every panel without the mouse? | **PASS**: operator, 2026-10-10. Tab and Shift+Tab through the whole page with no trap; the panel collapses and expands from the keyboard | Earlier: Export reachable at position 13 of 21 |
 
 **Tab order, positions 1–21** (consent gate hidden, i.e. the post-consent working state):
 
@@ -88,7 +88,7 @@ measure, which is why the checker could not judge it. **The three UA-drawn widge
 |---|---|---|---|
 | 9 | Checkbox **tick** visible | **PASS** — operator, 2026-09-22 | |
 | 10 | Radio **dot** visible | **PASS** — operator, 2026-09-22 | operator screenshots show condition **A** and condition **D** each selected and distinguishable |
-| 11 | Range **track and thumb** visible | **NOT RUN** — and "seems good" cannot cover it | **The RTLX sliders only render after a completed block.** They appear in no operator screenshot and no block was completed in high contrast, so there was nothing to look at. Recorded *not run* rather than swept into a general approval |
+| 11 | Range **track and thumb** visible | **PASS**: operator, 2026-10-10, Windows contrast theme *Night sky*, after a completed logged block (condition A). All six tracks and thumbs are clearly visible | See **F-13**: at a non-maximised window width, the experimenter panel covers the sliders' right end and the high anchor ("Very high" / "Failure") |
 | 12 | Guide plate and arms legible against forced colours | **PASS** — operator, 2026-09-22 | Operator screenshots show the guide bloomed in **page** context with all 6 commands (`U` scroll to top, `L` back, `R` forward, `D` scroll to bottom, `U,R` new tab, `D,R` close tab), each plate legible |
 | 13 | **1.4.3 over images** — guide plate/arm over a raster image stays legible | **PASS** — operator, 2026-09-22 | Operator screenshot shows the guide bloomed in **image** context directly over the herbarium photograph, rendering the 3 image commands (`U` open image in tab, `L` copy image, `D` save image), all legible where they cross the picture |
 | 14 | **2.2.2 / 2.3.1 motion** — source declares `transition: none` / `animation: none`; confirm rendered | **PASS — both branches.** Scripted sweep found **0 page elements** animating (the only 2 hits were the Claude extension's own nodes). **Operator then re-ran it with reduced motion turned OFF** and the console returned `reduce-motion active: false \| page elements animating: 0` | Both branches of the media query now checked. The guide was also observed blooming without fade or slide |
@@ -145,10 +145,10 @@ Nothing in this repository can produce screen-reader output. This is the only wa
 
 | # | Criterion | Verdict | Note |
 |---|---|---|---|
-| 21 | **Consent gate** reads sensibly | **not run** | the gate's own text was not listened to |
+| 21 | **Consent gate** reads sensibly | **PASS**: operator with **Narrator**, 2026-10-10 | Narrator, not NVDA (substitution as row 22) |
 | 22 | **Refusal message** reads sensibly | **PASS** — operator with **Narrator**, 2026-09-22. Pressed *Start session* with the box unticked; the refusal was **spoken**, telling the operator to check the consent box | **Substitution recorded, not glossed:** `AUDIT-P4.md` §3.1 names **NVDA**, which is not installed on this machine. Narrator is a different engine and a different announcement path, so this is **strong evidence, not an identical test** — the same substitution discipline as Phase 2's `tools/engine-check/` run |
-| 23 | **RTLX scales** read sensibly (label, current value, range) | **not run** | |
-| 24 | Trial prompt announced on change | **not run** | |
+| 23 | **RTLX scales** read sensibly (label, current value, range) | **PASS**: operator with **Narrator**, 2026-10-10 | Narrator, not NVDA (substitution as row 22) |
+| 24 | Trial prompt announced on change | **PASS**: operator with **Narrator**, 2026-10-10 | Narrator, not NVDA (substitution as row 22) |
 
 **Why row 22 was worth doing on its own.** It is the only screen **every** participant must clear, and
 a refusal that is displayed but never announced would strand a screen-reader user with no idea why
@@ -162,7 +162,7 @@ was about whether a participant could get in the door at all.
 
 | Row | Differs in browser 2? | Note |
 |---|---|---|
-| | | |
+| none | **No differences** (Microsoft Edge, 2026-10-10) | focus rings, consent gate, practice block and guide all behave as in Chrome |
 
 ---
 
@@ -275,13 +275,13 @@ and "measured, fine" is a different state from "never looked at".
 | | |
 |---|---|
 **Updated 2026-09-22 after the operator's Part A / B / C / E run.**
-
+**Updated 2026-10-10: all NFR-06 rows done.**
 | | |
 |---|---|
-| Rows passed | **24 of 31** — 1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 25, 26, 27, 28, 29 |
+| Rows passed | **29 of 29 NFR-06 rows** (1–29; rows 11, 21, 23, 24 and 4 added 2026-10-10). Rows 30 and 31 are NFR-07 questions |
 | Rows failed | **0** |
-| Rows partial | **1** — row 4 (Export reachable at position 13 of 21; focus *trapping* untested) |
-| Rows **not run** | **4** — row 11 (RTLX sliders in high contrast), rows 21, 23, 24 (screen reader), plus browser 2 (M-4.6) |
+| Rows partial | **0** |
+| Rows **not run** | **0**. Browser 2 (M-4.6) passed in **Microsoft Edge** on 2026-10-10 |
 | Questions unanswered | **2** — rows 30 (machine offline?) and 31 (**Downloads cloud-synced?** — OneDrive is present on this machine, so this is live, not theoretical) |
 | **NFR-07 capture clause — closed?** | **YES.** A complete session in a clean, extension-free Chrome emitted **20 requests, all `localhost:8080`, all 200, zero remote.** Stated procedure, performed as stated. *(Save the HAR if it was not saved — the artefact, not the screenshot, is the record.)* |
 | **NFR-06 human half — closed?** | **NO, and it cannot be until Part D runs.** 15 of its criteria now pass on rendered or operator evidence. **Screen-reader output (rows 21–24) is untested, and `AUDIT-P4.md` §3.1 names it as the criterion nothing in this repository can produce.** It is also the one most likely to hurt a real participant |
@@ -296,3 +296,25 @@ highest-value check in it is **row 22** — pressing *Start session* without con
 refusal is *spoken*. A refusal that is displayed but never announced leaves a screen-reader user
 stuck with no idea why nothing happened, on the consent gate, which is the one screen every
 participant must pass.
+
+### 2026-10-10 update: rows 11, 21, 23 and 24 pass
+
+The operator ran Narrator and the Windows *Night sky* contrast theme over a completed **logged** block. Correction:
+the RTLX form appears only after a *logged* block, not after practice, so the earlier walkthrough step was wrong.
+Rows 21 (consent gate), 23 (six RTLX scales) and 24 (trial prompts) **pass** with Narrator (not NVDA). Row 11 (slider
+track and thumb in forced colours) **passes**. **Now 28 of 31 pass, 0 fail.** Still open: row 4 partial (focus trapping)
+and browser 2.
+
+- **F-13 (new, minor):** in a window that is not maximised (~1200 px wide), the expanded experimenter panel (z 35) sits
+  over the questionnaire (z 34) and hides each slider's right end and its **high anchor**. On *Performance* that
+  anchor is "Failure", the reversed one. **Mitigation for the study:** run sessions with Chrome **maximised**, and
+  collapse the panel before handing over for ratings. Add this to the protocol's session checklist. A code fix (e.g.
+  the questionnaire avoiding the panel) can be decided after the pilot.
+
+### 2026-10-10 (later): row 4 and browser 2 pass
+
+Row 4 (no keyboard trap; the panel collapses and expands from the keyboard) **passes**. **Browser 2** (M-4.6) was
+repeated in **Microsoft Edge**: focus rings, consent, practice block and guide all behave as in Chrome. **NFR-06
+human half: all 29 checkable rows pass, 0 fail.** Rows 30 and 31 are NFR-07 questions, not NFR-06. The lead
+recommends moving VRM NFR-06 **partial → passed**, pending the student's OK (a VRM edit). Caveats to carry into
+the VRM row: the checker is not axe-core, Narrator substitutes for NVDA, and F-13 is a protocol mitigation.

@@ -1037,3 +1037,24 @@ Two bugs the student found in Gmail.
 - **Presentation example (selection context):** Wikipedia "Fitts's law". Select "ergonomics", hold on it, and
   the guide shows Define / Search this / Copy; flick D and Wiktionary opens. Do not use the Gmail screenshot
   (bank statement, account number).
+
+**2026-09-29:** 1.0.2 is live on the Chrome Web Store (the listing shows Version 1.0.2, updated 27 September
+2026). The Gmail scroll and label fixes are now public. The store screenshots still show the old per-word label
+wrapping, which is cosmetic and optional to retake.
+
+---
+
+# 2026-10-10 — NFR-06 passed
+
+The student ran the last human checks: rows 21, 23 and 24 with Narrator, row 11 in the *Night sky* contrast theme
+after a logged block, row 4 (no keyboard trap) and the browser-2 repeat in Microsoft Edge. **All 29 NFR-06 rows pass,
+0 fail.** With the student's approval, VRM NFR-06 moved **partial → passed**, carrying its caveats (the checker
+is not axe-core; Narrator, not NVDA). The VRM now reads **15 passed · 2 harness-only · 13 partial · 3 awaiting study
+data · 1 not met** (34 rows).
+
+- **Correction:** the RTLX form appears only after a *logged* block, not after practice.
+- **F-13 (for the pilot checklist):** in a non-maximised window, the experimenter panel covers the sliders' right
+  end and high anchor ("Failure" on Performance). Maximise Chrome and collapse the panel before ratings.
+- **Known extension limitation:** links drawn on a canvas (Google Sheets, Docs) are not seen as links. PRISM
+  treats them as page context.
+- **Next:** P4 (machine offline? consent freeze; room), then the pilot.
