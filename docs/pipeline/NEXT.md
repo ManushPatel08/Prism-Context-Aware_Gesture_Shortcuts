@@ -147,7 +147,7 @@ them. **No model-supplied citations.**
   approve the wording** first.
 - **Book the room** (not the slot times — those wait for the pilot's timing data).
 
-## ⬜ P5 — THE PILOT · *1 day* ⬅ still the gate
+## ⬜ P5 — THE PILOT · *1 day* ⬅ still the gate · run with `npm run session:pilot` (SESSION-QUICKSTART.md)
 
 `docs/protocol/PILOT-GUIDE.md`. 3–4 people who have not seen the prototype. **Nothing blocks it —
 consent contacts are filled.** Converts nine *partial* rows plus NFR-10's log half.

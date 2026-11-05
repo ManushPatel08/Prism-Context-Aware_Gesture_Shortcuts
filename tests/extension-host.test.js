@@ -91,6 +91,7 @@ import {
   sanitiseFileName,
   scrollContainerFor,
 } from '../src/extension/commands-bridge.js';
+import { createBindingLayer } from '../src/extension/bindings.js';
 import {
   ATTR_ARM_FIT,
   ATTR_PLATE_NUDGE,
@@ -373,6 +374,8 @@ function createHarness(options = {}) {
   const host = createGestureHost({
     doc: page.doc,
     win: page.win,
+    // W-T41: a test may run the extension's own vocabulary (bindings.js).
+    ...(options.trie ? { trie: options.trie } : {}),
     runCommand: (context, tokens, target) => bridge.execute(context, tokens, target),
     now: page.clock.now,
     setTimer: page.clock.setTimer,
@@ -2503,13 +2506,15 @@ function assertPointInside(harness, layer, point, name) {
 }
 
 for (const [edge, at, path, expected] of [
-  // U: start 48 px above the origin; its plate grows 52 px past the tip, so
-  // the tip may reach 8 + 52 = 60 px: 160 - 48 - 60 = 52 px of leg. (Nearer
-  // 150 px its clockwise spot would touch the U,R plate, and it takes the
-  // renderer's mirrored side instead — collision avoidance, tested below.)
-  ['top', { x: 400, y: 160 }, 'U', 52],
-  // D: the plate grows down from the tip: 900 - 8 - 52 - (750 + 48) = 42.
-  ['bottom', { x: 700, y: 750 }, 'D', 42],
+  // U (W-T41 rule B, its stem carries U,R): start 48 px above the origin; its
+  // plate sits 32 px beyond the tip and grows 52 px on, so the tip may reach
+  // 8 + 52 + 32 = 92 px: 190 - 48 - 92 = 50 px of leg — still clear of the
+  // U,R elbow at R1. (Nearer 150 px no leg fits beyond the tip and it is
+  // mirrored instead — collision avoidance, tested below.)
+  ['top', { x: 400, y: 190 }, 'U', 50],
+  // D (rule B, beside D,R): the plate sits 32 px below the tip and grows 52 px
+  // down: 900 - 8 - 52 - 32 - (710 + 48) = 50.
+  ['bottom', { x: 700, y: 710 }, 'D', 50],
   // L: the plate grows 200 px left of the tip: 300 - 48 - (8 + 200) = 44.
   ['left', { x: 300, y: 450 }, 'L', 44],
   // R: the plate grows 200 px right of the tip: 1440 - 8 - 200 - 1188 = 44.
@@ -2546,22 +2551,29 @@ for (const [edge, at, path, expected] of [
 
 test('W-T22 U,R near the top: the vertical leg shortens, the corner and plate translate with it', () => {
   const reference = referenceOf('U,R');
+  // W-T41 rule A: the plate continues the R elbow, centred on its line.
+  assert.deepEqual(reference.attach, {
+    dx: GUIDE_GEOMETRY.plateOffsetPx,
+    dy: 0,
+    transform: 'translate(0%, -50%)',
+  });
   const harness = createHarness();
-  const at = { x: 400, y: 100 };
+  const at = { x: 400, y: 120 };
   const layer = bloomAt(harness, at);
   const entry = entryOf(layer, 'U,R');
   const [up, right] = drawnLegs(entry);
   const [refUp, refRight] = reference.legs;
 
-  // The vertical leg: same start, pointing up, shortened so the corner is at
-  // the 8 px margin: 100 - 48 - 8 = 44.
+  // The vertical leg: same start, pointing up, shortened so the plate, centred
+  // on the elbow line, has its top on the 8 px margin: the corner may come up
+  // to 8 + 52 / 2 = 34 px, so 120 - 48 - 34 = 38.
   assert.equal(up.token, 'U');
   assert.equal(right.token, 'R');
   assert.deepEqual(up.start, refUp.start);
-  assert.equal(up.length, 44);
-  assert.equal(at.y + up.end.y, EDGE, 'the corner sits on the margin');
+  assert.equal(up.length, 38);
+  assert.equal(at.y + up.end.y, EDGE + GUIDE_GEOMETRY.plateHeightPx / 2, 'the plate top sits on the margin');
   const shift = refUp.length - up.length;
-  assert.equal(shift, 28);
+  assert.equal(shift, 34);
 
   // The horizontal leg keeps its direction and length, moved by the same 28 px.
   assert.equal(right.length, refRight.length);
@@ -2571,27 +2583,33 @@ test('W-T22 U,R near the top: the vertical leg shortens, the corner and plate tr
   // Joined: the corner is the start of the next leg, the plate is at the tip.
   assert.deepEqual(up.end, right.start);
   assert.deepEqual(plateToTip(entry), reference.attach);
-  assert.equal(entry.getAttribute(ATTR_ARM_FIT), '44,72');
+  assert.equal(entry.getAttribute(ATTR_ARM_FIT), '38,72');
   assertPointInside(harness, layer, right.end, 'U,R tip');
   assertAllInside(harness, layer, 'U,R top');
   harness.host.stop();
 });
 
 test('W-T22 D,R near the bottom: the vertical leg shortens, the corner and plate translate with it', () => {
-  // Low on the page the renderer itself already mirrors D,R's plate above its
-  // R leg (counter-clockwise), unfitted: that is the attachment to match.
+  // W-T41 rule A: beyond the R elbow's end, centred on its line — and 710 px
+  // down that still fits as drawn, so nothing is mirrored any more.
   const reference = referenceOf('D,R', { x: 700, y: 710 });
-  assert.equal(reference.attach.dy, -GUIDE_GEOMETRY.plateOffsetPx);
+  assert.deepEqual(reference.attach, {
+    dx: GUIDE_GEOMETRY.plateOffsetPx,
+    dy: 0,
+    transform: 'translate(0%, -50%)',
+  });
   const harness = createHarness();
-  // 810 px down, the full D leg would put the corner at 930: it may reach
-  // 900 - 8 = 892, so 892 - 810 - 48 = 34 px of D — exactly one token.
-  const at = { x: 700, y: 810 };
+  // 750 px down, the full D leg would put the corner at 870, and the plate
+  // hangs 26 px below it: the corner may reach 900 - 8 - 26 = 866, so
+  // 866 - 750 - 48 = 68 px of D. (Much lower, the plate would rise into R's
+  // plate below the R stem, and it falls back to the clamp instead.)
+  const at = { x: 700, y: 750 };
   const layer = bloomAt(harness, at);
   const entry = entryOf(layer, 'D,R');
   const [down, right] = drawnLegs(entry);
   assert.equal(down.token, 'D');
   assert.deepEqual(down.start, reference.legs[0].start);
-  assert.equal(down.length, ARM_MIN_LEG_PX);
+  assert.equal(down.length, 68);
   const shift = reference.legs[0].length - down.length;
   assert.equal(right.token, 'R');
   assert.equal(right.length, reference.legs[1].length, 'the later leg keeps its length');
@@ -2601,7 +2619,7 @@ test('W-T22 D,R near the bottom: the vertical leg shortens, the corner and plate
   });
   assert.deepEqual(down.end, right.start);
   assert.deepEqual(plateToTip(entry), reference.attach);
-  assert.equal(entry.getAttribute(ATTR_ARM_FIT), '34,72');
+  assert.equal(entry.getAttribute(ATTR_ARM_FIT), '68,72');
   for (const leg of [down, right]) assertPointInside(harness, layer, leg.end, `D,R ${leg.token}`);
   assertAllInside(harness, layer, 'D,R bottom');
   harness.host.stop();
@@ -2684,8 +2702,9 @@ test('W-T22 fitting is idempotent: a second pass rewrites nothing', () => {
   const harness = createHarness();
   const layer = bloomAt(harness, { x: 400, y: 150 });
   assert.ok(layer.children.some((entry) => entry.getAttribute(ATTR_ARM_FIT) !== null));
-  // At 150 px U's clockwise spot would touch U,R's plate by 2 px, so the fit
-  // takes the renderer's mirrored (counter-clockwise) side rather than overlap.
+  // At 150 px U cannot sit beyond its tip (W-T41 rule B) at any leg, so it is
+  // mirrored; its clockwise spot would touch U,R's plate by 2 px, so the fit
+  // takes the counter-clockwise side rather than overlap.
   assert.deepEqual(plateToTip(entryOf(layer, 'U')), {
     dx: -GUIDE_GEOMETRY.plateOffsetPx,
     dy: 0,
@@ -2695,6 +2714,250 @@ test('W-T22 fitting is idempotent: a second pass rewrites nothing', () => {
   const summary = fitGuideToViewport(layer, { width: 1440, height: 900 });
   assert.equal(summary.fitted, 0);
   assert.deepEqual(layer.children.map(serialise), before);
+  harness.host.stop();
+});
+
+/* ------------------------------------------------------------------ *
+ * W-T41. The fit uses the renderer's plate rules A, B and C
+ * ------------------------------------------------------------------ *
+ * The extension's page context has eight commands: the study's six plus
+ * D,L (reopen closed tab) and U,L (new incognito window), so both U and D
+ * carry an elbow on each side. Rects are the renderer's nominal 200 x 52.
+ */
+
+/** @returns {object} a harness on the extension's own vocabulary (W-T36) */
+function createExtensionHarness() {
+  return createHarness({ trie: createBindingLayer([]).trie });
+}
+
+/**
+ * @param {object} layer the layer
+ * @param {object} entry one of its entries
+ * @returns {object[]} its stems' client rects
+ */
+function stemRectsIn(layer, entry) {
+  const x = parseFloat(layer.style.left);
+  const y = parseFloat(layer.style.top);
+  return entry.children
+    .filter((child) => child.className === 'prism-guide__stem')
+    .map((stem) => {
+      const left = x + parseFloat(stem.style.left);
+      const top = y + parseFloat(stem.style.top);
+      return {
+        left,
+        top,
+        right: left + parseFloat(stem.style.width),
+        bottom: top + parseFloat(stem.style.height),
+      };
+    });
+}
+
+/**
+ * @param {object} a a rect
+ * @param {object} b a rect
+ * @returns {boolean} whether they share any area
+ */
+function rectsOverlap(a, b) {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+/**
+ * @param {object} layer the layer
+ * @returns {Map<string, object>} every plate's client rect by its entry's tokens
+ */
+function platesByTokens(layer) {
+  return new Map(
+    layer.children
+      .filter((node) => node.getAttribute('data-prism-tokens') !== null)
+      .map((node) => [node.getAttribute('data-prism-tokens'), plateRect(layer, platesIn(node)[0])]),
+  );
+}
+
+test('W-T41 (2) extension page (8 commands): symmetric, and no plate overlaps another plate or a stem', () => {
+  const harness = createExtensionHarness();
+  const at = { x: 720, y: 450 };
+  const layer = bloomAt(harness, at);
+  assert.equal(platesIn(layer).length, 8);
+  assert.ok(
+    platesIn(layer).every(
+      (plate) =>
+        plate.getAttribute(ATTR_PLATE_NUDGE) === null &&
+        plate.parentNode.getAttribute(ATTR_ARM_FIT) === null,
+    ),
+    'mid-screen, the fit touches nothing',
+  );
+  const rects = platesByTokens(layer);
+  assert.deepEqual([...rects.keys()].sort(), ['D', 'D,L', 'D,R', 'L', 'R', 'U', 'U,L', 'U,R']);
+  const local = (rect) => ({
+    left: rect.left - at.x,
+    top: rect.top - at.y,
+    right: rect.right - at.x,
+    bottom: rect.bottom - at.y,
+  });
+  const mirrorX = (rect) => ({ left: -rect.right, top: rect.top, right: -rect.left, bottom: rect.bottom });
+  const mirrorY = (rect) => ({ left: rect.left, top: -rect.bottom, right: rect.right, bottom: -rect.top });
+  const rotate = (rect) => mirrorX(mirrorY(rect));
+
+  // Rule B: U and D centred on the vertical axis, and each other's reflection.
+  for (const stem of ['U', 'D']) assert.deepEqual(local(rects.get(stem)), mirrorX(local(rects.get(stem))));
+  assert.deepEqual(local(rects.get('U')), mirrorY(local(rects.get('D'))));
+  // Rule A: each elbow plate is the other side's reflection.
+  assert.deepEqual(local(rects.get('U,L')), mirrorX(local(rects.get('U,R'))));
+  assert.deepEqual(local(rects.get('D,L')), mirrorX(local(rects.get('D,R'))));
+  assert.deepEqual(local(rects.get('U,R')), mirrorY(local(rects.get('D,R'))));
+  // Rule C: L and R keep the pinwheel, which is symmetric under a half-turn.
+  assert.deepEqual(local(rects.get('L')), rotate(local(rects.get('R'))));
+  // So is the whole guide.
+  const all = [...rects.values()].map(local);
+  for (const rect of all) {
+    assert.ok(
+      all.some((other) => JSON.stringify(other) === JSON.stringify(rotate(rect))),
+      `no plate answers ${JSON.stringify(rect)} under a half-turn`,
+    );
+  }
+
+  // No plate overlaps another plate, or any stem of any entry.
+  const stems = layer.children
+    .filter((node) => node.getAttribute('data-prism-tokens') !== null)
+    .flatMap((node) => stemRectsIn(layer, node));
+  assert.equal(stems.length, 12, 'four single stems and four two-leg elbows');
+  for (const [tokens, rect] of rects) {
+    for (const [other, otherRect] of rects) {
+      if (other !== tokens) assert.equal(rectsOverlap(rect, otherRect), false, `${tokens} overlaps ${other}`);
+    }
+    for (const stem of stems) assert.equal(rectsOverlap(rect, stem), false, `${tokens} overlaps a stem`);
+  }
+  harness.host.stop();
+});
+
+test('W-T41 (2) extension link: U, which now carries U,L, sits centred above its stem', () => {
+  const harness = createExtensionHarness();
+  harness.doc.documentElement.dispatch({
+    type: 'pointerdown',
+    target: harness.nodes.link,
+    button: SECONDARY_BUTTON,
+    buttons: 2,
+    pointerId: 21,
+    clientX: 720,
+    clientY: 450,
+  });
+  harness.clock.advance(250);
+  const layer = harness.host.guide.getLayer();
+  assert.equal(layer.getAttribute('data-prism-context'), 'link');
+  const rects = platesByTokens(layer);
+  const up = rects.get('U');
+  assert.equal((up.left + up.right) / 2, 720, 'centred on the U axis');
+  assert.ok(up.bottom <= 450 - GUIDE_GEOMETRY.armPx, 'beyond R1');
+  assert.ok(rects.get('U,L').right <= up.left, 'and not beside its elbow');
+  harness.host.stop();
+});
+
+test('W-T41 (4) prune after D: the D,R plate keeps its place on screen through the repaint and fit', () => {
+  for (const make of [createHarness, createExtensionHarness]) {
+    const harness = make();
+    const at = { x: 720, y: 450 };
+    const layer = bloomAt(harness, at);
+    const before = platesByTokens(layer).get('D,R');
+    harness.doc.documentElement.dispatch({
+      type: 'pointermove',
+      target: harness.nodes.paragraph,
+      buttons: 2,
+      pointerId: 21,
+      clientX: at.x,
+      clientY: at.y + 40,
+    });
+    assert.equal(harness.host.pruner.getPrefix().join(','), 'D');
+    assert.equal(harness.host.guide.getLayer(), layer, 'one layer per stroke');
+    const after = platesByTokens(layer);
+    assert.deepEqual(after.get('D,R'), before, 'D,R did not move');
+    assert.equal(entryOf(layer, 'R').getAttribute('data-prism-tokens'), 'D,R', 'it lost the consumed token');
+    harness.host.stop();
+  }
+});
+
+for (const [name, make, count] of [
+  ['study', createHarness, 6],
+  ['extension', createExtensionHarness, 8],
+]) {
+  for (const [edge, at] of [
+    ['top', { x: 640, y: 20 }],
+    ['bottom', { x: 640, y: 700 }],
+    ['left', { x: 20, y: 360 }],
+    ['right', { x: 1260, y: 360 }],
+    ['top-left', { x: 20, y: 20 }],
+    ['bottom-right', { x: 1260, y: 700 }],
+    ['top, 150 px down', { x: 640, y: 150 }],
+    ['left, 150 px in', { x: 150, y: 360 }],
+  ]) {
+    test(`W-T41 (5) 1280 x 720, ${name} page, press near the ${edge}: every plate inside`, () => {
+      const harness = make();
+      harness.win.innerWidth = 1280;
+      harness.win.innerHeight = 720;
+      const layer = bloomAt(harness, at);
+      assert.equal(layer.style.left, `${at.x}px`, 'the origin stays at the press point');
+      assert.equal(layer.style.top, `${at.y}px`);
+      assert.equal(platesIn(layer).length, count, 'no plate may be hidden');
+      assertAllInside(harness, layer, `${name} ${edge}`);
+      assert.deepEqual(harness.errors, []);
+      harness.host.stop();
+    });
+  }
+}
+
+test('W-T41 a shortened rule B arm re-attaches its plate beyond the new tip, clear of its elbows', () => {
+  const harness = createExtensionHarness();
+  harness.win.innerWidth = 1280;
+  harness.win.innerHeight = 720;
+  // 190 px down, U's plate (32 px beyond the tip, 52 px tall) fits once its
+  // leg is 50 px; the elbows still end at R1, 34 px below the plate.
+  const at = { x: 640, y: 190 };
+  const layer = bloomAt(harness, at);
+  const entry = entryOf(layer, 'U');
+  const [leg] = drawnLegs(entry);
+  assert.equal(leg.length, 50);
+  assert.deepEqual(plateToTip(entry), {
+    dx: 0,
+    dy: -GUIDE_GEOMETRY.plateOffsetPx,
+    transform: 'translate(-50%, -100%)',
+  });
+  const plate = plateRect(layer, platesIn(entry)[0]);
+  for (const elbow of ['U,L', 'U,R']) {
+    for (const stem of stemRectsIn(layer, entryOf(layer, elbow))) {
+      assert.equal(rectsOverlap(plate, stem), false, `U's plate is clear of ${elbow}`);
+    }
+  }
+  assertAllInside(harness, layer, 'U fitted');
+  // And the fit is idempotent with the new rules too.
+  const before = layer.children.map(serialise);
+  assert.equal(fitGuideToViewport(layer, { width: 1280, height: 720 }).fitted, 0);
+  assert.deepEqual(layer.children.map(serialise), before);
+  harness.host.stop();
+});
+
+test('W-T41 a shortened rule A elbow keeps its plate beyond its end; a rule C arm keeps the pinwheel', () => {
+  const harness = createExtensionHarness();
+  harness.win.innerWidth = 1280;
+  harness.win.innerHeight = 720;
+  // 980 px across, D,R's and U,R's plates would end at 980 + 304 > 1272:
+  // the R elbow shortens to 60 px and the plate stays beyond it, centred on
+  // its line. R's own plate, 200 px right of its tip, needs a 44 px leg.
+  const at = { x: 980, y: 360 };
+  const layer = bloomAt(harness, at);
+  for (const path of ['U,R', 'D,R']) {
+    const entry = entryOf(layer, path);
+    const [, right] = drawnLegs(entry);
+    assert.equal(right.length, 60, `${path}'s elbow is shortened`);
+    assert.deepEqual(plateToTip(entry), {
+      dx: GUIDE_GEOMETRY.plateOffsetPx,
+      dy: 0,
+      transform: 'translate(0%, -50%)',
+    });
+  }
+  // R has no elbow of its own (rule C): shortened, it keeps the pinwheel.
+  const r = entryOf(layer, 'R');
+  assert.equal(drawnLegs(r)[0].length, 44);
+  assert.deepEqual(plateToTip(r), { dx: 0, dy: GUIDE_GEOMETRY.plateOffsetPx, transform: 'translate(0%, 0%)' });
+  assertAllInside(harness, layer, 'right elbows');
   harness.host.stop();
 });
 

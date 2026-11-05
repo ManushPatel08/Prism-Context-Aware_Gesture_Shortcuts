@@ -522,3 +522,23 @@ files, close the study tab or navigate out mid-trial. The builders were barred f
 
 **Consequence:** FR-21's 2026-09-22 browser evidence describes the earlier build. `EXT-RETEST.md` must pass
 before submission.
+
+---
+
+## 2026-11-05 — Guide plate placement brought into line with LOFI §2.3 (W-T41)
+
+**Reported by the student:** in the page-context guide, a single-stroke plate sits beside the sibling elbow
+("U Scroll to top" next to the U,R branch; in the extension, "D Scroll to bottom" next to D,L), so it isn't
+clear which label belongs to which path.
+
+**Ruling:** a defect against the baselined design, not a new design. LOFI-LAYOUT §2.3's page-context diagram
+already shows single-stroke plates centred beyond their stem and elbow plates beyond the elbow's end. The
+implementation applied §2.2 rule 3's pinwheel offset everywhere. The rules are now:
+- **(A)** an elbow plate continues in the elbow's direction, beyond its end;
+- **(B)** a stem that carries elbows has its plate centred on the axis beyond the stem end;
+- **(C)** a stem without elbows keeps the pinwheel offset.
+
+**Why the study testbed may change:** the pilot hasn't run. The change is placement only (no colour, size,
+timing or threshold), and it makes the code match its own baselined design, the same precedent as W-T31
+(plate width). A guide that misleads about which label is which would depress the guide-on conditions for a
+reason unrelated to the technique. No VRM row changes. FR-11 and FR-12 evidence is re-run by W-T41's tests.

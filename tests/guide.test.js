@@ -76,10 +76,15 @@ import {
   GUIDE_VISIBLE,
   HIDE_ABANDONED,
   HIDE_RELEASE,
+  PLATE_BEYOND,
+  PLATE_CCW,
+  PLATE_CW,
   RELEASE_LABEL,
   createGuideRenderer,
   isReturnToOrigin,
   layoutGuide,
+  plateAttachment,
+  plateSideFor,
 } from '../src/testbed/guide.js';
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -891,6 +896,250 @@ test('plates pinwheel clockwise unless an edge forces the mirror (LOFI §2.2 rul
   assert.equal(byCommand.get('open-in-background-tab').plate.clamped, true);
   assert.equal(byCommand.get('open-in-new-window').plate.side, 'cw');
   assert.equal(byCommand.get('bookmark-link').plate.side, 'cw');
+});
+
+/* ------------------------------------------------------------------ *
+ * 8b — W-T41: plate placement rules A, B and C (LOFI §2.2 rule 3, §2.3)
+ * ------------------------------------------------------------------ *
+ * A: an elbow's plate sits beyond the elbow's end, centred on its line.
+ * B: a single stroke whose stem carries elbows sits beyond the stem's end,
+ *    centred on the axis. C: a stem without elbows keeps the pinwheel.
+ * Boxes are the renderer's nominal 200 x 52, from the stroke origin.
+ */
+
+/**
+ * @param {object} plate a layout entry's plate
+ * @returns {{left: number, top: number, right: number, bottom: number}} its nominal box
+ */
+function nominalBox(plate) {
+  const left = plate.x + plate.translateX * GUIDE_GEOMETRY.plateWidthPx;
+  const top = plate.y + plate.translateY * GUIDE_GEOMETRY.plateHeightPx;
+  return {
+    left,
+    top,
+    right: left + GUIDE_GEOMETRY.plateWidthPx,
+    bottom: top + GUIDE_GEOMETRY.plateHeightPx,
+  };
+}
+
+/**
+ * @param {object} model a layout model
+ * @returns {Map<string, object>} its entries by their whole token sequence
+ */
+function byTokens(model) {
+  return new Map(model.entries.map((entry) => [entry.tokens.join(','), entry]));
+}
+
+/**
+ * The pinwheel spot of a first-token arm (rule C), as it has been since
+ * Phase 4: `plateOffsetPx` clockwise of the R1 tip, growing outward.
+ */
+const PINWHEEL = Object.freeze({
+  U: Object.freeze({ x: 32, y: -120, translateX: 0, translateY: -1 }),
+  R: Object.freeze({ x: 120, y: 32, translateX: 0, translateY: 0 }),
+  D: Object.freeze({ x: -32, y: 120, translateX: -1, translateY: 0 }),
+  L: Object.freeze({ x: -120, y: -32, translateX: -1, translateY: -1 }),
+});
+
+test('W-T41 plateSideFor: an elbow (A) and a stem with elbows (B) sit beyond; a bare stem (C) pinwheels', () => {
+  const page = [['D'], ['D', 'R'], ['U'], ['U', 'R'], ['L'], ['R']];
+  assert.equal(plateSideFor(['D', 'R'], page), PLATE_BEYOND, 'rule A');
+  assert.equal(plateSideFor(['U', 'R'], page), PLATE_BEYOND, 'rule A');
+  assert.equal(plateSideFor(['U'], page), PLATE_BEYOND, 'rule B: U carries U,R');
+  assert.equal(plateSideFor(['D'], page), PLATE_BEYOND, 'rule B: D carries D,R');
+  assert.equal(plateSideFor(['L'], page), PLATE_CW, 'rule C');
+  assert.equal(plateSideFor(['R'], page), PLATE_CW, 'rule C: R begins no elbow, it ends two');
+  assert.equal(plateSideFor(['U'], [['U'], ['D'], ['L'], ['R']]), PLATE_CW, 'the link column has no elbows');
+  assert.equal(plateSideFor(['U']), PLATE_CW, 'no siblings, no elbows');
+  assert.equal(plateSideFor(['D', 'R']), PLATE_BEYOND, 'an elbow is an elbow on its own');
+  assert.throws(() => plateSideFor('U'), /tokens/);
+});
+
+test('W-T41 plateAttachment: beyond is centred on the line past the tip; the pinwheel is unchanged', () => {
+  const size = { width: 200, height: 52 };
+  const up = plateAttachment({ x: 0, y: -120 }, { x: 0, y: -1 }, PLATE_BEYOND, size, 32);
+  assert.deepEqual(up, {
+    x: 0,
+    y: -152,
+    translateX: -0.5,
+    translateY: -1,
+    box: { left: -100, top: -204, width: 200, height: 52 },
+  });
+  const left = plateAttachment({ x: -72, y: 120 }, { x: -1, y: 0 }, PLATE_BEYOND, size, 32);
+  assert.deepEqual(left.box, { left: -304, top: 94, width: 200, height: 52 });
+  // Pulled back along its own line, still centred on it.
+  const pulled = plateAttachment({ x: 72, y: 120 }, { x: 1, y: 0 }, PLATE_BEYOND, size, 32, 40);
+  assert.deepEqual([pulled.x, pulled.y, pulled.translateX, pulled.translateY], [64, 120, 0, -0.5]);
+  // Rule C and its mirror, exactly the Phase 4 pinwheel.
+  const cw = plateAttachment({ x: 0, y: -120 }, { x: 0, y: -1 }, PLATE_CW, size, 32);
+  assert.deepEqual([cw.x, cw.y, cw.translateX, cw.translateY], [32, -120, 0, -1]);
+  const ccw = plateAttachment({ x: 0, y: -120 }, { x: 0, y: -1 }, PLATE_CCW, size, 32);
+  assert.deepEqual([ccw.x, ccw.y, ccw.translateX, ccw.translateY], [-32, -120, -1, -1]);
+});
+
+test('W-T41 (1) study page: U and D centred beyond R1, U,R and D,R right of their elbow ends, L and R unchanged', () => {
+  const model = layoutGuide({ entries: createVocabularyTrie().reachableFrom('page', []), anchor: ORIGIN });
+  const entries = byTokens(model);
+  const { armPx, segmentPx, plateOffsetPx, plateHeightPx } = GUIDE_GEOMETRY;
+  for (const entry of model.entries) {
+    assert.equal(entry.plate.clamped, false, `${entry.command} is on its own spot`);
+  }
+
+  // Rule B: centred on the axis, beyond the stem's end — past R1.
+  for (const [token, sign] of [
+    ['U', -1],
+    ['D', 1],
+  ]) {
+    const { plate } = entries.get(token);
+    const box = nominalBox(plate);
+    assert.equal(plate.side, PLATE_BEYOND, `${token} sits beyond its stem`);
+    assert.equal(plate.x, 0, `${token} anchor is on the axis`);
+    assert.equal((box.left + box.right) / 2, 0, `${token} box is centred on the axis`);
+    assert.equal(plate.y, sign * (armPx + plateOffsetPx));
+    const near = sign < 0 ? -box.bottom : box.top;
+    assert.ok(near > armPx, `${token} plate starts past R1 (${near} px)`);
+  }
+
+  // Rule A: right of the elbow's end, centred on the elbow line.
+  for (const [tokens, sign] of [
+    ['U,R', -1],
+    ['D,R', 1],
+  ]) {
+    const { plate } = entries.get(tokens);
+    const box = nominalBox(plate);
+    assert.equal(plate.side, PLATE_BEYOND);
+    assert.equal(box.left, segmentPx + plateOffsetPx, `${tokens} plate is right of the elbow end`);
+    assert.equal((box.top + box.bottom) / 2, sign * armPx, `${tokens} plate is centred on the elbow line`);
+    assert.equal(box.bottom - box.top, plateHeightPx);
+  }
+
+  // Rule C: L and R pinwheel exactly as before.
+  for (const token of ['L', 'R']) {
+    const { plate } = entries.get(token);
+    assert.equal(plate.side, PLATE_CW);
+    assert.deepEqual(
+      { x: plate.x, y: plate.y, translateX: plate.translateX, translateY: plate.translateY },
+      PINWHEEL[token],
+    );
+  }
+
+  // No single-stroke plate sits beside a sibling elbow's plate: no two plates
+  // overlap at all, and U / D share no column with the elbow plates.
+  const boxes = model.entries.map((entry) => [entry.command, nominalBox(entry.plate)]);
+  for (const [a, boxA] of boxes) {
+    for (const [b, boxB] of boxes) {
+      if (a === b) continue;
+      const apart =
+        boxA.right <= boxB.left ||
+        boxB.right <= boxA.left ||
+        boxA.bottom <= boxB.top ||
+        boxB.bottom <= boxA.top;
+      assert.ok(apart, `${a} overlaps ${b}`);
+    }
+  }
+  for (const stem of ['U', 'D']) {
+    const box = nominalBox(entries.get(stem).plate);
+    for (const elbow of ['U,R', 'D,R']) {
+      assert.ok(box.right <= nominalBox(entries.get(elbow).plate).left, `${stem} is not beside ${elbow}`);
+    }
+  }
+});
+
+test('W-T41 (1) the painted U plate is centred above its stem, the elbow plate centred on its line', () => {
+  const { guide, clock, doc } = createHarness();
+  guide.beginStroke({ context: 'page', origin: ORIGIN });
+  clock.advance(DEFAULT_DWELL_MS);
+  const layer = doc.body.children[0];
+  const plateOf = (tokens) =>
+    childrenOf(layer, CLASS_ENTRY)
+      .find((node) => node.getAttribute('data-prism-tokens') === tokens)
+      .children.find((child) => child.className === CLASS_PLATE);
+  assert.equal(plateOf('U').style.transform, 'translate(-50%, -100%)');
+  assert.equal(plateOf('U').style.left, '0px');
+  assert.equal(plateOf('D').style.transform, 'translate(-50%, 0%)');
+  assert.equal(plateOf('U,R').style.transform, 'translate(0%, -50%)');
+  assert.equal(
+    plateOf('D,R').style.left,
+    `${GUIDE_GEOMETRY.segmentPx + GUIDE_GEOMETRY.plateOffsetPx}px`,
+  );
+  assert.equal(plateOf('D,R').style.top, `${GUIDE_GEOMETRY.armPx}px`);
+  assert.equal(plateOf('L').style.transform, 'translate(-100%, -100%)', 'rule C is untouched');
+  guide.endStroke();
+});
+
+test('W-T41 (3) link, image and selection: every plate keeps its pinwheel spot', () => {
+  const trie = createVocabularyTrie();
+  for (const context of ['link', 'image', 'selection']) {
+    const model = layoutGuide({ entries: trie.reachableFrom(context, []), anchor: ORIGIN });
+    assert.ok(model.entries.length > 0);
+    for (const entry of model.entries) {
+      const { plate } = entry;
+      assert.equal(entry.tokens.length, 1, `${context} has no elbows in the study vocabulary`);
+      assert.equal(plate.side, PLATE_CW, `${context} ${entry.command}`);
+      assert.equal(plate.clamped, false);
+      assert.deepEqual(
+        { x: plate.x, y: plate.y, translateX: plate.translateX, translateY: plate.translateY },
+        PINWHEEL[entry.tokens[0]],
+        `${context} ${entry.command}`,
+      );
+    }
+  }
+});
+
+test('W-T41 (4) prune after D: the D,R plate keeps its position (FR-12)', () => {
+  const trie = createVocabularyTrie();
+  const nearRight = { left: 0, top: 0, right: ORIGIN.x + 260, bottom: 900 };
+  for (const bounds of [null, nearRight]) {
+    const bloom = layoutGuide({ entries: trie.reachableFrom('page', []), anchor: ORIGIN, bounds });
+    const afterD = layoutGuide({
+      entries: trie.reachableFrom('page', ['D']),
+      prefix: ['D'],
+      anchor: ORIGIN,
+      bounds,
+    });
+    const before = byTokens(bloom).get('D,R');
+    const after = byTokens(afterD).get('D,R');
+    assert.deepEqual(after.path, ['R'], 'it lost the consumed token');
+    assert.deepEqual(after.plate, before.plate, `the plate stayed put (${bounds === null ? 'unbounded' : 'near the right edge'})`);
+    assert.equal(after.plate.side, PLATE_BEYOND);
+  }
+  // With the right edge 260 px away the plate is pulled back along its own
+  // line — not mirrored — and that pull survives the prune too.
+  const near = layoutGuide({ entries: trie.reachableFrom('page', []), anchor: ORIGIN, bounds: nearRight });
+  const pulled = byTokens(near).get('D,R').plate;
+  assert.equal(pulled.side, PLATE_BEYOND);
+  assert.equal(pulled.pulled, true);
+  assert.equal(pulled.y, GUIDE_GEOMETRY.armPx, 'still centred on the elbow line');
+  assert.equal(nominalBox(pulled).right, 260, 'pulled just far enough');
+});
+
+test('W-T41 (5) at 1280 x 720 the fallbacks keep every plate inside, at press points near each edge', () => {
+  const trie = createVocabularyTrie();
+  const bounds = { left: 0, top: 0, right: 1280, bottom: 720 };
+  let pulledBeyond = 0;
+  let mirroredBeyond = 0;
+  for (const [edge, anchor] of [
+    ['top', { x: 640, y: 110 }],
+    ['bottom', { x: 640, y: 610 }],
+    ['left', { x: 260, y: 360 }],
+    ['right', { x: 1020, y: 360 }],
+  ]) {
+    for (const context of ['page', 'link', 'image', 'selection']) {
+      const model = layoutGuide({ entries: trie.reachableFrom(context, []), anchor, bounds });
+      const sequences = model.entries.map((entry) => entry.tokens);
+      for (const entry of model.entries) {
+        const box = nominalBox(entry.plate);
+        const name = `${edge} ${context} ${entry.command}`;
+        assert.ok(anchor.x + box.left >= 0 && anchor.x + box.right <= 1280, `${name}: x`);
+        assert.ok(anchor.y + box.top >= 0 && anchor.y + box.bottom <= 720, `${name}: y`);
+        if (plateSideFor(entry.tokens, sequences) !== PLATE_BEYOND) continue;
+        if (entry.plate.side === PLATE_BEYOND && entry.plate.pulled) pulledBeyond += 1;
+        if (entry.plate.side !== PLATE_BEYOND) mirroredBeyond += 1;
+      }
+    }
+  }
+  assert.ok(pulledBeyond > 0, 'some rule A plate was pulled inward along its own line');
+  assert.ok(mirroredBeyond > 0, 'and some rule A/B plate had to be mirrored');
 });
 
 test('layoutGuide is pure and refuses a token it cannot draw', () => {

@@ -1058,3 +1058,49 @@ data · 1 not met** (34 rows).
 - **Known extension limitation:** links drawn on a canvas (Google Sheets, Docs) are not seen as links. PRISM
   treats them as page context.
 - **Next:** P4 (machine offline? consent freeze; room), then the pilot.
+
+---
+
+# 2026-11-05 — extension 1.1.0, session launcher, live-site harness, talk deck draft
+
+**Phase:** still Phase 4 to 5. The pilot is the gate and hasn't run. This section covers extension work, study
+tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
+
+**Done (all verified; 982 tests; replay 0 diverged; privacy and a11y clean; src/engine unchanged):**
+- **More sites (W-T33/34/39/40):**
+  - capture-phase listeners from `document_start`; a closed shadow-root guide with its CSS inlined;
+  - shadow-DOM links and images, images under overlays, text-box selections (never password fields);
+  - sub-frames ≥ 200×150; re-injection into already-open tabs (`scripting`);
+  - Back/Forward from frames go to the tab; early pointer capture plus a frame shield, so strokes over
+    iframes survive.
+- **1.1.0 commands (W-T36):** page D,L Reopen closed tab (`sessions`), page U,L New incognito window, link U,L
+  Open in incognito window. 19 commands in the extension; the study keeps its 16.
+- **Settings (W-T38):** trackpad mode (Alt + left-drag), sensitivity (10/34 or 20/60 px), and turning PRISM off
+  on listed sites.
+- **Guide labels (W-T41, also in the study testbed):** plates now sit at the end of their own path (LOFI §2.3).
+  See DECISIONS 2026-11-05. **W-T31** (plate width) is in the same pre-pilot conformance category.
+- **Live harness (W-T37):** `npm run e2e:sites` loads `src/` into a throwaway Chrome and gestures on 12 public
+  sites. Every check passes except YouTube's scroll (n/a), Medium's sign-up wall and Reddit's bot check, which
+  it never touches.
+- **Session launcher (W-T35):** `npm run session:pilot|study|smoke`. Exports go straight to the git-ignored
+  `data/`, are renamed by content, checked and logged anonymously. See `docs/pipeline/SESSION-QUICKSTART.md`.
+- **Talk:** `presentation/PRISM-talk.pptx`, 3 slides with timed notes. Every result is a magenta placeholder.
+  Also `docs/pipeline/KLM-ESTIMATE.md` (right-click menu ≈ 2.85 s predicted; PRISM = 1.55 s + F, with F from
+  the pilot) and `docs/pipeline/DEMO-SHOTLIST.md`.
+- **Store:** `dist/prism-extension-1.1.0.zip` packed. New 1280×800 screenshots in `store-assets/new/`.
+  `PRIVACY.md` and `STORE-LISTING.md` updated, including justifications for `sessions` and `scripting`.
+
+**Student to do:**
+- **Upload 1.1.0** and paste the two new permission justifications.
+- **Replace the screenshots.**
+- **Approve publishing the updated policy** to the public `Prism-privacy_policy` repo at upload time.
+- **Retest on Windows:** the trackpad-mode Alt release must not focus Chrome's menu.
+- **Recruit for the pilot.**
+
+**Known limitations:**
+- MDN showed rare one-off misses in the harness ("button-lost"); the cause wasn't found and they don't
+  reproduce.
+- macOS/Linux right-drag is untested (Alt-drag is the workaround).
+- Canvas apps (Docs, Sheets) and Chrome's own pages are unreachable.
+- The deck's build tools (`presentation/build/node_modules`) were installed locally by the deck builder and are
+  git-ignored. They aren't part of the product (NFR-09 still holds for `src/`).

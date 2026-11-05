@@ -88,8 +88,21 @@
  *   R0 dead zone 48 px — nothing is painted inside it, so the press target
  *   stays visible and the first token (34 px) fires before the cursor reaches
  *   any ink. C corridor 24 px — plates stay clear of every axis. R1 arm 120 px.
- *   Plate perpendicular offset 32 px, plates pinwheel clockwise (U → right,
- *   R → below, D → left, L → above) and extend outward, away from the origin.
+ *   Plates sit 32 px from their own line (`plateOffsetPx`), by one of three
+ *   rules (W-T41, LOFI §2.2 rule 3 and the §2.3 page diagram; `plateSideFor`):
+ *
+ *     A  a depth-2 (or deeper) entry — an elbow: the plate sits beyond the
+ *        elbow's end, continuing in the elbow's own direction, centred on the
+ *        elbow line. D,R's plate is right of the D,R elbow end, at its height.
+ *     B  a single stroke whose stem also carries elbows: the plate sits beyond
+ *        the stem's end, centred on the axis, past R1 and clear of the elbows.
+ *        "Scroll to top" goes directly above the U stem, not beside U,R.
+ *     C  a single stroke on a stem with no elbows: the pinwheel, clockwise of
+ *        its own arm (U → right, R → below, D → left, L → above).
+ *
+ *   A and B are one geometry (`PLATE_BEYOND`); C is `PLATE_CW`. `plateAttachment`
+ *   is the attachment itself, shared with the extension's viewport fit so the
+ *   two can never disagree about where a plate belongs on its arm.
  *
  * DOM BY INJECTION. The document, the parent element, the clock and the timer
  * both arrive through options; no global `document`, `window` or `setTimeout`
@@ -174,6 +187,21 @@ export const DIRECTION_VECTORS = Object.freeze({
 
 /** What the plate of a command bound to the current node reads (LOFI §2.3). */
 export const RELEASE_LABEL = 'release now';
+
+// --- plate attachment (W-T41; LOFI §2.2 rule 3, §2.3, §2.5) -----------------
+
+/**
+ * Rules A and B: the plate continues the line it belongs to. It sits
+ * `plateOffsetPx` beyond the end of its last segment, in that segment's own
+ * direction, centred on the segment's line.
+ */
+export const PLATE_BEYOND = 'beyond';
+
+/** Rule C: the pinwheel, a quarter-turn clockwise of the plate's own arm. */
+export const PLATE_CW = 'cw';
+
+/** The §2.5 mirror: counter-clockwise of the plate's own arm. */
+export const PLATE_CCW = 'ccw';
 
 // --- lifecycle --------------------------------------------------------------
 
@@ -381,35 +409,171 @@ function placeAt(point, grow, geom) {
 }
 
 /**
- * Choose the plate placement for one arm (LOFI §2.2 rule 3, §2.5).
+ * Which rule attaches an entry's plate to its arm (W-T41; LOFI §2.2 rule 3 and
+ * the §2.3 page diagram). Pure, and shared with the extension's viewport fit.
  *
- * Preference order: clockwise of its own arm; mirrored counter-clockwise if
- * that would cross the drawable edge; then either side pulled inward along the
- * arm, down to `minArmPx`. Corridors and the dead zone are never sacrificed to
- * fit a plate — the plate moves, the geometry does not. If nothing fits, the
- * least-overflowing candidate wins, deterministically.
+ *   - Rule A: a depth-2 (or deeper) entry is an elbow, and its plate continues
+ *     the elbow: `PLATE_BEYOND`.
+ *   - Rule B: a single stroke whose stem also carries an elbow — some other
+ *     entry in the same guide extends its tokens — would otherwise sit beside
+ *     that elbow, so its plate continues the stem instead: `PLATE_BEYOND`.
+ *   - Rule C: a single stroke on a stem with no elbows keeps the pinwheel:
+ *     `PLATE_CW`.
+ *
+ * The answer is the same at every prefix the entry survives (FR-12): an entry
+ * that extends this one shares every token this one has, so it survives any
+ * prune this one survives. A pruned survivor therefore keeps its rule, and
+ * with it its place.
+ *
+ * @param {ReadonlyArray<string>} tokens the entry's whole token sequence, from
+ *   the root of the context's trie
+ * @param {ReadonlyArray<ReadonlyArray<string>>} [siblings=[]] the whole token
+ *   sequence of every entry in the same guide (the entry itself may be among them)
+ * @returns {string} `PLATE_BEYOND` or `PLATE_CW`
+ */
+export function plateSideFor(tokens, siblings = []) {
+  const own = requireTokens(tokens, 'plateSideFor: tokens');
+  if (own.length >= 2) return PLATE_BEYOND;
+  const others = Array.isArray(siblings) ? siblings : [];
+  return others.some((other) => extendsTokens(other, own)) ? PLATE_BEYOND : PLATE_CW;
+}
+
+/**
+ * @param {unknown} other a candidate token sequence
+ * @param {ReadonlyArray<string>} tokens an entry's token sequence
+ * @returns {boolean} whether `other` runs on past the end of `tokens` — an
+ *   elbow leaving `tokens`' tip
+ */
+function extendsTokens(other, tokens) {
+  return (
+    Array.isArray(other) &&
+    other.length > tokens.length &&
+    tokens.every((token, index) => other[index] === token)
+  );
+}
+
+/**
+ * Attach a plate of the given size to the end of its arm. Pure, layer-local
+ * px, and shared with the extension's viewport fit (one source of truth).
+ *
+ *   - `PLATE_BEYOND` (rules A, B): the anchor sits `offsetPx` past the tip
+ *     along the last segment's direction. The box grows on in that direction
+ *     and is centred across it (`translate` -50% on the perpendicular axis).
+ *   - `PLATE_CW` / `PLATE_CCW` (rule C and the §2.5 mirror): the anchor sits
+ *     `offsetPx` to that side of the tip, and the box grows outward along
+ *     direction + perpendicular, so its corner nearest the origin is on the
+ *     anchor and it stays clear of the corridors (LOFI §2.2 rule 2).
+ *
+ * `pulledPx` moves the plate back along its own line, toward the origin
+ * (LOFI §2.5's pull-inward fallback).
+ *
+ * @param {{x: number, y: number}} tip the end of the arm's last segment
+ * @param {{x: number, y: number}} direction that segment's unit vector
+ * @param {string} side `PLATE_BEYOND`, `PLATE_CW` or `PLATE_CCW`
+ * @param {{width: number, height: number}} size the plate box
+ * @param {number} offsetPx the plate's distance from its own line
+ * @param {number} [pulledPx=0] how far it is pulled back along its line
+ * @returns {{x: number, y: number, translateX: number, translateY: number, box: object}}
+ *   the anchor, the `translate` fractions, and the box they make
+ */
+export function plateAttachment(tip, direction, side, size, offsetPx, pulledPx = 0) {
+  let x;
+  let y;
+  let translateX;
+  let translateY;
+  if (side === PLATE_BEYOND) {
+    const out = offsetPx - pulledPx;
+    x = tip.x + direction.x * out;
+    y = tip.y + direction.y * out;
+    // Along the line the box grows on, away from the tip; across it, centred.
+    translateX = direction.x < 0 ? -1 : direction.x > 0 ? 0 : -0.5;
+    translateY = direction.y < 0 ? -1 : direction.y > 0 ? 0 : -0.5;
+  } else {
+    const perp = side === PLATE_CCW ? perpCcw(direction) : perpCw(direction);
+    x = tip.x - direction.x * pulledPx + perp.x * offsetPx;
+    y = tip.y - direction.y * pulledPx + perp.y * offsetPx;
+    translateX = direction.x + perp.x < 0 ? -1 : 0;
+    translateY = direction.y + perp.y < 0 ? -1 : 0;
+  }
+  return {
+    x,
+    y,
+    translateX,
+    translateY,
+    box: {
+      left: x + translateX * size.width,
+      top: y + translateY * size.height,
+      width: size.width,
+      height: size.height,
+    },
+  };
+}
+
+/**
+ * How far a box crosses the bounds on the edge it is heading for — the one
+ * side a pull back along `direction` can cure.
+ *
+ * @param {{left: number, top: number, width: number, height: number}} box the plate
+ * @param {{x: number, y: number}} direction its line's direction
+ * @param {{left: number, top: number, right: number, bottom: number} | null} bounds local bounds
+ * @returns {number} px over that edge, or 0
+ */
+function leadingOverflow(box, direction, bounds) {
+  if (bounds === null) return 0;
+  if (direction.x > 0) return Math.max(0, box.left + box.width - bounds.right);
+  if (direction.x < 0) return Math.max(0, bounds.left - box.left);
+  if (direction.y > 0) return Math.max(0, box.top + box.height - bounds.bottom);
+  return Math.max(0, bounds.top - box.top);
+}
+
+/**
+ * Choose the plate placement for one arm (LOFI §2.2 rule 3, §2.3, §2.5).
+ *
+ * Rule C (`PLATE_CW`), unchanged: clockwise of its own arm; mirrored
+ * counter-clockwise if that would cross the drawable edge; then either side
+ * pulled inward along the arm, down to `minArmPx`.
+ *
+ * Rules A and B (`PLATE_BEYOND`): beyond the end of the line; then pulled back
+ * along that same line by just what the edge needs, up to `beyondPullPx`; only
+ * then mirrored, by rule C's four candidates. Corridors and the dead zone are
+ * never sacrificed to fit a plate — the plate moves, the geometry does not.
+ * If nothing fits, the least-overflowing candidate wins, deterministically.
  *
  * @param {{direction: {x: number, y: number}, end: {x: number, y: number}, length: number}} segment
  *   the last drawn segment of the entry
+ * @param {string} side the entry's rule, from `plateSideFor`
  * @param {Record<string, number>} geom the geometry in force
  * @param {{left: number, top: number, right: number, bottom: number} | null} bounds local bounds
+ * @param {number} beyondPullPx how far a `PLATE_BEYOND` plate may be pulled back
  * @returns {object} the chosen placement, with `side` and `pulled`
  */
-function choosePlate(segment, geom, bounds) {
+function choosePlate(segment, side, geom, bounds, beyondPullPx) {
+  const size = { width: geom.plateWidthPx, height: geom.plateHeightPx };
+  const offset = geom.plateOffsetPx;
+  /** @type {object[]} */
+  const candidates = [];
+  if (side === PLATE_BEYOND) {
+    const beyond = plateAttachment(segment.end, segment.direction, PLATE_BEYOND, size, offset);
+    candidates.push({ ...beyond, side: PLATE_BEYOND, pulled: false });
+    const pulled = Math.min(leadingOverflow(beyond.box, segment.direction, bounds), beyondPullPx);
+    if (pulled > 0) {
+      candidates.push({
+        ...plateAttachment(segment.end, segment.direction, PLATE_BEYOND, size, offset, pulled),
+        side: PLATE_BEYOND,
+        pulled: true,
+      });
+    }
+  }
   // Pulling in shortens the arm but never below 8 px of drawn stem, which for
   // a first arm leaves the plate at `minArmPx` from the origin (LOFI §2.5).
   const pull = Math.max(0, segment.length - 8);
-  /** @type {object[]} */
-  const candidates = [];
   for (const pulled of [0, pull]) {
-    for (const side of ['cw', 'ccw']) {
-      const perp = side === 'cw' ? perpCw(segment.direction) : perpCcw(segment.direction);
-      const point = {
-        x: segment.end.x - segment.direction.x * pulled + perp.x * geom.plateOffsetPx,
-        y: segment.end.y - segment.direction.y * pulled + perp.y * geom.plateOffsetPx,
-      };
-      const grow = { x: segment.direction.x + perp.x, y: segment.direction.y + perp.y };
-      candidates.push({ ...placeAt(point, grow, geom), side, pulled: pulled > 0 });
+    for (const mirror of [PLATE_CW, PLATE_CCW]) {
+      candidates.push({
+        ...plateAttachment(segment.end, segment.direction, mirror, size, offset, pulled),
+        side: mirror,
+        pulled: pulled > 0,
+      });
     }
   }
   let best = candidates[0];
@@ -553,13 +717,37 @@ export function layoutGuide(options = {}) {
           bottom: clientBounds.bottom - anchor.y,
         };
 
-  const entries = source.map((entry) => {
+  const sequences = source.map((entry) => {
     const path = requireTokens(entry.path ?? [], 'layoutGuide: entry path');
     const tokens = requireTokens(entry.tokens ?? [...prefix, ...path], 'layoutGuide: entry tokens');
+    return { path, tokens };
+  });
+  const allTokens = sequences.map((sequence) => sequence.tokens);
+
+  const entries = source.map((entry, index) => {
+    const { path, tokens } = sequences[index];
     const segments = polylineOf(tokens, geom);
     const remaining = segments.slice(prefix.length);
     const last = remaining[remaining.length - 1] ?? null;
-    const plate = last === null ? chooseReleasePlate(geom, bounds) : choosePlate(last, geom, bounds);
+    // W-T41: rule A, B or C, decided by the whole guide's vocabulary.
+    const side = last === null ? null : plateSideFor(tokens, allTokens);
+    // How far a rule A/B plate may come back along its line (LOFI §2.5). An
+    // elbow (A) keeps the plate out of its parent's corridor; a stem with
+    // elbows (B) keeps it clear of the elbows that leave its own tip.
+    const extended = allTokens.some((other) => extendsTokens(other, tokens));
+    const beyondPullPx =
+      last === null
+        ? 0
+        : Math.max(
+            0,
+            extended
+              ? geom.plateOffsetPx - geom.stemPx / 2
+              : geom.plateOffsetPx + last.length - geom.corridorPx,
+          );
+    const plate =
+      last === null
+        ? chooseReleasePlate(geom, bounds)
+        : choosePlate(last, side, geom, bounds, beyondPullPx);
     return Object.freeze({
       command: entry.command,
       label: typeof entry.label === 'string' ? entry.label : labelFor(entry.command),
@@ -579,7 +767,8 @@ export function layoutGuide(options = {}) {
         translateY: plate.translateY,
         side: plate.side,
         pulled: plate.pulled,
-        clamped: plate.side === 'ccw' || plate.pulled,
+        // Off its rule's own spot: mirrored, or pulled back along its line.
+        clamped: (side !== null && plate.side !== side) || plate.pulled,
       }),
     });
   });
