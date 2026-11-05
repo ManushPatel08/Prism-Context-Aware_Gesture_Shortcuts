@@ -49,6 +49,29 @@
  * listener or calls `preventDefault()`. A ≤ 10 px right-click opens the site's
  * own menu exactly as the site intended, guide bloomed or not; the gate is the
  * trigger controller's, decided on distance.
+ *
+ * W-T33 — REACHING MORE SITES
+ * ---------------------------
+ *   - It runs at `document_start`, before any page script, and every gesture
+ *     listener goes on the *window* in the capture phase (`createCaptureTarget`
+ *     for the pointer events, the window itself for FR-02's gate), so a site
+ *     that stops propagation cannot hide a press. The context guard is
+ *     installed on the same target and phase *before* `host.start()`, so it
+ *     still runs before the host's press handler. Nothing touches
+ *     `document.body`: the guide lives in a closed shadow root on `<html>`
+ *     (`createGuideMount`), attached at the first press, and that root loads
+ *     `testbed/guide.css` itself. Nothing is added to `<head>`.
+ *   - In a sub-frame (`all_frames`) it does not start until the frame's
+ *     viewport is at least `MIN_FRAME_WIDTH_PX` x `MIN_FRAME_HEIGHT_PX`, checked
+ *     at load and on every `resize`, so a tiny ad frame is never touched. A
+ *     frame with no URL of its own (`about:blank`, `blob:`) is served as the
+ *     http(s) origin that made it.
+ *   - Re-injection (the service worker attaches this file to tabs that were
+ *     already open after an install or update). A second copy in a frame
+ *     whose first copy is alive returns at once. A first copy left behind by
+ *     the old extension (its runtime is dead: `window.__prism.isAlive()`
+ *     answers false, or it predates that check) is taken down **silently** —
+ *     no "reload this page" notice — and this copy starts fresh.
  */
 
 'use strict';
@@ -60,9 +83,108 @@
   /** Schemes the demonstrator can act on (A-10). */
   const SUPPORTED_PROTOCOLS = ['http:', 'https:'];
 
-  /** Guard against a second injection into the same frame. */
-  if (window.__prismDemonstratorLoaded === true) return;
-  window.__prismDemonstratorLoaded = true;
+  /**
+   * Frames with no URL of their own, which the manifest's `match_about_blank`
+   * and `match_origin_as_fallback` hand us by the origin that created them.
+   */
+  const INHERITING_PROTOCOLS = ['about:', 'blob:'];
+
+  /** W-T33: the smallest sub-frame viewport the demonstrator starts in, px. */
+  const MIN_FRAME_WIDTH_PX = 200;
+  const MIN_FRAME_HEIGHT_PX = 150;
+
+  /**
+   * This copy's own runtime, captured once. A copy left behind by an update
+   * keeps the dead one, so asking it is how that copy answers "am I alive".
+   */
+  const ownRuntime = (() => {
+    try {
+      return typeof chrome === 'object' && chrome !== null ? chrome.runtime ?? null : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  /**
+   * Whether this script's extension context is still alive. When the extension
+   * is disabled, reloaded or auto-updated, Chrome leaves this script running in
+   * the tabs already open but kills its runtime: `chrome.runtime.id` reads
+   * `undefined` from then on. The standard check, and it never throws.
+   *
+   * @returns {boolean} whether this copy's `chrome.runtime` can still be used
+   */
+  function isContextValid() {
+    try {
+      const id = ownRuntime?.id;
+      return typeof id === 'string' && id.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * @param {unknown} previous the `window.__prism` a previous copy left
+   * @returns {boolean} whether that copy is alive. One without `isAlive` was
+   *   built before W-T33, and no such build can be current while this file
+   *   runs, so it is not.
+   */
+  function isPreviousAlive(previous) {
+    if (previous === null || typeof previous !== 'object' || typeof previous.isAlive !== 'function') {
+      return false;
+    }
+    try {
+      return previous.isAlive() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Take a dead previous copy off the page without a word: its listeners, its
+   * guide, its banner, its effects. Never its guard's `invalidate()`, which
+   * would show "reload this page" for a page that no longer needs it.
+   *
+   * @param {unknown} previous the `window.__prism` a previous copy left
+   * @returns {void}
+   */
+  function retirePrevious(previous) {
+    if (previous === null || typeof previous !== 'object') return;
+    if (typeof previous.retire === 'function') {
+      try {
+        previous.retire();
+      } catch {
+        // The page must never see an error from a copy that is leaving.
+      }
+      return;
+    }
+    // A build from before W-T33 exposed only its parts.
+    const steps = [
+      () => previous.guard?.uninstall?.(),
+      () => previous.host?.stop?.(),
+      () => previous.effects?.destroy?.(),
+      () => previous.announcer?.destroy?.(),
+      () => {
+        // And the stylesheet it put in <head>.
+        const links = document.querySelectorAll?.('link[data-prism-guide-styles]') ?? [];
+        for (const link of Array.from(links)) link.parentNode?.removeChild(link);
+      },
+    ];
+    for (const step of steps) {
+      try {
+        step();
+      } catch {
+        // As above: best-effort, and silent.
+      }
+    }
+  }
+
+  /** Guard against a second injection into the same frame (W-T33: unless the first is dead). */
+  if (window.__prismDemonstratorLoaded === true) {
+    const previous = window.__prism;
+    if (isPreviousAlive(previous)) return;
+    retirePrevious(previous);
+    window.__prismDemonstratorLoaded = false;
+  }
 
   /**
    * A-10: the extension cannot act on browser-privileged pages (`chrome://`,
@@ -73,29 +195,79 @@
    * @returns {boolean} whether this document is one the demonstrator can serve
    */
   function isSupportedDocument() {
-    return (
-      typeof chrome === 'object' &&
-      chrome !== null &&
-      typeof chrome.runtime?.getURL === 'function' &&
-      SUPPORTED_PROTOCOLS.includes(window.location.protocol)
-    );
-  }
-
-  /**
-   * Whether this script's extension context is still alive. When the extension
-   * is disabled, reloaded or auto-updated, Chrome leaves this script running in
-   * the tabs already open but kills its runtime: `chrome.runtime.id` reads
-   * `undefined` from then on. The standard check, and it never throws.
-   *
-   * @returns {boolean} whether `chrome.runtime` can still be used
-   */
-  function isContextValid() {
+    if (typeof chrome !== 'object' || chrome === null || typeof chrome.runtime?.getURL !== 'function') {
+      return false;
+    }
+    const { protocol } = window.location;
+    if (SUPPORTED_PROTOCOLS.includes(protocol)) return true;
+    if (!INHERITING_PROTOCOLS.includes(protocol)) return false;
+    // `window.origin` is the document's (inherited) origin; `location.origin`
+    // of about:blank is "null".
     try {
-      return typeof chrome.runtime?.id === 'string' && chrome.runtime.id.length > 0;
+      return SUPPORTED_PROTOCOLS.includes(new URL(window.origin).protocol);
     } catch {
       return false;
     }
   }
+
+  if (!isSupportedDocument()) return;
+  window.__prismDemonstratorLoaded = true;
+
+  /** What this copy has built, so `retire()` can take it down at any point. */
+  const parts = { host: null, announcer: null, effects: null, guard: null, mount: null };
+  let retired = false;
+  /** @type {Function | null} the `resize` listener of a sub-frame still too small */
+  let pendingResize = null;
+
+  /** @returns {void} stop waiting for a sub-frame to grow */
+  function stopWaitingForSize() {
+    if (pendingResize === null) return;
+    try {
+      window.removeEventListener('resize', pendingResize);
+    } catch {
+      // Gone either way.
+    }
+    pendingResize = null;
+  }
+
+  /**
+   * Take this copy off the page, silently and for good. A newer copy calls it
+   * through `window.__prism.retire()` when this one is dead.
+   *
+   * @returns {void}
+   */
+  function retire() {
+    if (retired) return;
+    retired = true;
+    stopWaitingForSize();
+    for (const step of [
+      () => parts.guard?.uninstall(),
+      () => parts.host?.stop(),
+      () => parts.effects?.destroy(),
+      () => parts.announcer?.destroy(),
+      () => parts.mount?.destroy(),
+    ]) {
+      try {
+        step();
+      } catch {
+        // Best-effort, and silent.
+      }
+    }
+  }
+
+  /**
+   * Publish this copy's handle. The liveness check and `retire` are there from
+   * the first line, so a re-injection never mistakes a copy still loading for
+   * a dead one; the operator's parts (`window.__prism.host`, for the X-T4
+   * recording) are added once the host is live.
+   *
+   * @param {object} [extra] the live parts
+   * @returns {void}
+   */
+  function publish(extra = {}) {
+    window.__prism = Object.freeze({ ...extra, isAlive: isContextValid, retire });
+  }
+  publish();
 
   /**
    * Dynamically import one module from the extension origin.
@@ -105,32 +277,6 @@
    */
   function importFromExtension(path) {
     return import(chrome.runtime.getURL(path));
-  }
-
-  /**
-   * Add the guide's own stylesheet to the page. The renderer writes every
-   * *position* inline, so the sheet carries appearance only; without it the
-   * pinwheel still blooms in the right places but unstyled.
-   *
-   * Best-effort by design: a site with a restrictive style policy must cost us
-   * a plain-looking guide, never a broken page.
-   *
-   * @returns {object | null} the link element, or null when it could not be added
-   */
-  function injectGuideStyles() {
-    try {
-      const parent = document.head ?? document.documentElement;
-      if (parent === null || typeof parent.appendChild !== 'function') return null;
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = chrome.runtime.getURL('testbed/guide.css');
-      link.setAttribute('data-prism-guide-styles', '');
-      parent.appendChild(link);
-      return link;
-    } catch (error) {
-      console.debug(`${TAG} the guide stylesheet could not be added:`, error?.message ?? error);
-      return null;
-    }
   }
 
   /**
@@ -166,17 +312,14 @@
     }
   }
 
+
   /**
    * Load the modules, wire the stack, and start the host.
    *
    * @returns {Promise<void>}
    */
   async function main() {
-    if (!isSupportedDocument()) {
-      // A-10: not a defect, and not something to shout about in a page console.
-      window.__prismDemonstratorLoaded = false;
-      return;
-    }
+    if (retired) return;
 
     let hostModule;
     let bridgeModule;
@@ -191,6 +334,7 @@
         importFromExtension('extension/bindings.js'),
       ]);
     } catch (error) {
+      if (retired) return;
       window.__prismDemonstratorLoaded = false;
       console.error(
         `${TAG} could not import the technique from the extension origin. ` +
@@ -200,15 +344,18 @@
       );
       return;
     }
+    if (retired) return;
 
     let host = null;
     let announcer = null;
     let effects = null;
     let layer = null;
     let guard = null;
+    let mount = null;
 
     try {
       announcer = bridgeModule.createStatusAnnouncer({ doc: document, win: window });
+      parts.announcer = announcer;
       // An orphaned script (the extension was updated under this page) must
       // not show "Extension context invalidated" as a raw toast: the dispatcher
       // reports it to the guard below, which says one friendly thing and takes
@@ -235,28 +382,44 @@
         announcer,
         history: window.history,
       });
+      parts.effects = effects;
 
-      const runner = commandsModule.createCommandRunner({
-        effects,
-        getSelectionText: () => String(window.getSelection() ?? ''),
-      });
+      // W-T33: the selection commands act on a text field's own selected
+      // substring when the press resolved to one (the host read it at the
+      // press; never from a password field), else on the window's selection.
+      const getSelectionText = () =>
+        host === null ? String(window.getSelection() ?? '') : host.getSelectionText();
+      const runner = commandsModule.createCommandRunner({ effects, getSelectionText });
       const bridge = bridgeModule.createCommandBridge({
         runner,
         dispatch,
         announcer,
-        getSelectionText: () => String(window.getSelection() ?? ''),
+        getSelectionText,
       });
-
-      injectGuideStyles();
 
       // FR-22: the saved bindings merged over the §3.2 vocabulary in a *fresh*
       // trie (the testbed's own is never touched), so a custom gesture is
       // matchable and reachable in the guide exactly like a study one.
       layer = bindingsModule.createBindingLayer(await loadSavedBindings(bindingsModule));
+      // Retired while storage answered: retire() already took the parts down.
+      if (retired) return;
+
+      // W-T33: the guide's own closed shadow root, on <html>, with its own
+      // stylesheet. Attached at the first press, not here: nothing of ours is
+      // in the page until it is needed, and <body> is never touched.
+      mount = hostModule.createGuideMount({
+        doc: document,
+        styleUrl: chrome.runtime.getURL('testbed/guide.css'),
+      });
+      parts.mount = mount;
 
       host = hostModule.createGestureHost({
         doc: document,
         win: window,
+        // W-T33: window, capture phase — the first listener any press reaches.
+        target: hostModule.createCaptureTarget({ win: window, doc: document }),
+        contextMenuTarget: window,
+        mount,
         trie: layer.trie, // custom + study
         runCommand: (context, tokens, target) => {
           // A context that died mid-stroke: tear down, run nothing.
@@ -271,38 +434,52 @@
         },
         onError: (scope, error) => console.debug(`${TAG} ${scope}:`, error?.message ?? error),
       });
+      parts.host = host;
 
-      if (!host.start()) throw new Error('the gesture host refused to start');
-
-      // The orphan check. Its capture listener on the window runs before the
-      // host's own press handler, so a press that finds the context dead is
-      // never intercepted: the host is stopped, its contextmenu gate goes with
-      // it, and the page's native menu is back in full (FR-02).
+      // The orphan check. It is installed on the window's capture phase
+      // *before* the host starts, and listeners on one target and phase run
+      // in registration order, so it still runs before the host's own press
+      // handler: a press that finds the context dead is never intercepted —
+      // the host is stopped, its contextmenu gate goes with it, and the
+      // page's native menu is back in full (FR-02).
       const liveHost = host;
       const liveEffects = effects;
+      const liveMount = mount;
       guard = bridgeModule.createContextGuard({
         isContextValid,
         announcer,
         teardown: () => {
           liveHost.stop();
           liveEffects.destroy();
+          liveMount.destroy();
         },
       });
+      parts.guard = guard;
       guard.install(window);
+
+      if (!host.start()) throw new Error('the gesture host refused to start');
     } catch (error) {
       // A-10 / graceful: leave nothing behind rather than half a technique.
-      try {
-        guard?.uninstall();
-        host?.stop();
-        effects?.destroy();
-        announcer?.destroy();
-      } catch {
-        // Rollback is best-effort; the page must not see a second error.
+      for (const step of [
+        () => guard?.uninstall(),
+        () => host?.stop(),
+        () => effects?.destroy(),
+        () => announcer?.destroy(),
+        () => mount?.destroy(),
+      ]) {
+        try {
+          step();
+        } catch {
+          // Rollback is best-effort; the page must not see a second error.
+        }
       }
       window.__prismDemonstratorLoaded = false;
       console.error(`${TAG} the technique loaded but could not be started on this page.`, error);
       return;
     }
+
+    // The operator's handle, for the X-T4 recording: `window.__prism.host`.
+    publish({ host, announcer, effects, bindings: layer, guard, mount });
 
     // One line, once: evidence the real modules are running, not merely fetched.
     console.info(
@@ -329,10 +506,44 @@
     } catch (error) {
       console.debug(`${TAG} service worker did not answer the hello:`, error?.message ?? error);
     }
-
-    // The operator's handle, for the X-T4 recording: `window.__prism.host`.
-    window.__prism = Object.freeze({ host, announcer, effects, bindings: layer, guard });
   }
 
-  main();
+  /**
+   * Whether this frame is a sub-frame. A `top` that cannot be read is not
+   * provably this window, so it counts as a sub-frame.
+   *
+   * @returns {boolean} whether this window is not the tab's top window
+   */
+  function isSubFrame() {
+    try {
+      return window.top !== window;
+    } catch {
+      return true;
+    }
+  }
+
+  /** @returns {boolean} whether this frame's viewport is big enough to gesture in */
+  function isFrameLargeEnough() {
+    const { innerWidth: width, innerHeight: height } = window;
+    return (
+      Number.isFinite(width) &&
+      Number.isFinite(height) &&
+      width >= MIN_FRAME_WIDTH_PX &&
+      height >= MIN_FRAME_HEIGHT_PX
+    );
+  }
+
+  // W-T33: the top frame starts at once; a sub-frame only once its viewport
+  // is at least 200 x 150, so a tiny ad frame is never touched. Until then it
+  // holds one passive `resize` listener and nothing else.
+  if (!isSubFrame() || isFrameLargeEnough()) {
+    main();
+  } else {
+    pendingResize = () => {
+      if (retired || !isFrameLargeEnough()) return;
+      stopWaitingForSize();
+      main();
+    };
+    window.addEventListener('resize', pendingResize, { passive: true });
+  }
 })();

@@ -14,7 +14,10 @@
     "coverage": "node --experimental-test-coverage --test-coverage-include=\"src/engine/**\" --test \"tests/**/*.test.js\"",
     "verify": "npm run check && npm test",
     "serve": "node tools/serve.mjs",
-    "pack": "node tools/pack-extension.mjs"
+    "pack": "node tools/pack-extension.mjs",
+    "session:pilot": "node tools/session/launch.mjs pilot",
+    "session:study": "node tools/session/launch.mjs study",
+    "session:smoke": "node tools/session/launch.mjs smoke"
   },
   "dependencies": {}
 }

@@ -49,6 +49,23 @@
  *     the next context down A-7's precedence, normally `page`. The engine, the
  *     guide, the pruner and the command all see that one context. The resolver
  *     itself is not touched.
+ *   - **Listen first** (W-T33). A site that calls `stopPropagation()` on its
+ *     pointer events (editors, maps, players) never lets a bubble-phase
+ *     listener on `<html>` hear them. `createCaptureTarget` is the `target`
+ *     the content script passes: its listeners go on the *window* in the
+ *     capture phase, the first place any page event reaches, and only the
+ *     pointer capture is delegated to `<html>`. The trigger controller needs
+ *     nothing else (`addEventListener`, `removeEventListener`,
+ *     `setPointerCapture`, `releasePointerCapture`).
+ *   - **An isolated guide** (W-T33). `createGuideMount` builds a host element
+ *     on `<html>` (never `<body>`, which sites transform, breaking `position:
+ *     fixed`) with a closed shadow root holding the guide's own stylesheet and
+ *     a reset, so site CSS and inherited fonts cannot reach the plates. The
+ *     shadow root is the renderer's `layerParent`; a host a site removed is
+ *     put back at the next press and bloom.
+ *   - **What the press really landed on** (W-T33, `site-context.js`): shadow
+ *     DOM targets by `composedPath()`, images under transparent overlays, and
+ *     selections inside text fields. A password field is always the page.
  *
  * FR-02 IS NOT TOUCHED HERE, AND THAT MATTERS MORE ON A LIVE PAGE
  * ---------------------------------------------------------------
@@ -99,6 +116,7 @@ import {
   createGuideRenderer,
 } from '../testbed/guide.js';
 import { isUsableAddress, linkAddressOf } from './commands-bridge.js';
+import { resolveSitePress } from './site-context.js';
 
 /**
  * Inline `z-index` written on the bloomed guide layer so a live page's own
@@ -106,6 +124,184 @@ import { isUsableAddress, linkAddressOf } from './commands-bridge.js';
  * readable over everything including the guide.
  */
 export const GUIDE_LAYER_Z_INDEX = '2147482999';
+
+/** W-T33: the attribute that marks the guide's host element on `<html>`. */
+export const ATTR_GUIDE_HOST = 'data-prism-guide-host';
+
+/**
+ * W-T33: the guide host's inline style. `all: initial` first, so nothing the
+ * site cascades onto a `div` survives; then a zero-sized fixed box at the
+ * viewport origin that never takes the pointer, one below the status banner.
+ */
+export const GUIDE_HOST_STYLE =
+  `all: initial; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: ${GUIDE_LAYER_Z_INDEX}; pointer-events: none`;
+
+/**
+ * W-T33: the reset inside the shadow root. `!important` inside a shadow tree
+ * outranks a site's own `!important` on the host, so a rule like
+ * `div { display: none !important }` cannot hide or move the guide.
+ */
+export const GUIDE_RESET_CSS =
+  `:host { all: initial !important; position: fixed !important; top: 0 !important; ` +
+  `left: 0 !important; width: 0 !important; height: 0 !important; ` +
+  `z-index: ${GUIDE_LAYER_Z_INDEX} !important; pointer-events: none !important; ` +
+  `display: block !important; contain: none !important; transform: none !important; }`;
+
+/**
+ * W-T33: the pointer `target` the content script gives the host and, through
+ * it, the engine. Listeners are registered on the window in the capture
+ * phase, so a page that stops propagation anywhere below cannot hide a press
+ * from PRISM; pointer capture is still taken on `<html>`, read when it is
+ * needed (at `document_start` it may not be parsed yet).
+ *
+ * Ordering is registration order on one target and one phase, so whatever
+ * the caller installs on the window's capture phase *before* `host.start()`
+ * (the context guard) still runs before the host's press handler, and the
+ * host's press handler still runs before the controller's.
+ *
+ * @param {object} options
+ * @param {object} options.win the window
+ * @param {object} [options.doc] the document (default `win.document`)
+ * @returns {object} the frozen adapter
+ */
+export function createCaptureTarget({ win, doc } = {}) {
+  if (
+    win === null ||
+    typeof win !== 'object' ||
+    typeof win.addEventListener !== 'function' ||
+    typeof win.removeEventListener !== 'function'
+  ) {
+    throw new TypeError('createCaptureTarget: a window with add/removeEventListener is required');
+  }
+  const owner = doc ?? win.document ?? null;
+  const root = () => owner?.documentElement ?? null;
+  return Object.freeze({
+    addEventListener(type, listener) {
+      win.addEventListener(type, listener, { capture: true });
+    },
+    removeEventListener(type, listener) {
+      win.removeEventListener(type, listener, { capture: true });
+    },
+    setPointerCapture(pointerId) {
+      const element = root();
+      if (element !== null && typeof element.setPointerCapture === 'function') {
+        element.setPointerCapture(pointerId);
+      }
+    },
+    releasePointerCapture(pointerId) {
+      const element = root();
+      if (element !== null && typeof element.releasePointerCapture === 'function') {
+        element.releasePointerCapture(pointerId);
+      }
+    },
+    hasPointerCapture(pointerId) {
+      const element = root();
+      return element !== null && typeof element.hasPointerCapture === 'function'
+        ? element.hasPointerCapture(pointerId) === true
+        : false;
+    },
+  });
+}
+
+/**
+ * Add the reset rule to the shadow root: a constructed sheet where the
+ * browser has one (CSSOM, so a page's style policy does not apply), else a
+ * `<style>` element.
+ *
+ * @param {object} doc the document
+ * @param {object} root the shadow root
+ * @returns {void}
+ */
+function addResetRule(doc, root) {
+  const Sheet = doc.defaultView?.CSSStyleSheet;
+  if (typeof Sheet === 'function' && Array.isArray(root.adoptedStyleSheets)) {
+    try {
+      const sheet = new Sheet();
+      sheet.replaceSync(GUIDE_RESET_CSS);
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      return;
+    } catch {
+      // Fall through to an element.
+    }
+  }
+  const style = doc.createElement('style');
+  style.textContent = GUIDE_RESET_CSS;
+  root.appendChild(style);
+}
+
+/**
+ * W-T33: the guide's isolated mount — a host element for `<html>` with a
+ * closed shadow root. The shadow root is the renderer's `layerParent`
+ * (guide.js only ever `appendChild`s the layer to it and removes it through
+ * `layer.parentNode`). Nothing is appended to `<head>` or `<body>`.
+ *
+ * The host is attached by `ensure()`, which the host calls at every press and
+ * every bloom, so a site that removed it (or rewrote `<html>`) gets it back.
+ *
+ * @param {object} options
+ * @param {object} options.doc the document
+ * @param {string | null} [options.styleUrl] the extension URL of `testbed/guide.css`
+ * @returns {{root: object, host: object, ensure: () => boolean, isAttached: () => boolean, destroy: () => void}}
+ *   the mount
+ */
+export function createGuideMount({ doc, styleUrl = null } = {}) {
+  if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function') {
+    throw new TypeError('createGuideMount: a document with createElement is required');
+  }
+  const host = doc.createElement('div');
+  host.setAttribute(ATTR_GUIDE_HOST, '');
+  // CSSOM, not the attribute, so a page's style policy cannot refuse it.
+  host.style.cssText = GUIDE_HOST_STYLE;
+  const root = typeof host.attachShadow === 'function' ? host.attachShadow({ mode: 'closed' }) : host;
+
+  addResetRule(doc, root);
+  if (typeof styleUrl === 'string' && styleUrl.length > 0) {
+    const link = doc.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = styleUrl;
+    link.setAttribute('data-prism-guide-styles', '');
+    root.appendChild(link);
+  }
+
+  let destroyed = false;
+
+  /** @returns {boolean} whether the host is a child of the current `<html>` */
+  function isAttached() {
+    const parent = doc.documentElement ?? null;
+    return parent !== null && host.parentNode === parent && host.isConnected !== false;
+  }
+
+  return Object.freeze({
+    root,
+    host,
+    isAttached,
+    /** @returns {boolean} whether the host is on the page after the call */
+    ensure() {
+      if (destroyed) return false;
+      if (isAttached()) return true;
+      const parent = doc.documentElement ?? null;
+      if (parent === null || typeof parent.appendChild !== 'function') return false;
+      try {
+        parent.appendChild(host);
+      } catch {
+        return false;
+      }
+      return isAttached();
+    },
+    /** @returns {void} take the host off the page for good */
+    destroy() {
+      destroyed = true;
+      const parent = host.parentNode ?? null;
+      if (parent !== null && typeof parent.removeChild === 'function') {
+        try {
+          parent.removeChild(host);
+        } catch {
+          // Already gone.
+        }
+      }
+    },
+  });
+}
 
 /** W-T21: how far inside the viewport edge every plate's rect must sit. */
 export const PLATE_EDGE_MARGIN_PX = 8;
@@ -793,11 +989,16 @@ function pointOf(event) {
  *   options.runCommand the executor — `commands-bridge.js` in the extension
  * @param {object} [options.target] where pointer listeners go (default
  *   `doc.documentElement`); it is also where the pointer is captured, so it must
- *   be an element, not the document
+ *   be an element or a `createCaptureTarget` adapter, not the document. The
+ *   content script passes the adapter (W-T33).
  * @param {object} [options.contextMenuTarget] where FR-02's gate is installed
- *   (default the document)
+ *   (default the document; the content script passes the window, W-T33). The
+ *   controller always listens there in the capture phase.
+ * @param {object} [options.mount] a `createGuideMount` result: its shadow root
+ *   becomes the default `layerParent`, and its host is re-attached at every
+ *   press and bloom (W-T33)
  * @param {object} [options.layerParent] where the guide layer is appended
- *   (default `doc.body`)
+ *   (default the mount's root, else `doc.body`)
  * @param {object} [options.trie] the per-context tries; defaults to the §3.2
  *   vocabulary, which is the same object the guide reads
  * @param {() => number} [options.now] injectable clock
@@ -835,7 +1036,12 @@ export function createGestureHost(options = {}) {
   const win = settings.win ?? doc.defaultView ?? null;
   const pointerTarget = settings.target ?? doc.documentElement ?? null;
   const menuTarget = settings.contextMenuTarget ?? doc;
-  const layerParent = settings.layerParent ?? doc.body ?? doc.documentElement ?? null;
+  const mount =
+    settings.mount !== null && typeof settings.mount === 'object' && typeof settings.mount.ensure === 'function'
+      ? settings.mount
+      : null;
+  const layerParent =
+    settings.layerParent ?? mount?.root ?? doc.body ?? doc.documentElement ?? null;
 
   if (
     pointerTarget === null ||
@@ -864,6 +1070,11 @@ export function createGestureHost(options = {}) {
   let strokeContext = null;
   /** @type {object | null} the full FR-06 resolution, for the caller's log */
   let resolution = null;
+  /**
+   * @type {string | null} W-T33: a text field's selected substring, read once
+   *   at the press that resolved to it; null for every other press
+   */
+  let fieldSelectionText = null;
   /** whether the guide and the pruner hold an open stroke */
   let guideStrokeOpen = false;
   /** @type {object | null} the last command result */
@@ -973,6 +1184,20 @@ export function createGestureHost(options = {}) {
   }
 
   /**
+   * W-T33: put the guide's host back on `<html>` if the site removed it.
+   *
+   * @returns {void}
+   */
+  function ensureMount() {
+    if (mount === null) return;
+    try {
+      mount.ensure();
+    } catch (error) {
+      report('mount', error);
+    }
+  }
+
+  /**
    * Lift the layer above the host page. The renderer positions and styles it;
    * this adds one property the testbed never needed, because the testbed page
    * has no stacking contexts competing with it.
@@ -981,6 +1206,7 @@ export function createGestureHost(options = {}) {
    * @returns {void}
    */
   function handleBloom(detail) {
+    ensureMount();
     const layer = detail?.layer ?? null;
     if (layer !== null && typeof layer.style === 'object' && layer.style !== null) {
       layer.style.zIndex = GUIDE_LAYER_Z_INDEX;
@@ -1061,13 +1287,26 @@ export function createGestureHost(options = {}) {
       if (guideStrokeOpen && engine.getState() === STATE_IDLE) closeGuideStroke(HIDE_ABANDONED);
 
       pressTarget = event.target ?? null;
+      fieldSelectionText = null;
       pressPoint = pointOf(event);
       lastCommand = null;
+      ensureMount();
       // FR-06 with A-7: selection > image > link > page, by the resolver's own
       // precedence loop, against the live page's real DOM. W-T28: a link with
       // no usable address falls to the next context before anything latches,
-      // so the guide never offers link commands that cannot run.
-      resolution = refineResolution(resolver.resolveDetail(event), pressTarget);
+      // so the guide never offers link commands that cannot run. W-T33: the
+      // resolver is given the deepest node pressed (open shadow roots), a text
+      // field's own selection is the selection, and a `page` answer is checked
+      // once more along the composed path and under a transparent overlay.
+      // The command acts on the element that decided.
+      const site = resolveSitePress({
+        event,
+        doc,
+        resolve: (press) => refineResolution(resolver.resolveDetail(press), press.target),
+      });
+      pressTarget = site.target ?? null;
+      fieldSelectionText = site.selectionText;
+      resolution = site.resolution;
       strokeContext = resolution.context;
       engine.setContext(strokeContext);
       beginGuideStroke(now());
@@ -1189,10 +1428,30 @@ export function createGestureHost(options = {}) {
       guide.destroy();
       pruner.reset();
       pressTarget = null;
+      fieldSelectionText = null;
       resolution = null;
       lastCommand = null;
       running = false;
     },
+
+    /**
+     * W-T33: the text the selection commands act on. A text field's selected
+     * substring when the last press resolved to it (read once, at that press;
+     * a password field never is), otherwise the window's live selection.
+     *
+     * @returns {string} the selected text, or ''
+     */
+    getSelectionText() {
+      if (fieldSelectionText !== null) return fieldSelectionText;
+      try {
+        return typeof win?.getSelection === 'function' ? String(win.getSelection() ?? '') : '';
+      } catch {
+        return '';
+      }
+    },
+
+    /** @returns {object | null} the element the last press's command acts on */
+    getPressTarget: () => pressTarget,
 
     /** @returns {string | null} the context the current stroke matches against */
     getStrokeContext: () => strokeContext,

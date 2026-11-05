@@ -30,24 +30,51 @@
  *                                    -> OffscreenCanvas.convertToBlob(PNG) ->
  *                                    base64 back to the content script, which
  *                                    writes it to the clipboard
+ *   ACTION_GO_BACK         page L    chrome.tabs.goBack(sender.tab.id)
+ *   ACTION_GO_FORWARD      page R    chrome.tabs.goForward(sender.tab.id)
+ *                                    — sent only from inside an iframe, where
+ *                                    the frame's history is not the tab's
+ *                                    (W-T34); the top frame uses its own
  *
- * PERMISSIONS — three, plus host access, and here is why (MV3 manifests take
+ * TABS OPEN BEFORE INSTALL OR UPDATE (W-T34)
+ * ------------------------------------------
+ * Chrome injects manifest content scripts only into pages loaded *after* the
+ * extension is. Tabs already open when PRISM is installed or updated have no
+ * live content script, so gestures silently do nothing there until a reload.
+ * `onInstalled` (reasons `install` and `update`, nothing else) therefore runs
+ * `injectIntoOpenTabs`: `chrome.tabs.query({ url: http/https patterns })`,
+ * then `chrome.scripting.executeScript({ allFrames: true, files:
+ * [content.js] })` on each. The url filter works without the "tabs"
+ * permission because the host permissions cover those URLs, and a tab's `url`
+ * is returned for the same reason; a tab whose url still cannot be read, a
+ * discarded tab, and any non-http(s) tab are skipped. Each injection is
+ * awaited in turn and its failure (the Web Store, an error page, a tab that
+ * closed) is swallowed: it never stops the loop and is never shown to the
+ * user. `content.js` itself takes care of a dead orphan from the old version.
+ *
+ * PERMISSIONS — four, plus host access, and here is why (MV3 manifests take
  * no comments)
  * -------------------------------------------------------------------
- * `manifest.json` requests exactly `["bookmarks", "storage", "downloads"]`,
- * the list `commands-bridge.js` exports as `MANIFEST_PERMISSIONS` and the
- * tests assert the manifest against, and `host_permissions` for `http://` and
- * `https://` on every host. One reason per permission, every one of them:
+ * `manifest.json` requests exactly `["bookmarks", "storage", "downloads",
+ * "scripting"]`, the list `commands-bridge.js` exports as
+ * `MANIFEST_PERMISSIONS` and the tests assert the manifest against, and
+ * `host_permissions` for `http://` and `https://` on every host. One reason
+ * per permission, every one of them:
  *
  *   "bookmarks"   REQUIRED, and spent by exactly one line below:
  *                 `chrome.bookmarks.create` in ACTION_BOOKMARK.
+ *   "scripting"   REQUIRED by W-T34, and spent only in `injectIntoOpenTabs`:
+ *                 `chrome.scripting.executeScript` with the extension's own
+ *                 `extension/content.js`, into tabs that were open before an
+ *                 install or update. No code string, no function built from
+ *                 page data, nothing read back from the page.
  *   "downloads"   REQUIRED by image D (save image), and spent only in
  *                 ACTION_DOWNLOAD: `chrome.downloads.download` with
  *                 `saveAs: false` — A-3's "save to disk without a dialog" — plus
  *                 `chrome.downloads.search` and `onChanged` on *that one
  *                 download id*, to report truthfully whether it finished.
  *                 Nothing else in the download history is read.
- *   host access   REQUIRED by image L (copy image), and spent only by the one
+ *   host access   REQUIRED by image L (copy image), and spent by the one
  *                 `fetch` in the extension, inside `fetchImageAsPng`: the
  *                 address of the image the user gestured on, re-fetched so its
  *                 pixels can be read. A page cannot read a cross-origin image
@@ -55,7 +82,10 @@
  *                 holds permission for, and the image may be on any host. The
  *                 request carries no cookies (`credentials: 'omit'`), prefers
  *                 the HTTP cache, and its bytes go only back to the content
- *                 script, which writes them to the local clipboard.
+ *                 script, which writes them to the local clipboard. The same
+ *                 grant is what `executeScript` needs to reach an open tab, and
+ *                 what makes `tabs.query`'s url filter (and a tab's `url`)
+ *                 available without "tabs" (W-T34, above).
  *   "storage"     REQUIRED by FR-22, and spent by exactly two calls — neither
  *                 of them in this file. `bindings.js` does `storage.get(key)`
  *                 and `storage.set({ [key]: … })` against `chrome.storage.local`
@@ -73,9 +103,13 @@
  * manifest asks for nothing else:
  *
  *   chrome.tabs.create / .remove   need no permission. The "tabs" permission
- *                                  buys read access to a tab's url, title and
- *                                  favicon — none of which this file reads.
- *                                  The tab a close acts on is `sender.tab.id`,
+ *   / .goBack / .goForward         buys read access to a tab's url, title and
+ *                                  favicon for *every* tab; this file reads a
+ *                                  url only through `tabs.query` in
+ *                                  `injectIntoOpenTabs`, for http(s) tabs the
+ *                                  host permissions already cover, and no
+ *                                  title or favicon at all. The tab a close or
+ *                                  a frame's Back acts on is `sender.tab.id`,
  *                                  which every content-script message carries
  *                                  for free.
  *   chrome.windows.create / .get   ungated; there is no "windows" permission.
@@ -128,6 +162,8 @@ import {
   ACTION_CLOSE_TAB,
   ACTION_DOWNLOAD,
   ACTION_FOREGROUND_TAB,
+  ACTION_GO_BACK,
+  ACTION_GO_FORWARD,
   ACTION_IMAGE_PNG,
   ACTION_NEW_TAB,
   ACTION_OPEN_WINDOW,
@@ -143,9 +179,94 @@ const HELLO = 'prism:hello';
 /** Reply type, so an operator can see the round trip in the service-worker log. */
 const HELLO_ACK = 'prism:hello-ack';
 
+// --- tabs open before install or update (W-T34; see the header) -------------
+
+/**
+ * The `onInstalled` reasons after which already-open tabs hold no live PRISM.
+ * `chrome_update` and `shared_module_update` leave the extension itself as it
+ * was, so its content scripts are still live and nothing is injected.
+ */
+const REINJECT_REASONS = Object.freeze(['install', 'update']);
+
+/** The tabs a content script may run in: the manifest's `matches`, exactly. */
+const INJECTABLE_URL_PATTERNS = Object.freeze(['http://*/*', 'https://*/*']);
+
+/** The content script, as the manifest names it (the extension root is `src/`). */
+const CONTENT_SCRIPT_FILE = 'extension/content.js';
+
+/**
+ * @param {unknown} tab a `tabs.Tab`
+ * @returns {boolean} whether PRISM should be injected into it: a real tab id,
+ *   not discarded, and a readable http(s) url
+ */
+function isInjectableTab(tab) {
+  if (tab === null || typeof tab !== 'object') return false;
+  // `tabs.TAB_ID_NONE` is -1: devtools and other non-browser tabs.
+  if (!Number.isInteger(tab.id) || tab.id < 0) return false;
+  // A discarded tab has no document to inject into; it loads fresh, with the
+  // manifest's content script, when the user returns to it.
+  if (tab.discarded === true) return false;
+  return typeof tab.url === 'string' && schemeOf(tab.url, ['http:', 'https:']) !== null;
+}
+
+/**
+ * Inject the content script into every http(s) tab that was open before this
+ * install or update, so gestures work there without a reload.
+ *
+ * Never throws and never rejects. A tab that refuses (the Web Store, an error
+ * page, a tab closed meanwhile) is counted and passed over silently — it never
+ * stops the loop and nothing is shown to the user.
+ *
+ * @param {unknown} reason `details.reason` from `onInstalled`
+ * @returns {Promise<{reason: string, injected: number[], skipped: number, failed: number[]}>}
+ *   what was done; every list is empty for a reason that needs nothing
+ */
+async function injectIntoOpenTabs(reason) {
+  const report = { reason: String(reason), injected: [], skipped: 0, failed: [] };
+  if (!REINJECT_REASONS.includes(reason)) return report;
+  if (typeof chrome.scripting?.executeScript !== 'function') return report;
+
+  let tabs = [];
+  try {
+    // No "tabs" permission: the url filter and `tab.url` both work for the
+    // http(s) hosts the host permissions cover, and those are the only tabs.
+    tabs = await chrome.tabs.query({ url: [...INJECTABLE_URL_PATTERNS] });
+  } catch {
+    return report;
+  }
+
+  for (const tab of Array.isArray(tabs) ? tabs : []) {
+    if (!isInjectableTab(tab)) {
+      report.skipped += 1;
+      continue;
+    }
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: [CONTENT_SCRIPT_FILE],
+      });
+      report.injected.push(tab.id);
+    } catch {
+      // Expected on pages no extension may script; the next tab still runs.
+      report.failed.push(tab.id);
+    }
+  }
+  return report;
+}
+
 chrome.runtime.onInstalled.addListener((details) => {
   const { name, version } = chrome.runtime.getManifest();
   console.info(`[PRISM] ${name} ${version} installed (${details.reason}); service worker ready.`);
+  // Returned for the tests; Chrome ignores a listener's return value.
+  return injectIntoOpenTabs(details?.reason).then((report) => {
+    if (report.injected.length + report.failed.length + report.skipped > 0) {
+      console.info(
+        `[PRISM] attached to ${report.injected.length} already-open tab(s); ` +
+          `${report.failed.length} refused, ${report.skipped} skipped.`,
+      );
+    }
+    return report;
+  });
 });
 
 /**
@@ -333,7 +454,8 @@ async function fetchImageAsPng(imageUrl) {
  * answer it can show the user. A failure is data, not an exception.
  *
  * @param {object} message the request `{ action, url, title }`
- * @param {object} sender the message sender, for `sender.tab.id`
+ * @param {object} sender the message sender, for `sender.tab.id` (and, for a
+ *   frame's Back/Forward, `sender.frameId`)
  * @returns {Promise<object>} `{ ok, action, detail | error }`
  */
 async function performAction(message, sender) {
@@ -459,6 +581,25 @@ async function performAction(message, sender) {
       }
       const png = await fetchImageAsPng(url);
       return { ok: true, action, detail: { mediaType: PNG_TYPE, ...png } };
+    }
+
+    case ACTION_GO_BACK:
+    case ACTION_GO_FORWARD: {
+      // W-T34: a gesture inside an iframe. The frame's history is not the
+      // tab's, so the tab is moved here, on the sender's own tab id.
+      if (tab === null || !Number.isInteger(tab.id)) {
+        return { ok: false, action, error: 'no tab to move' };
+      }
+      const tabId = tab.id;
+      try {
+        if (action === ACTION_GO_BACK) await chrome.tabs.goBack(tabId);
+        else await chrome.tabs.goForward(tabId);
+      } catch (error) {
+        // "Cannot find a next page in history." is an answer, not a fault, so
+        // it is returned as data and not logged; the content script words it.
+        return { ok: false, action, error: error && error.message ? String(error.message) : String(error) };
+      }
+      return { ok: true, action, detail: { tabId, frameId: sender?.frameId ?? null } };
     }
 
     default:

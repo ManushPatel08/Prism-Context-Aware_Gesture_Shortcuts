@@ -871,7 +871,7 @@ test('the status surface shows pending, then success or error', () => {
 
 test('the manifest requests exactly the permissions the code spends', () => {
   assert.deepEqual(MANIFEST.permissions, [...MANIFEST_PERMISSIONS]);
-  assert.deepEqual(MANIFEST.permissions, ['bookmarks', 'storage', 'downloads']);
+  assert.deepEqual(MANIFEST.permissions, ['bookmarks', 'storage', 'downloads', 'scripting']);
   // Spent only by copy image's fetch of the gestured image (W-T20).
   assert.deepEqual(MANIFEST.host_permissions, ['http://*/*', 'https://*/*']);
 });

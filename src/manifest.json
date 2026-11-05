@@ -10,7 +10,7 @@
     "128": "icons/icon128.png"
   },
   "minimum_chrome_version": "102",
-  "permissions": ["bookmarks", "storage", "downloads"],
+  "permissions": ["bookmarks", "storage", "downloads", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "extension/background.js",
@@ -24,8 +24,10 @@
     {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["extension/content.js"],
-      "run_at": "document_idle",
-      "all_frames": false
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     }
   ],
   "web_accessible_resources": [
@@ -42,6 +44,7 @@
         "testbed/guide-prune.js",
         "testbed/guide.css",
         "extension/gesture-host.js",
+        "extension/site-context.js",
         "extension/commands-bridge.js",
         "extension/bindings.js"
       ],

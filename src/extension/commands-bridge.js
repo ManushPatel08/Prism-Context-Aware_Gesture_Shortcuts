@@ -99,6 +99,21 @@
  * "Nothing to scroll here" when nothing can scroll; "Scrolled" only when
  * something will move. The testbed's own scroll is untouched.
  *
+ * BACK AND FORWARD FROM INSIDE A FRAME (W-T34)
+ * --------------------------------------------
+ * With `all_frames` on, a gesture can start inside an iframe. There,
+ * `window.history` and the Navigation API describe the *frame*, not the tab:
+ * page L/R would say "nothing to go back to" for a tab that has a page behind
+ * it, or move only the frame. So in a sub-frame (`isSubFrame(win)`: `win.top`
+ * is a different window, read inside a try/catch) Back and Forward are not
+ * answered from the frame at all. They go to the service worker as
+ * ACTION_GO_BACK / ACTION_GO_FORWARD, which calls `chrome.tabs.goBack` /
+ * `goForward` on `sender.tab.id` (no permission needed). "Went back one page"
+ * is said only when that call resolved; a rejection ("Cannot find a next page
+ * in history.") is "nothing to go back to", and any other failure says what
+ * went wrong. The top frame is unchanged: it never sends these actions, and
+ * keeps W-T19/W-T23's history and Navigation API path exactly.
+ *
  * PERMISSIONS — the justification the manifest cannot carry
  * ---------------------------------------------------------
  * `manifest.json` must stay strictly valid JSON, so there is nowhere in it to
@@ -117,19 +132,28 @@
  *   "downloads"  `chrome.downloads.download` (plus `search` / `onChanged`, to
  *                report whether the file really finished) — spent by, and only
  *                by, ACTION_DOWNLOAD (image D).
+ *   "scripting"  `chrome.scripting.executeScript` — spent by, and only by,
+ *                `background.js`'s `injectIntoOpenTabs` (W-T34): on install or
+ *                update, `content.js` is injected into the http(s) tabs that
+ *                were already open, so gestures work there without a reload.
+ *                It injects the extension's own file only, never code built
+ *                from page data.
  *   host access  `http://` and `https://` on every host (`host_permissions`;
- *                asserted by the tests) — spent by, and only by,
- *                ACTION_IMAGE_PNG (image L): the one fetch in the extension,
- *                of the image the user gestured on. Without it the worker's
- *                cross-origin read of the image is refused.
+ *                asserted by the tests) — spent by ACTION_IMAGE_PNG (image L):
+ *                the one fetch in the extension, of the image the user
+ *                gestured on. Without it the worker's cross-origin read of the
+ *                image is refused. The same grant is what lets `executeScript`
+ *                reach an open tab, and lets `chrome.tabs.query({ url })` match
+ *                and return the url of http(s) tabs without "tabs".
  *
  * And the permissions deliberately NOT requested, with what they would cost:
  *
- *   "tabs"       NOT requested. `chrome.tabs.create` and `chrome.tabs.remove`
- *                need no permission; "tabs" only buys the right to *read* a
- *                tab's url/title/favicon, which nothing here does. The tab a
- *                close acts on is `sender.tab.id`, which every content-script
- *                message carries without permission.
+ *   "tabs"       NOT requested. `chrome.tabs.create`, `.remove`, `.goBack` and
+ *                `.goForward` need no permission; "tabs" only buys the right to
+ *                *read* a tab's url/title/favicon, which nothing here does
+ *                beyond what host access already shows. The tab a close or a
+ *                frame's Back acts on is `sender.tab.id`, which every
+ *                content-script message carries without permission.
  *   "windows"    Does not exist as a permission; `chrome.windows.create` is
  *                ungated, so ACTION_OPEN_WINDOW costs nothing.
  *   "clipboardWrite" NOT requested: `navigator.clipboard.write` from a focused
@@ -208,6 +232,12 @@ export const ACTION_DOWNLOAD = 'download-image';
 /** Fetch an image and return it re-encoded as PNG bytes (image L). */
 export const ACTION_IMAGE_PNG = 'image-as-png';
 
+/** Go back one page in the gesture's tab: page L from inside an iframe (W-T34). */
+export const ACTION_GO_BACK = 'go-back';
+
+/** Go forward one page in the gesture's tab: page R from inside an iframe (W-T34). */
+export const ACTION_GO_FORWARD = 'go-forward';
+
 /**
  * Every action the service worker will accept. The worker rejects anything
  * else, so a malformed message can never reach a `chrome.*` call.
@@ -223,6 +253,8 @@ export const ACTIONS = Object.freeze([
   ACTION_BOOKMARK,
   ACTION_DOWNLOAD,
   ACTION_IMAGE_PNG,
+  ACTION_GO_BACK,
+  ACTION_GO_FORWARD,
 ]);
 
 /**
@@ -266,16 +298,17 @@ export const COPY_IMAGE_COMMAND = 'copy-image';
 export const PNG_TYPE = 'image/png';
 
 /**
- * The permission list `manifest.json` must declare, in manifest order — three,
+ * The permission list `manifest.json` must declare, in manifest order — four,
  * each spent by exactly one feature: `"bookmarks"` by ACTION_BOOKMARK,
  * `"storage"` by `bindings.js`'s two `chrome.storage.local` calls (FR-22),
- * `"downloads"` by ACTION_DOWNLOAD. Justified in this file's header and in
+ * `"downloads"` by ACTION_DOWNLOAD, `"scripting"` by `background.js`'s
+ * `injectIntoOpenTabs` (W-T34). Justified in this file's header and in
  * `background.js`'s; asserted by the tests, so the manifest cannot quietly
  * grow a permission nothing uses.
  *
  * @type {ReadonlyArray<string>}
  */
-export const MANIFEST_PERMISSIONS = Object.freeze(['bookmarks', 'storage', 'downloads']);
+export const MANIFEST_PERMISSIONS = Object.freeze(['bookmarks', 'storage', 'downloads', 'scripting']);
 
 // --- file names and image addresses -----------------------------------------
 
@@ -1288,6 +1321,44 @@ function containerNoun(container) {
   return 'this panel';
 }
 
+// --- Back and Forward from inside a frame (W-T34) ---------------------------
+
+/**
+ * Whether the content script is running in a sub-frame (an iframe), where
+ * `history` and `navigation` describe the frame rather than the tab.
+ *
+ * `win.top` is readable from any frame, cross-origin included, and a top-level
+ * window's `top` is itself. It is read inside a try/catch: a window that will
+ * not say is not provably the top, and the tab-level route is safe for either.
+ * No window, or a `top` that is null or absent (a detached frame, a test
+ * shim), is not a sub-frame, so the top-frame path stays the default.
+ *
+ * @param {object | null} win the content script's window
+ * @returns {boolean} true only in a frame whose top is another window
+ */
+export function isSubFrame(win) {
+  if (win === null || typeof win !== 'object') return false;
+  try {
+    const top = win.top;
+    return top !== null && top !== undefined && top !== win;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Chrome's rejection of `chrome.tabs.goBack` / `goForward` when the tab has no
+ * entry in that direction ("Cannot find a next page in history."). That answer
+ * is "nothing to go back to"; any other rejection is reported as itself.
+ */
+export const NO_HISTORY_ENTRY = /cannot find a next page in history/i;
+
+/** The `chrome.tabs` call a frame's Back or Forward asks the worker for, by action. */
+const TAB_TRAVERSAL_API = Object.freeze({
+  [ACTION_GO_BACK]: 'chrome.tabs.goBack',
+  [ACTION_GO_FORWARD]: 'chrome.tabs.goForward',
+});
+
 // --- the effects override ---------------------------------------------------
 
 /**
@@ -1361,6 +1432,12 @@ function previewOf(text) {
  * Navigation is never delayed to show a toast; one that does not survive the
  * page change is fine.
  *
+ * IN A SUB-FRAME (W-T34) the table above does not apply: the frame's history
+ * is not the tab's. `isSubFrame(win)` sends ACTION_GO_BACK / ACTION_GO_FORWARD
+ * to the worker (`chrome.tabs.goBack` / `goForward` on the sender's tab) and
+ * says "Went back one page." only when that resolves; `history.go` and
+ * `navigation` are not touched. In the top frame nothing here changes.
+ *
  * @param {object} options
  * @param {object} options.base the testbed `createDomEffects()` adapter
  * @param {(request: object) => Promise<object>} options.dispatch the dispatcher
@@ -1377,7 +1454,8 @@ function previewOf(text) {
  *   defaults to the content script's `navigation` (Chrome 102+, the manifest's
  *   minimum), read when the effects are built, not at module load
  * @param {object | null} [options.win] the window, for the navigation events,
- *   the watch timer and computed styles; defaults to the content script's `window`
+ *   the watch timer, computed styles and the sub-frame check (`win.top`);
+ *   defaults to the content script's `window`
  * @param {object | null} [options.doc] the document scroll falls back to when
  *   the press target names none; defaults to the content script's `document`
  * @param {object | null} [options.clipboard] `navigator.clipboard`; defaults to the global
@@ -1439,6 +1517,69 @@ export function createExtensionEffects({
       typeof win?.removeEventListener === 'function' &&
       typeof win?.setTimeout === 'function'
     );
+  }
+
+  /**
+   * W-T34: Back/Forward from inside an iframe. The frame's own history is not
+   * the tab's, so the service worker moves the tab, and "went" is said only
+   * when its `chrome.tabs` call resolved.
+   *
+   * @param {boolean} back the direction
+   * @returns {object} a pending history effect; `done` resolves to
+   *   `{ navigated, via, reason? }`
+   */
+  function traverseTab(back) {
+    const delta = back ? -1 : 1;
+    const title = back ? 'Back' : 'Forward';
+    const way = back ? 'back' : 'forward';
+    const action = back ? ACTION_GO_BACK : ACTION_GO_FORWARD;
+    const api = TAB_TRAVERSAL_API[action];
+
+    /**
+     * @param {unknown} reason why the worker did not move the tab
+     * @returns {{navigated: false, via: null, reason: string}} the outcome, announced
+     */
+    function notMoved(reason) {
+      const text = typeof reason === 'string' && reason.length > 0 ? reason : reasonOf(reason);
+      say(
+        NO_HISTORY_ENTRY.test(text)
+          ? { tone: 'error', title, message: `nothing to go ${way} to.` }
+          : { tone: 'error', title, message: `the browser did not go ${way} (${text}), so nothing happened.` },
+      );
+      return { navigated: false, via: null, reason: text };
+    }
+
+    say({ tone: 'pending', title, message: `going ${way}…` });
+    let sent;
+    try {
+      sent = Promise.resolve(dispatch({ action }));
+    } catch (error) {
+      sent = Promise.reject(error);
+    }
+    const done = sent.then(
+      (response) => {
+        // The context guard says the one friendly thing instead.
+        if (response?.invalidated === true) return { navigated: false, via: null, invalidated: true };
+        if (response?.ok === true) {
+          say({ tone: 'success', title, message: `Went ${way} one page.` });
+          return { navigated: true, via: api };
+        }
+        return notMoved(response?.error ?? 'no answer from the service worker');
+      },
+      (error) => notMoved(reasonOf(error)),
+    );
+
+    return {
+      type: EFFECT_HISTORY,
+      ok: true,
+      native: true,
+      delta,
+      frame: 'sub',
+      action,
+      pending: true,
+      done,
+      summary: `In a sub-frame: asked the service worker for ${api}(sender tab); "went ${way}" only if it resolves`,
+    };
   }
 
   return {
@@ -1512,6 +1653,9 @@ export function createExtensionEffects({
 
     historyGo(payload) {
       const back = payload?.delta < 0;
+      // W-T34: in an iframe, the tab moves, not the frame. The top frame
+      // never takes this branch, so everything below is W-T19/W-T23 as was.
+      if (isSubFrame(win)) return traverseTab(back);
       const delta = back ? -1 : 1;
       const title = back ? 'Back' : 'Forward';
       const way = back ? 'back' : 'forward';
