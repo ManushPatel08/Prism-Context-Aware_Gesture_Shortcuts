@@ -29,9 +29,11 @@
  *              is non-empty — existing, longer gestures hang below the node.
  *
  * `createTokenizer` from `src/engine/tokenizer.js` does the recording: the same
- * 34 px threshold, the same snap, the same "never two identical tokens in a
- * row" rule the live technique uses, so a sequence a user records here is a
- * sequence they can actually draw on a page.
+ * threshold, the same snap, the same "never two identical tokens in a row"
+ * rule the live technique uses, so a sequence a user records here is a
+ * sequence they can actually draw on a page. The threshold is the one the
+ * user's sensitivity setting gives the live pages (W-T38: 34 px standard, 60 px
+ * larger movements), which `options.js` passes in as `thresholdPx`.
  *
  * THE STUDY VOCABULARY IS READ, NEVER WRITTEN (X-T3 acceptance 4)
  * --------------------------------------------------------------
@@ -47,11 +49,23 @@
  * -----------------------------------
  * FR-22 says "a command from a fixed command list". The list is the §3.2
  * vocabulary of the context being bound (`commandsForContext`), single-sourced
- * from `commands.js` — never restated here. It is per-context because a custom
- * binding executes by *re-entering its command's own cell*: binding
- * `page U,L` to scroll-to-top runs the page/U cell. Offering a link command in
- * the page context would hand the runner a target with no URL, so the list that
- * cannot misfire is the context's own six / four / three commands.
+ * from `commands.js` — never restated here — followed by that context's
+ * built-in extension commands (`extra-commands.js`, W-T36). It is per-context
+ * because a custom binding executes by *re-entering its command's own cell*:
+ * binding `page U,L` to scroll-to-top runs the page/U cell. Offering a link
+ * command in the page context would hand the runner a target with no URL, so
+ * the list that cannot misfire is the context's own commands: page six plus
+ * two built-in, link four plus one, image three, selection three.
+ *
+ * THE BUILT-IN EXTENSION COMMANDS (W-T36)
+ * ---------------------------------------
+ * `extra-commands.js` adds three commands that exist only in the extension
+ * (page D,L reopen closed tab, page U,L new incognito window, link U,L open in
+ * incognito window). They join the *extension's* tries here, between the study
+ * vocabulary and the custom bindings, as `SOURCE_BUILT_IN` entries — so they
+ * are matched, shown in the guide, bindable like a study command, and treated
+ * by FR-23's collision check as occupied slots. They never reach `commands.js`
+ * or a testbed trie.
  *
  * PERMISSIONS — the justification the manifest cannot carry
  * ---------------------------------------------------------
@@ -84,6 +98,12 @@ import {
 } from '../engine/tokenizer.js';
 import { MATCH_EXACT, createGestureTrie } from '../engine/trie.js';
 import { VOCABULARY, commandsForContext, getCommand } from '../testbed/commands.js';
+import {
+  EXTRA_VOCABULARY,
+  extraCommandsForContext,
+  getExtraCommand,
+  labelForCommand,
+} from './extra-commands.js';
 
 // --- storage contract -------------------------------------------------------
 
@@ -154,6 +174,9 @@ export const SOURCE_STUDY = 'study';
 /** Where an entry in the effective vocabulary came from. */
 export const SOURCE_CUSTOM = 'custom';
 
+/** Where an entry came from: the extension's own built-in commands (W-T36). */
+export const SOURCE_BUILT_IN = 'built-in';
+
 // --- small pure helpers -----------------------------------------------------
 
 /**
@@ -194,10 +217,22 @@ export function bindingKey(context, tokens) {
 
 /**
  * @param {string} id a command id
- * @returns {string} the §3.2 label, or the id when it is not a study command
+ * @returns {string} the §3.2 label, the built-in command's label, or the id
+ *   when it is neither
  */
 function labelFor(id) {
-  return getCommand(id)?.label ?? id;
+  return labelForCommand(id);
+}
+
+/**
+ * The cell a command lives in: its study cell, or its built-in slot.
+ *
+ * @param {string} id a command id
+ * @returns {{ id: string, context: string, tokens: ReadonlyArray<string> } | null}
+ *   the command's home, or null when the id is unknown
+ */
+function homeOf(id) {
+  return getCommand(id) ?? getExtraCommand(id);
 }
 
 // --- the fixed command list (FR-22) -----------------------------------------
@@ -205,21 +240,33 @@ function labelFor(id) {
 /**
  * The fixed list a custom gesture may be bound to, for one context: that
  * context's own §3.2 commands, in table order, taken straight from
- * `commands.js` so the table is stated exactly once (FR-08).
+ * `commands.js` so the table is stated exactly once (FR-08), then that
+ * context's built-in extension commands from `extra-commands.js` (W-T36).
  *
  * @param {string} context one of the four contexts
- * @returns {Array<{ id: string, label: string, context: string, tokens: string[] }>}
- *   plain, copied rows — the caller cannot reach a frozen command spec through
- *   them, and `run` is deliberately absent
+ * @returns {Array<{
+ *   id: string, label: string, context: string, tokens: string[],
+ *   source: 'study' | 'built-in'
+ * }>} plain, copied rows — the caller cannot reach a frozen command spec
+ *   through them, and `run` is deliberately absent
  */
 export function bindableCommandsFor(context) {
   if (!CONTEXTS.includes(context)) return [];
-  return commandsForContext(context).map((command) => ({
+  const study = commandsForContext(context).map((command) => ({
     id: command.id,
     label: command.label,
     context: command.context,
     tokens: [...command.tokens],
+    source: SOURCE_STUDY,
   }));
+  const builtIn = extraCommandsForContext(context).map((command) => ({
+    id: command.id,
+    label: command.label,
+    context: command.context,
+    tokens: [...command.tokens],
+    source: SOURCE_BUILT_IN,
+  }));
+  return [...study, ...builtIn];
 }
 
 /**
@@ -354,16 +401,17 @@ export function sanitiseBindings(value) {
  * @property {string[]} tokens the sequence
  * @property {string} commandId the bound command id
  * @property {string} label the command's label
- * @property {'study' | 'custom'} source where the entry came from
+ * @property {'study' | 'built-in' | 'custom'} source where the entry came from
  */
 
 /**
  * The entries in force for one context: the §3.2 vocabulary of that context,
- * with the user's custom bindings laid over it (a custom binding on an equal
- * sequence replaces the study one, which is exactly what FR-23's `equal`
+ * then the extension's built-in commands for it (W-T36), with the user's
+ * custom bindings laid over both (a custom binding on an equal sequence
+ * replaces the study or built-in one, which is exactly what FR-23's `equal`
  * warning warns about).
  *
- * `VOCABULARY` is read, copied and never mutated.
+ * `VOCABULARY` and `EXTRA_VOCABULARY` are read, copied and never mutated.
  *
  * @param {string} context the context to assemble
  * @param {ReadonlyArray<CustomBinding>} [bindings] the saved custom bindings
@@ -380,6 +428,16 @@ export function effectiveEntries(context, bindings = []) {
       commandId: entry.command,
       label: labelFor(entry.command),
       source: SOURCE_STUDY,
+    });
+  }
+  for (const entry of EXTRA_VOCABULARY) {
+    if (entry.context !== context) continue;
+    byKey.set(bindingKey(entry.context, entry.tokens), {
+      context: entry.context,
+      tokens: [...entry.tokens],
+      commandId: entry.command,
+      label: labelFor(entry.command),
+      source: SOURCE_BUILT_IN,
     });
   }
   for (const binding of bindings) {
@@ -421,7 +479,7 @@ function trieOf(entries) {
  * @property {string[]} tokens the EXISTING sequence involved
  * @property {string} commandId the existing command
  * @property {string} label the existing command's label
- * @property {'study' | 'custom'} source where the existing entry came from
+ * @property {'study' | 'built-in' | 'custom'} source where the existing entry came from
  * @property {string} message the warning text for this kind, verbatim
  */
 
@@ -439,7 +497,12 @@ function trieOf(entries) {
 function collisionMessage(kind, tokens, existing) {
   const mine = formatSequence(tokens);
   const theirs = formatSequence(existing.tokens);
-  const owner = existing.source === SOURCE_CUSTOM ? 'your custom gesture' : 'the study gesture';
+  const owner =
+    existing.source === SOURCE_CUSTOM
+      ? 'your custom gesture'
+      : existing.source === SOURCE_BUILT_IN
+        ? 'the built-in gesture'
+        : 'the study gesture';
   switch (kind) {
     case COLLISION_EQUAL:
       return (
@@ -565,7 +628,9 @@ export function detectCollisions(context, tokens, bindings = []) {
  * disagree about what the last token was.
  *
  * @param {object} [options]
- * @param {number} [options.thresholdPx] the engine's 34 px token threshold (A-1)
+ * @param {number} [options.thresholdPx] the token threshold in force on live
+ *   pages — the engine's 34 px (A-1) unless the sensitivity setting says 60 px
+ *   (W-T38, `thresholdsFor` in settings.js)
  * @param {number} [options.maxTokens] cap on the sequence length
  * @returns {object} the frozen recorder
  */
@@ -911,12 +976,14 @@ export function createBindingLayer(bindings = []) {
      * @returns {{
      *   binding: CustomBinding, commandId: string,
      *   homeContext: string, homeTokens: string[]
-     * } | null} the custom hit, or null when this is a study gesture
+     * } | null} the custom hit, or null when this is a study or built-in gesture
      */
     resolve(context, tokens) {
       const binding = byKey.get(bindingKey(context, tokens));
       if (binding === undefined) return null;
-      const command = getCommand(binding.commandId);
+      // A study command's cell, or a built-in command's slot (W-T36): the
+      // bridge runs either from its home `(context, tokens)`.
+      const command = homeOf(binding.commandId);
       if (command === null) return null;
       return {
         binding: { ...binding, tokens: [...binding.tokens] },

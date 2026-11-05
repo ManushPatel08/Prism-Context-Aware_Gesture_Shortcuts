@@ -17,7 +17,8 @@
     "pack": "node tools/pack-extension.mjs",
     "session:pilot": "node tools/session/launch.mjs pilot",
     "session:study": "node tools/session/launch.mjs study",
-    "session:smoke": "node tools/session/launch.mjs smoke"
+    "session:smoke": "node tools/session/launch.mjs smoke",
+    "e2e:sites": "node tools/e2e/live-sites.mjs"
   },
   "dependencies": {}
 }

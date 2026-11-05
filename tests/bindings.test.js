@@ -139,7 +139,16 @@ test('FR-22: the recorder stops at the sequence cap', () => {
 test('FR-22: the command list is fixed, and is the context’s own §3.2 commands', () => {
   assert.deepEqual(
     bindableCommandsFor('page').map((command) => command.id),
-    ['scroll-to-bottom', 'scroll-to-top', 'back', 'forward', 'close-tab', 'new-tab'],
+    [
+      'scroll-to-bottom',
+      'scroll-to-top',
+      'back',
+      'forward',
+      'close-tab',
+      'new-tab',
+      'reopen-closed-tab',
+      'new-incognito-window',
+    ],
   );
   assert.equal(bindableCommandsFor('image').length, 3);
   assert.equal(bindableCommandsFor('nonsense').length, 0);
@@ -250,9 +259,10 @@ test('FR-23 prefix: the new sequence is a prefix of a longer existing one', () =
 });
 
 test('FR-23 extension: the new sequence extends a shorter existing one', () => {
-  // page D is the study's scroll to bottom; D,L hangs off it and nothing hangs
-  // off D,L, so this is an extension and nothing else.
-  const report = detectCollisions('page', ['D', 'L']);
+  // page D is the study's scroll to bottom; D,U hangs off it and nothing hangs
+  // off D,U, so this is an extension and nothing else. (D,L was the fixture
+  // until 1.1.0 made it the built-in Reopen closed tab, W-T36.)
+  const report = detectCollisions('page', ['D', 'U']);
   assert.deepEqual(report.kinds, [COLLISION_EXTENSION]);
 
   const [collision] = report.collisions;
@@ -269,7 +279,7 @@ test('FR-23: the three kinds are worded differently, because they shadow differe
       validateBinding({ context: 'image', tokens: ['R', 'U', 'D'], commandId: 'copy-image' })
         .binding,
     ]).collisions[0].message,
-    detectCollisions('page', ['D', 'L']).collisions[0].message,
+    detectCollisions('page', ['D', 'U']).collisions[0].message,
   ];
   assert.equal(new Set(messages).size, 3);
   for (const message of messages) assert.ok(message.length > 40, message);
@@ -394,7 +404,8 @@ test('custom bindings never reach the study vocabulary', async () => {
 
   // And the layer's trie is its own instance, not the testbed's.
   assert.notEqual(layer.trie, createVocabularyTrie());
-  assert.equal(layer.trie.size('page'), 7);
+  // 6 study + 2 built-in (W-T36); the custom U,L replaces the built-in U,L.
+  assert.equal(layer.trie.size('page'), 8);
 });
 
 /* ------------------------------------------------------------------ *

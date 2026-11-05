@@ -52,32 +52,52 @@ started dragging.
 
 THE COMMAND SET
 
-16 commands across four contexts:
+19 commands across four contexts:
 
-  Page       scroll to bottom, scroll to top, back, forward, new tab, close tab
-  Link       open in a background tab, open in a new window, copy link, bookmark link
+  Page       scroll to bottom, scroll to top, back, forward, new tab, close tab,
+             reopen closed tab, new incognito window
+  Link       open in a background tab, open in a new window, open in an incognito window,
+             copy link, bookmark link
   Image      save image, open image in a new tab, copy image
   Selection  define, search this, copy
+
+The new commands mirror the ones you already know: down-right closes a tab and down-left brings it
+back; "up, then left" means incognito on a page and on a link alike.
 
 You can also record your own gesture on the options page and bind it to any command in that
 context's list. Custom gestures are checked against the existing ones for collisions, are stored
 locally, and survive a browser restart.
 
+SETTINGS
+
+- Trackpad mode: hold Alt and drag with the left button (or one finger on a trackpad) instead of
+  right-dragging. A short Alt+click still works as normal.
+- Sensitivity: standard, or "larger movements" for a less sensitive start (useful with a shaky hand
+  or a sensitive trackpad).
+- Turn PRISM off on chosen sites, for example maps or games that use right-drag themselves.
+
 HONEST LIMITS
 
 - This is a course research prototype. Expect rough edges, and expect it to stop being updated when
   the project ends.
-- The technique needs a mouse or trackpad with a right button and a drag. It is not usable with a
-  keyboard alone, and it is not designed for touch.
+- The technique needs a mouse or a trackpad. It is not usable with a keyboard alone, and it is not
+  designed for touch.
+- Chrome doesn't let any extension run on its own pages (settings, the new tab page, the Chrome Web
+  Store, the built-in PDF viewer). Google Docs and Sheets draw their content as pictures, so links
+  inside them aren't recognised as links.
+- Tested on Windows. On macOS and Linux, Chrome opens the right-click menu as soon as the button is
+  pressed, which can get in the way of right-drag gestures; trackpad mode (Alt-drag) avoids this.
 - No study results are claimed. The evaluation this prototype was built for has not been run.
 
 PRIVACY
 
 No analytics, no telemetry, no server, no account, no tracking, and no data collection of any kind.
-The only thing it stores is the custom gestures you record yourself, in local browser storage on
-your machine. Three permissions are requested: "bookmarks", spent by the single call that the
-bookmark-link gesture makes; "storage", for those custom gestures; and "downloads", so the
-save-image gesture saves the picture to your Downloads folder. Host access to http and https sites
+The only things it stores are the custom gestures you record yourself and your settings, in local
+browser storage on your machine. Five permissions are requested: "bookmarks", spent by the single
+call that the bookmark-link gesture makes; "storage", for your gestures and settings; "downloads", so
+the save-image gesture saves the picture to your Downloads folder; "sessions", for the single call
+that reopens your most recently closed tab; and "scripting", so tabs you already had open get the
+gestures after an install or update without a reload. Host access to http and https sites
 is used for one thing only: when you draw copy image, the extension re-fetches that one picture
 (without cookies) so the picture itself, not just its address, can go on your clipboard. The full
 policy, including what the copy commands put on your clipboard and which two commands open a
@@ -121,10 +141,13 @@ incomplete.
 ### `storage`
 
 ```
-Required to save the custom gestures the user records on the extension's options page. The extension
-writes one key, "prism.custom-bindings", to chrome.storage.local, holding only the gestures the user
-created: the context (page, link, image or selection), the direction tokens, the id of the command
-to run, and a creation timestamp. There are exactly two calls, a get and a set, on that one key.
+Required to save the custom gestures the user records on the extension's options page, and the
+user's settings. The extension writes two keys to chrome.storage.local: "prism.custom-bindings",
+holding only the gestures the user created (the context, the direction tokens, the id of the command
+to run, and a creation timestamp), and "prism.settings", holding trackpad mode on/off, the
+sensitivity (standard or larger), and the list of site names the user typed in to turn PRISM off
+there. The content script reads both and listens for changes so a new setting applies without a
+reload.
 
 chrome.storage.local is used rather than an in-page store because a custom gesture must survive a
 browser restart, and because the options page and the content script must both reach it — a content
@@ -145,6 +168,29 @@ description. To report truthfully whether the save finished, it reads the state 
 only (chrome.downloads.search by its id, and onChanged filtered to that id). The extension never
 lists, opens, removes or erases any other download, and never reads the download history. Without
 this permission the command cannot be performed.
+```
+
+### `sessions`
+
+```
+Required by exactly one command: "Reopen closed tab", which the user runs by right-dragging down and
+then left on a page. It is implemented by a single call to chrome.sessions.restore() with no
+argument, in the background service worker, which reopens the most recently closed tab or window,
+the same as Chrome's own Ctrl+Shift+T. The extension never calls getRecentlyClosed or getDevices: it
+never lists, reads or searches closed tabs or other devices' tabs, and it reads no URL or title.
+Without this permission the command cannot be performed.
+```
+
+### `scripting`
+
+```
+Used for one purpose: when the extension is installed or updated, Chrome does not inject content
+scripts into tabs that are already open, so gestures would silently fail there until each page was
+reloaded. On chrome.runtime.onInstalled (reasons "install" and "update" only), the service worker
+queries the open http and https tabs and calls chrome.scripting.executeScript with files:
+["extension/content.js"], the same packaged content script the manifest already declares for those
+pages. No other code is ever injected, no function or argument is passed, and no result is read
+back. Tabs that are discarded or cannot be scripted are skipped silently.
 ```
 
 ### Host permissions (`host_permissions`: `http://*/*`, `https://*/*`)
@@ -175,18 +221,20 @@ sites those will be, and a narrower match list would make the gesture work on so
 silently do nothing on others — an inconsistency that would defeat the purpose of the prototype,
 which is to find out how the technique behaves in ordinary browsing.
 
-What the content script actually does on a matched page: it adds pointer event listeners, injects
-its own stylesheet and its own overlay element for the guide, and reads the user's saved gestures
-from chrome.storage.local once per page load. At the moment a right-drag begins, and only then, it
+What the content script actually does on a matched page: it adds pointer event listeners, adds its
+own overlay element for the guide (its styles kept inside it), and reads the user's saved gestures
+and settings from chrome.storage.local. It also runs in embedded frames of at least 200 × 150 px,
+so gestures work inside embedded editors and players; smaller frames (typically ads) are left alone. At the moment a right-drag begins, and only then, it
 inspects the element under the pointer — its tag name, a link's href, an image's src — and the
-current text selection, solely to decide which of the four contexts applies and which command the
-stroke maps to. Nothing it reads is stored or retained after the gesture ends.
+current text selection (including the selected part of a text box, never a password field), solely
+to decide which of the four contexts applies and which command the stroke maps to. Nothing it reads is stored or retained after the gesture ends.
 
-The content script does not read page text beyond the user's own selection, does not touch form
-fields, passwords, cookies or site storage, does not scrape or collect page content, does not record
+The content script does not read page text beyond the user's own selection, does not read form
+fields beyond that selection, never reads passwords, cookies or site storage, does not scrape or collect page content, does not record
 browsing history, and issues no network requests (copy image's one fetch is made by the service
-worker, as described under host permissions). It installs no contextmenu handler and calls
-preventDefault() nowhere, so the site's own context menu still opens on a short right-click.
+worker, as described under host permissions). It cancels the browser's context menu only after a
+right-drag of more than 10 px (so the menu doesn't pop up at the end of a gesture); a short
+right-click still opens the site's own menu.
 ```
 
 ---

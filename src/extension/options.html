@@ -1,12 +1,14 @@
 <!DOCTYPE html>
 <!--
-  PRISM extension demonstrator — custom gestures options page (SRS FR-22, FR-23).
+  PRISM extension demonstrator — options page: the three settings (W-T38) and
+  custom gestures (SRS FR-22, FR-23).
 
-  The whole of the recorder, the fixed command list, the collision warning and
-  the saved-gesture list. Every decision behind it lives in
-  `src/extension/bindings.js`; this file is markup, and `options.js` is the
-  wiring. There is no third copy of the matcher, the tokenizer or the §3.2
-  table anywhere on this page.
+  The settings (trackpad mode, sensitivity, the sites PRISM is off on), then
+  the recorder, the fixed command list, the collision warning and the
+  saved-gesture list. Every decision behind them lives in
+  `src/extension/settings.js` and `src/extension/bindings.js`; this file is
+  markup, and `options.js` is the wiring. There is no third copy of the
+  matcher, the tokenizer or the §3.2 table anywhere on this page.
 
   ACCESSIBILITY, deliberately:
     · Recording never requires a mouse. The pad takes a pointer drag *and* the
@@ -30,7 +32,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>PRISM — custom gestures</title>
+    <title>PRISM — settings and custom gestures</title>
     <style>
       :root {
         --ink: #14181d;
@@ -165,9 +167,106 @@
         color: var(--error-ink);
       }
 
-      :is(button, select, [tabindex]):focus-visible {
+      :is(button, select, input, [tabindex]):focus-visible {
         outline: 3px solid var(--focus);
         outline-offset: 2px;
+      }
+
+      input[type='text'] {
+        background: var(--surface);
+        border: 1px solid #6b747e;
+        border-radius: 0.3rem;
+        color: var(--ink);
+        font: inherit;
+        min-height: 2.5rem;
+        min-width: 0;
+        padding: 0.45rem 0.6rem;
+      }
+
+      input[type='text'][aria-invalid='true'] {
+        border-color: var(--error-line);
+        border-width: 2px;
+      }
+
+      input:is([type='checkbox'], [type='radio']) {
+        accent-color: var(--accent);
+        flex: none;
+        height: 1.25rem;
+        margin: 0;
+        width: 1.25rem;
+      }
+
+      input:disabled,
+      input:disabled + label {
+        cursor: not-allowed;
+      }
+
+      .setting {
+        margin: 0 0 1.25rem;
+      }
+
+      .check {
+        align-items: center;
+        display: flex;
+        gap: 0.6rem;
+        min-height: 2.5rem;
+      }
+
+      .check label {
+        cursor: pointer;
+        margin: 0;
+      }
+
+      .check + .hint {
+        margin-left: 1.85rem;
+      }
+
+      h3 {
+        font-size: 1rem;
+        margin: 0 0 0.35rem;
+      }
+
+      .inline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .inline input {
+        flex: 1 1 14rem;
+      }
+
+      .field-error {
+        color: var(--error-ink);
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin: 0.4rem 0 0;
+      }
+
+      .field-error[hidden] {
+        display: none;
+      }
+
+      .sites {
+        list-style: none;
+        margin: 0.75rem 0 0;
+        padding: 0;
+      }
+
+      .sites li {
+        align-items: center;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        justify-content: space-between;
+        padding: 0.4rem 0;
+      }
+
+      .site-name {
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-weight: 700;
+        overflow-wrap: anywhere;
       }
 
       .pad {
@@ -369,9 +468,10 @@
   <body>
     <div class="page">
       <header>
-        <h1>PRISM — custom gestures</h1>
+        <h1>PRISM — settings and custom gestures</h1>
         <p class="lede">
-          Record a direction sequence, bind it to one of the vocabulary's commands, and it is
+          Choose how PRISM is triggered and where it runs. Below that, record a direction
+          sequence, bind it to one of the vocabulary's commands, and it is
           stored in this browser profile until you delete it — including across restarts
           (FR-22). If the sequence would shadow one that already exists in the same context,
           PRISM says how and asks you to confirm before saving anything (FR-23).
@@ -379,6 +479,87 @@
       </header>
 
       <main>
+        <section class="panel" aria-labelledby="settings-heading">
+          <h2 id="settings-heading">Settings</h2>
+          <p class="hint">
+            Saved in this browser profile. Tabs that are already open use a change straight away.
+          </p>
+
+          <div class="setting">
+            <div class="check">
+              <input type="checkbox" id="trackpad-mode" aria-describedby="trackpad-hint" />
+              <label for="trackpad-mode">Trackpad mode</label>
+            </div>
+            <p class="hint" id="trackpad-hint">
+              Hold Alt and drag with the left button (or one finger on a trackpad). A short Alt+click
+              still works as normal.
+            </p>
+          </div>
+
+          <fieldset class="setting" aria-describedby="sensitivity-hint">
+            <legend>Sensitivity</legend>
+            <p class="hint" id="sensitivity-hint">
+              How far you must move before a press becomes a gesture, and how long each stroke is.
+            </p>
+            <div class="check">
+              <input
+                type="radio"
+                name="sensitivity"
+                id="sensitivity-standard"
+                value="standard"
+                aria-describedby="sensitivity-standard-hint"
+              />
+              <label for="sensitivity-standard">Standard</label>
+            </div>
+            <p class="hint" id="sensitivity-standard-hint">
+              Starts after <span data-threshold="standard-move">10</span> px; each stroke is
+              <span data-threshold="standard-token">34</span> px.
+            </p>
+            <div class="check">
+              <input
+                type="radio"
+                name="sensitivity"
+                id="sensitivity-larger"
+                value="larger"
+                aria-describedby="sensitivity-larger-hint"
+              />
+              <label for="sensitivity-larger">Larger movements</label>
+            </div>
+            <p class="hint" id="sensitivity-larger-hint">
+              Starts after <span data-threshold="larger-move">20</span> px; each stroke is
+              <span data-threshold="larger-token">60</span> px. Fewer accidental gestures with a shaky
+              hand or a sensitive trackpad.
+            </p>
+          </fieldset>
+
+          <form class="setting" id="sites-form" novalidate aria-labelledby="sites-heading">
+            <h3 id="sites-heading">Turn PRISM off on these sites</h3>
+            <p class="hint" id="sites-hint">
+              A site name like example.com also covers www.example.com and its other subdomains. Up
+              to <span id="sites-max">200</span> sites.
+            </p>
+            <label for="site-input">Site name</label>
+            <div class="inline">
+              <input
+                type="text"
+                id="site-input"
+                name="site"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                inputmode="url"
+                aria-describedby="sites-hint site-error"
+              />
+              <button type="submit" id="add-site">Add site</button>
+            </div>
+            <p class="field-error" id="site-error" hidden></p>
+            <p class="hint" id="sites-empty">No sites listed. PRISM runs on every website it can.</p>
+            <ul class="sites" id="sites-list" aria-labelledby="sites-heading"></ul>
+          </form>
+
+          <p class="note" id="settings-status" data-tone="busy" role="status">Loading settings…</p>
+        </section>
+
         <section class="panel" aria-labelledby="new-heading">
           <h2 id="new-heading">New gesture</h2>
 
@@ -397,8 +578,8 @@
                 >
                   <p class="pad-text" id="pad-help">
                     Drag here with any mouse button to draw the stroke, or focus this pad and
-                    press the arrow keys. Each 34 px of travel adds one direction — the same
-                    threshold the technique uses on a live page.
+                    press the arrow keys. Each <span id="pad-threshold">34</span> px of travel adds
+                    one direction — the same threshold your sensitivity setting gives a live page.
                   </p>
                 </div>
                 <span id="pad-label" class="visually-hidden">Gesture recording pad</span>
@@ -441,8 +622,10 @@
                   <label for="command-select">Command</label>
                 </p>
                 <p class="hint" id="command-hint">
-                  The fixed list is this context's own commands from the study vocabulary. Your
-                  gesture performs exactly what that command performs.
+                  The fixed list is this context's own commands: the study vocabulary's, then any
+                  of the extension's built-in commands for that context (Reopen closed tab and the
+                  incognito-window commands). Your gesture performs exactly what that command
+                  performs.
                 </p>
                 <select id="command-select" aria-describedby="command-hint"></select>
               </fieldset>
@@ -499,6 +682,10 @@
           read only by this extension; the study testbed never sees them and its vocabulary is
           never modified. The demonstrator cannot act on <code>chrome://</code> pages, the Chrome
           Web Store or the New Tab page (A-10), so a custom gesture will not fire there either.
+        </p>
+        <p id="incognito-note">
+          PRISM doesn't run inside incognito windows unless you turn on “Allow in Incognito” in
+          the extension's details (chrome://extensions → PRISM → Details). That is Chrome's rule.
         </p>
       </footer>
     </div>

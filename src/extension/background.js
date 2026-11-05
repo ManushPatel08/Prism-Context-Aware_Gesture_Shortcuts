@@ -36,6 +36,20 @@
  *                                    the frame's history is not the tab's
  *                                    (W-T34); the top frame uses its own
  *
+ * And the extension's own built-in commands (W-T36, `extra-commands.js`),
+ * which are not study cells at all:
+ *
+ *   ACTION_REOPEN_CLOSED_TAB  page D,L  chrome.sessions.restore() — no
+ *                                       argument: the browser's own most
+ *                                       recently closed tab or window. An
+ *                                       empty closed list is answered as
+ *                                       REASON_NOTHING_TO_RESTORE
+ *   ACTION_INCOGNITO_WINDOW   page U,L  chrome.windows.create({ incognito: true })
+ *                             link U,L  chrome.windows.create({ incognito: true, url })
+ *                                       — web addresses only; incognito turned
+ *                                       off by policy is answered as
+ *                                       REASON_INCOGNITO_DISABLED
+ *
  * TABS OPEN BEFORE INSTALL OR UPDATE (W-T34)
  * ------------------------------------------
  * Chrome injects manifest content scripts only into pages loaded *after* the
@@ -52,17 +66,26 @@
  * closed) is swallowed: it never stops the loop and is never shown to the
  * user. `content.js` itself takes care of a dead orphan from the old version.
  *
- * PERMISSIONS — four, plus host access, and here is why (MV3 manifests take
+ * PERMISSIONS — five, plus host access, and here is why (MV3 manifests take
  * no comments)
  * -------------------------------------------------------------------
  * `manifest.json` requests exactly `["bookmarks", "storage", "downloads",
- * "scripting"]`, the list `commands-bridge.js` exports as
+ * "scripting", "sessions"]`, the list `commands-bridge.js` exports as
  * `MANIFEST_PERMISSIONS` and the tests assert the manifest against, and
  * `host_permissions` for `http://` and `https://` on every host. One reason
  * per permission, every one of them:
  *
  *   "bookmarks"   REQUIRED, and spent by exactly one line below:
  *                 `chrome.bookmarks.create` in ACTION_BOOKMARK.
+ *   "sessions"    REQUIRED by page D,L (W-T36), and spent by exactly one line
+ *                 below: `chrome.sessions.restore()` in
+ *                 ACTION_REOPEN_CLOSED_TAB, with no argument, so the browser
+ *                 picks its own most recent closed tab or window. The
+ *                 recently-closed list is never read or listed, and the answer
+ *                 sent back says only whether a tab or a window came back — not
+ *                 its address or title, which the content script would show in
+ *                 a page another site's scripts can read. On its own it adds no
+ *                 install warning.
  *   "scripting"   REQUIRED by W-T34, and spent only in `injectIntoOpenTabs`:
  *                 `chrome.scripting.executeScript` with the extension's own
  *                 `extension/content.js`, into tabs that were open before an
@@ -112,7 +135,8 @@
  *                                  a frame's Back acts on is `sender.tab.id`,
  *                                  which every content-script message carries
  *                                  for free.
- *   chrome.windows.create / .get   ungated; there is no "windows" permission.
+ *   chrome.windows.create / .get   ungated; there is no "windows" permission
+ *                                  (link U, and W-T36's incognito windows).
  *                                  `.get` is read *only* for the sender's own
  *                                  window geometry (below). The `Window` it
  *                                  returns carries no tab urls or titles unless
@@ -165,11 +189,17 @@ import {
   ACTION_GO_BACK,
   ACTION_GO_FORWARD,
   ACTION_IMAGE_PNG,
+  ACTION_INCOGNITO_WINDOW,
   ACTION_NEW_TAB,
   ACTION_OPEN_WINDOW,
+  ACTION_REOPEN_CLOSED_TAB,
   ACTIONS,
+  INCOGNITO_DISABLED,
   MESSAGE_COMMAND,
+  NOTHING_TO_RESTORE,
   PNG_TYPE,
+  REASON_INCOGNITO_DISABLED,
+  REASON_NOTHING_TO_RESTORE,
   sanitiseFileName,
 } from './commands-bridge.js';
 
@@ -600,6 +630,57 @@ async function performAction(message, sender) {
         return { ok: false, action, error: error && error.message ? String(error.message) : String(error) };
       }
       return { ok: true, action, detail: { tabId, frameId: sender?.frameId ?? null } };
+    }
+
+    case ACTION_REOPEN_CLOSED_TAB: {
+      // W-T36, page D,L. No argument: the browser reopens its own most recent
+      // closed tab or window. "Reopened" is answered only for a session that
+      // came back; nothing about it but its kind leaves the worker.
+      if (typeof chrome.sessions?.restore !== 'function') {
+        return { ok: false, action, error: 'the browser did not give PRISM its sessions API' };
+      }
+      let restored;
+      try {
+        restored = await chrome.sessions.restore();
+      } catch (error) {
+        const text = error && error.message ? String(error.message) : String(error);
+        return NOTHING_TO_RESTORE.test(text)
+          ? { ok: false, action, reason: REASON_NOTHING_TO_RESTORE, error: text }
+          : { ok: false, action, error: text };
+      }
+      const kind = restored?.window ? 'window' : restored?.tab ? 'tab' : null;
+      if (kind === null) {
+        return { ok: false, action, reason: REASON_NOTHING_TO_RESTORE, error: 'the browser restored nothing' };
+      }
+      return { ok: true, action, detail: { kind } };
+    }
+
+    case ACTION_INCOGNITO_WINDOW: {
+      // W-T36, page U,L (no url) and link U,L (the link's web address). The
+      // content script plans web addresses only; this is the belt to that.
+      const options = { incognito: true };
+      if (message.url !== undefined && message.url !== null) {
+        if (url === null || schemeOf(url, ['http:', 'https:']) === null) {
+          return { ok: false, action, error: 'only a web page can be opened in an incognito window' };
+        }
+        options.url = url;
+      }
+      let created;
+      try {
+        created = await chrome.windows.create(options);
+      } catch (error) {
+        const text = error && error.message ? String(error.message) : String(error);
+        return INCOGNITO_DISABLED.test(text)
+          ? { ok: false, action, reason: REASON_INCOGNITO_DISABLED, error: text }
+          : { ok: false, action, error: text };
+      }
+      // No window object back is normal here: an extension not allowed in
+      // incognito is not shown the incognito window it opened. Only a window
+      // that says it is *not* incognito disproves the request.
+      if (created?.incognito === false) {
+        return { ok: false, action, error: 'the browser opened a normal window, not an incognito one' };
+      }
+      return { ok: true, action, detail: { windowId: created?.id ?? null, url: options.url ?? null } };
     }
 
     default:

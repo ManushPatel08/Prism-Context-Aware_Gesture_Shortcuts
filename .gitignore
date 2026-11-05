@@ -25,3 +25,4 @@ data/
 
 # Packaged extension ZIP (built by npm run pack)
 dist/
+tools/e2e/last-run.json

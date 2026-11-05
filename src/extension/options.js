@@ -1,7 +1,14 @@
 /**
- * PRISM extension demonstrator — options page wiring (SRS FR-22, FR-23).
+ * PRISM extension demonstrator — options page wiring (SRS FR-22, FR-23; W-T38).
  *
- * The thin DOM shell over `bindings.js`. Every rule this page enforces — what
+ * W-T38: the Settings section is the thin DOM shell over `settings.js` —
+ * trackpad mode, sensitivity and the sites PRISM is off on, saved under one
+ * `chrome.storage.local` key as each control changes, with a busy, a success
+ * and an error line for every save. The sequence recorder below uses the token
+ * threshold the sensitivity gives live pages, so a recorded gesture is one the
+ * user can draw there.
+ *
+ * The rest is the thin DOM shell over `bindings.js`. Every rule this page enforces — what
  * a legal sequence is, which commands a context may bind, what counts as a
  * collision and of which kind, what is written to `chrome.storage.local` —
  * belongs to that module and is asked for here, never restated. This file
@@ -37,11 +44,23 @@ import {
   SAVE_INVALID,
   SAVE_NEEDS_CONFIRMATION,
   SAVE_SAVED,
+  SOURCE_BUILT_IN,
   bindableCommandsFor,
   createBindingsStore,
   createSequenceRecorder,
   formatSequence,
 } from './bindings.js';
+import {
+  DEFAULT_SETTINGS,
+  MAX_DISABLED_SITES,
+  SENSITIVITY_LARGER,
+  SENSITIVITY_STANDARD,
+  SENSITIVITY_THRESHOLDS,
+  addDisabledSite,
+  createSettingsStore,
+  removeDisabledSite,
+  thresholdsFor,
+} from './settings.js';
 
 /** Arrow keys are the keyboard equivalent of a drag on the pad. */
 const KEY_DIRECTIONS = Object.freeze({
@@ -84,9 +103,30 @@ const dom = {
   listStatus: document.getElementById('list-status'),
   table: document.getElementById('bindings-table'),
   tableBody: document.getElementById('bindings-body'),
+  // W-T38: the Settings section.
+  trackpad: document.getElementById('trackpad-mode'),
+  sensitivityStandard: document.getElementById('sensitivity-standard'),
+  sensitivityLarger: document.getElementById('sensitivity-larger'),
+  sitesForm: document.getElementById('sites-form'),
+  siteInput: document.getElementById('site-input'),
+  addSite: document.getElementById('add-site'),
+  siteError: document.getElementById('site-error'),
+  sitesList: document.getElementById('sites-list'),
+  sitesEmpty: document.getElementById('sites-empty'),
+  sitesMax: document.getElementById('sites-max'),
+  settingsStatus: document.getElementById('settings-status'),
+  padThreshold: document.getElementById('pad-threshold'),
 };
 
-const recorder = createSequenceRecorder();
+/** The recorder, rebuilt whenever the sensitivity changes its threshold. */
+let recorder = createSequenceRecorder();
+
+/** @type {object | null} W-T38: the settings store, or null when storage is unavailable */
+let settingsStore = null;
+/** W-T38: the settings as last read or saved */
+let currentSettings = DEFAULT_SETTINGS;
+/** W-T38: whether a settings save is in flight */
+let settingsBusy = false;
 
 /** @type {object | null} the store, or null when storage is unavailable */
 let store = null;
@@ -212,7 +252,9 @@ function renderContexts() {
 
 /**
  * Fill the command select from the fixed list of the selected context
- * (FR-22). The list is `bindings.js`'s, which is `commands.js`'s.
+ * (FR-22). The list is `bindings.js`'s: `commands.js`'s study commands, then
+ * the extension's built-in ones (W-T36), each named for where its stroke
+ * comes from.
  *
  * @returns {void}
  */
@@ -224,7 +266,8 @@ function renderCommands() {
   for (const command of bindableCommandsFor(context)) {
     const option = document.createElement('option');
     option.value = command.id;
-    option.textContent = `${command.label} (study stroke ${formatSequence(command.tokens)})`;
+    const origin = command.source === SOURCE_BUILT_IN ? 'built-in stroke' : 'study stroke';
+    option.textContent = `${command.label} (${origin} ${formatSequence(command.tokens)})`;
     dom.commandSelect.append(option);
   }
   const stillThere = [...dom.commandSelect.options].some((option) => option.value === previous);
@@ -502,6 +545,235 @@ function wireRecorder() {
   });
 }
 
+// --- W-T38: settings ---------------------------------------------------------
+
+/** How each sensitivity reads in a status line. */
+const SENSITIVITY_NAMES = Object.freeze({
+  [SENSITIVITY_STANDARD]: 'Standard',
+  [SENSITIVITY_LARGER]: 'Larger movements',
+});
+
+/**
+ * Give the recorder the token threshold live pages use. A sequence already
+ * recorded is kept: its tokens are carried over as they are.
+ *
+ * @returns {void}
+ */
+function applyRecorderThreshold() {
+  const { tokenThresholdPx } = thresholdsFor(currentSettings);
+  if (dom.padThreshold !== null) dom.padThreshold.textContent = String(tokenThresholdPx);
+  if (recorder.thresholdPx === tokenThresholdPx) return;
+  const kept = recorder.getTokens();
+  recorder = createSequenceRecorder({ thresholdPx: tokenThresholdPx });
+  for (const token of kept) recorder.append(token);
+  renderSequence();
+}
+
+/**
+ * Paint the sites list from `currentSettings`.
+ *
+ * @returns {void}
+ */
+function renderSites() {
+  if (dom.sitesList === null) return;
+  dom.sitesList.replaceChildren();
+  const sites = currentSettings.disabledSites;
+  for (const host of sites) {
+    const item = document.createElement('li');
+    const name = document.createElement('span');
+    name.className = 'site-name';
+    name.textContent = host;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'danger';
+    remove.dataset.removeSite = host;
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', `Remove ${host}: turn PRISM back on there`);
+    remove.disabled = settingsBusy || settingsStore === null;
+    item.append(name, remove);
+    dom.sitesList.append(item);
+  }
+  dom.sitesList.hidden = sites.length === 0;
+  if (dom.sitesEmpty !== null) dom.sitesEmpty.hidden = sites.length > 0;
+}
+
+/**
+ * Show `currentSettings` in every control.
+ *
+ * @returns {void}
+ */
+function renderSettings() {
+  if (dom.trackpad !== null) dom.trackpad.checked = currentSettings.trackpadMode === true;
+  if (dom.sensitivityStandard !== null) {
+    dom.sensitivityStandard.checked = currentSettings.sensitivity === SENSITIVITY_STANDARD;
+  }
+  if (dom.sensitivityLarger !== null) {
+    dom.sensitivityLarger.checked = currentSettings.sensitivity === SENSITIVITY_LARGER;
+  }
+  renderSites();
+  applyRecorderThreshold();
+}
+
+/**
+ * Disable or enable every settings control while a save is in flight (or for
+ * good, when storage is missing).
+ *
+ * @param {boolean} value whether the controls are unavailable
+ * @returns {void}
+ */
+function setSettingsBusy(value) {
+  settingsBusy = value;
+  const off = value || settingsStore === null;
+  for (const control of [
+    dom.trackpad,
+    dom.sensitivityStandard,
+    dom.sensitivityLarger,
+    dom.siteInput,
+    dom.addSite,
+  ]) {
+    if (control !== null) control.disabled = off;
+  }
+  for (const button of document.querySelectorAll('[data-remove-site]')) button.disabled = off;
+}
+
+/**
+ * @param {string | null} message the problem with the typed site, or null to clear it
+ * @returns {void}
+ */
+function showSiteError(message) {
+  if (dom.siteInput !== null) {
+    if (message === null) dom.siteInput.removeAttribute('aria-invalid');
+    else dom.siteInput.setAttribute('aria-invalid', 'true');
+  }
+  if (dom.siteError === null) return;
+  dom.siteError.textContent = message ?? '';
+  dom.siteError.hidden = message === null;
+}
+
+/**
+ * Save the settings, with a busy line while it runs. On failure the controls
+ * go back to what is really stored.
+ *
+ * @param {object} next the settings to save
+ * @param {(saved: object) => string} describe the success line
+ * @returns {Promise<boolean>} whether it was saved
+ */
+async function saveSettings(next, describe) {
+  if (settingsStore === null || settingsBusy) return false;
+  setSettingsBusy(true);
+  showNote(dom.settingsStatus, 'busy', 'Saving…');
+  const result = await settingsStore.write(next);
+  setSettingsBusy(false);
+  if (!result.ok) {
+    renderSettings();
+    showNote(dom.settingsStatus, 'error', `Nothing was changed: ${result.error}`);
+    return false;
+  }
+  currentSettings = result.settings;
+  renderSettings();
+  showNote(dom.settingsStatus, 'success', describe(currentSettings));
+  return true;
+}
+
+/**
+ * @returns {Promise<void>} read the settings and show them
+ */
+async function refreshSettings() {
+  if (settingsStore === null) return;
+  setSettingsBusy(true);
+  showNote(dom.settingsStatus, 'busy', 'Loading settings…');
+  const result = await settingsStore.read();
+  setSettingsBusy(false);
+  currentSettings = result.settings;
+  renderSettings();
+  if (!result.ok) {
+    showNote(
+      dom.settingsStatus,
+      'error',
+      `Settings could not be read, so PRISM is using the defaults: ${result.error}`,
+    );
+    return;
+  }
+  hideNote(dom.settingsStatus);
+}
+
+/**
+ * Wire the three settings.
+ *
+ * @returns {void}
+ */
+function wireSettings() {
+  for (const [name, { moveThresholdPx, tokenThresholdPx }] of Object.entries(SENSITIVITY_THRESHOLDS)) {
+    for (const [part, value] of [
+      ['move', moveThresholdPx],
+      ['token', tokenThresholdPx],
+    ]) {
+      const span = document.querySelector(`[data-threshold="${name}-${part}"]`);
+      if (span !== null) span.textContent = String(value);
+    }
+  }
+  if (dom.sitesMax !== null) dom.sitesMax.textContent = String(MAX_DISABLED_SITES);
+
+  dom.trackpad?.addEventListener('change', () => {
+    const trackpadMode = dom.trackpad.checked;
+    saveSettings({ ...currentSettings, trackpadMode }, (saved) =>
+      saved.trackpadMode
+        ? 'Trackpad mode is on: hold Alt and drag with the left button. Right-drag still works.'
+        : 'Trackpad mode is off: gestures are right-drag only.',
+    );
+  });
+
+  for (const radio of [dom.sensitivityStandard, dom.sensitivityLarger]) {
+    radio?.addEventListener('change', () => {
+      if (!radio.checked) return;
+      saveSettings({ ...currentSettings, sensitivity: radio.value }, (saved) => {
+        const { moveThresholdPx, tokenThresholdPx } = thresholdsFor(saved);
+        return (
+          `Sensitivity is ${SENSITIVITY_NAMES[saved.sensitivity] ?? saved.sensitivity}: ` +
+          `${moveThresholdPx} px to start, ${tokenThresholdPx} px per stroke. ` +
+          'The recording pad below uses it too.'
+        );
+      });
+    });
+  }
+
+  dom.siteInput?.addEventListener('input', () => showSiteError(null));
+
+  dom.sitesForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (settingsStore === null || settingsBusy) return;
+    const added = addDisabledSite(currentSettings.disabledSites, dom.siteInput?.value ?? '');
+    if (!added.ok) {
+      showSiteError(added.error);
+      dom.siteInput?.focus();
+      return;
+    }
+    showSiteError(null);
+    const saved = await saveSettings(
+      { ...currentSettings, disabledSites: added.sites },
+      () => `PRISM is now off on ${added.host} and its subdomains, open tabs included.`,
+    );
+    if (saved && dom.siteInput !== null) dom.siteInput.value = '';
+    dom.siteInput?.focus();
+  });
+
+  dom.sitesList?.addEventListener('click', async (event) => {
+    const button = event.target?.closest?.('[data-remove-site]');
+    if (button === null || button === undefined) return;
+    const host = button.dataset.removeSite;
+    const index = currentSettings.disabledSites.indexOf(host);
+    const saved = await saveSettings(
+      { ...currentSettings, disabledSites: removeDisabledSite(currentSettings.disabledSites, host) },
+      () => `PRISM is back on for ${host}.`,
+    );
+    if (!saved) return;
+    // Focus the next site's Remove (or the previous one), else the field.
+    const buttons = [...document.querySelectorAll('[data-remove-site]')];
+    const next = buttons[Math.min(index, buttons.length - 1)] ?? null;
+    (next ?? dom.siteInput)?.focus();
+  });
+}
+
 // --- start ------------------------------------------------------------------
 
 /**
@@ -519,6 +791,7 @@ function start() {
   renderCommands();
   renderSequence();
   wireRecorder();
+  wireSettings();
 
   dom.contextSelect?.addEventListener('change', () => {
     renderCommands();
@@ -548,6 +821,14 @@ function start() {
 
   const area = storageArea();
   if (area === null) {
+    // W-T38: the settings cannot be read or saved either.
+    renderSettings();
+    setSettingsBusy(false);
+    showNote(
+      dom.settingsStatus,
+      'error',
+      'chrome.storage.local is not available, so settings cannot be saved or read. PRISM uses the defaults.',
+    );
     // A-10-style honesty: say what is missing rather than fail silently.
     showNote(
       dom.listStatus,
@@ -561,6 +842,8 @@ function start() {
   }
 
   store = createBindingsStore({ storage: area });
+  settingsStore = createSettingsStore({ storage: area });
+  refreshSettings();
   refreshBindings();
 }
 

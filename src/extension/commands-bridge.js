@@ -114,6 +114,33 @@
  * went wrong. The top frame is unchanged: it never sends these actions, and
  * keeps W-T19/W-T23's history and Navigation API path exactly.
  *
+ * THE EXTENSION'S OWN COMMANDS (W-T36, release 1.1.0)
+ * ---------------------------------------------------
+ * Three commands are not in the study vocabulary at all (`extra-commands.js`).
+ * `execute` asks `extraCommandIdFor(context, tokens)` before `commandIdFor`,
+ * so a built-in slot never reaches the testbed runner. `planExtraAction`
+ * plans each, and the service worker performs it:
+ *
+ *   page D,L  reopen-closed-tab     ACTION_REOPEN_CLOSED_TAB  chrome.sessions.restore()
+ *   page U,L  new-incognito-window  ACTION_INCOGNITO_WINDOW   chrome.windows.create({ incognito: true })
+ *   link U,L  open-link-incognito   ACTION_INCOGNITO_WINDOW   chrome.windows.create({ incognito: true, url })
+ *
+ * Open in incognito window resolves its address exactly as the four link
+ * commands do (`linkAddressOf`, `isUsableAddress`, `linkNotice`): web
+ * addresses only, so a `mailto:` or `tel:` link gets the same "not a web page"
+ * notice and nothing opens. Every outcome is said as it happened, never a
+ * false success (W-T23):
+ *
+ *   reopened              "Reopened the last closed tab." (or window). The
+ *                         reopened page's title and address are never shown:
+ *                         the status line lives in *this* page's DOM, where
+ *                         its scripts could read them.
+ *   nothing to restore    "Nothing to reopen."
+ *   incognito refused     the reason, named: incognito turned off by policy or
+ *                         a setting ("Incognito mode is disabled."), or the
+ *                         browser's own error text for anything else
+ *   opened                "Opened an incognito window."
+ *
  * PERMISSIONS — the justification the manifest cannot carry
  * ---------------------------------------------------------
  * `manifest.json` must stay strictly valid JSON, so there is nowhere in it to
@@ -122,6 +149,13 @@
  *
  *   "bookmarks"  `chrome.bookmarks.create` — spent by, and only by,
  *                ACTION_BOOKMARK (link R).
+ *   "sessions"   `chrome.sessions.restore()` — spent by, and only by,
+ *                ACTION_REOPEN_CLOSED_TAB (page D,L, W-T36). It is called with
+ *                no argument, so the browser reopens its own most recently
+ *                closed tab or window; the closed-tab list is never read,
+ *                listed or sent anywhere, and the worker answers only whether
+ *                a tab or a window came back. On its own the permission adds
+ *                no install warning.
  *   "storage"    Not spent by this file at all. It is FR-22's, spent by
  *                `bindings.js` (`storage.get` / `storage.set` on one local key)
  *                so a custom gesture survives a browser restart; its full
@@ -155,7 +189,8 @@
  *                frame's Back acts on is `sender.tab.id`, which every
  *                content-script message carries without permission.
  *   "windows"    Does not exist as a permission; `chrome.windows.create` is
- *                ungated, so ACTION_OPEN_WINDOW costs nothing.
+ *                ungated, so ACTION_OPEN_WINDOW and ACTION_INCOGNITO_WINDOW
+ *                cost nothing.
  *   "clipboardWrite" NOT requested: `navigator.clipboard.write` from a focused
  *                page during a gesture needs none. "clipboardRead" likewise —
  *                nothing here reads the clipboard.
@@ -187,6 +222,14 @@ import {
   describeTarget,
   getCommand,
 } from '../testbed/commands.js';
+import {
+  EXTRA_COMMAND_IDS as BUILT_IN_COMMAND_IDS,
+  NEW_INCOGNITO_WINDOW,
+  OPEN_LINK_INCOGNITO,
+  REOPEN_CLOSED_TAB,
+  extraCommandIdFor,
+  getExtraCommand,
+} from './extra-commands.js';
 
 // --- the message protocol ---------------------------------------------------
 
@@ -238,6 +281,15 @@ export const ACTION_GO_BACK = 'go-back';
 /** Go forward one page in the gesture's tab: page R from inside an iframe (W-T34). */
 export const ACTION_GO_FORWARD = 'go-forward';
 
+/** Reopen the most recently closed tab or window (page D,L, W-T36). */
+export const ACTION_REOPEN_CLOSED_TAB = 'reopen-closed-tab';
+
+/**
+ * Open an incognito window: empty (page U,L), or on a web address (link U,L)
+ * when the request carries a `url` (W-T36).
+ */
+export const ACTION_INCOGNITO_WINDOW = 'open-incognito-window';
+
 /**
  * Every action the service worker will accept. The worker rejects anything
  * else, so a malformed message can never reach a `chrome.*` call.
@@ -255,6 +307,8 @@ export const ACTIONS = Object.freeze([
   ACTION_IMAGE_PNG,
   ACTION_GO_BACK,
   ACTION_GO_FORWARD,
+  ACTION_REOPEN_CLOSED_TAB,
+  ACTION_INCOGNITO_WINDOW,
 ]);
 
 /**
@@ -291,6 +345,22 @@ export const NATIVE_ACTION_BY_COMMAND = Object.freeze({
 /** The six command ids above, for tests and for the operator guide. */
 export const NATIVE_COMMAND_IDS = Object.freeze(Object.keys(NATIVE_ACTION_BY_COMMAND));
 
+/**
+ * The extension's own built-in commands (W-T36), mapped to the action that
+ * performs each. Kept apart from `NATIVE_ACTION_BY_COMMAND`, which is A-3's
+ * six simulated study cells and nothing else.
+ *
+ * @type {Readonly<Record<string, string>>}
+ */
+export const EXTRA_ACTION_BY_COMMAND = Object.freeze({
+  [REOPEN_CLOSED_TAB]: ACTION_REOPEN_CLOSED_TAB,
+  [NEW_INCOGNITO_WINDOW]: ACTION_INCOGNITO_WINDOW,
+  [OPEN_LINK_INCOGNITO]: ACTION_INCOGNITO_WINDOW,
+});
+
+/** The three built-in command ids, for tests and for the content script's log. */
+export const EXTRA_COMMAND_IDS = BUILT_IN_COMMAND_IDS;
+
 /** The one testbed command whose extension behaviour is the picture, not the address. */
 export const COPY_IMAGE_COMMAND = 'copy-image';
 
@@ -298,17 +368,23 @@ export const COPY_IMAGE_COMMAND = 'copy-image';
 export const PNG_TYPE = 'image/png';
 
 /**
- * The permission list `manifest.json` must declare, in manifest order — four,
+ * The permission list `manifest.json` must declare, in manifest order — five,
  * each spent by exactly one feature: `"bookmarks"` by ACTION_BOOKMARK,
  * `"storage"` by `bindings.js`'s two `chrome.storage.local` calls (FR-22),
  * `"downloads"` by ACTION_DOWNLOAD, `"scripting"` by `background.js`'s
- * `injectIntoOpenTabs` (W-T34). Justified in this file's header and in
- * `background.js`'s; asserted by the tests, so the manifest cannot quietly
- * grow a permission nothing uses.
+ * `injectIntoOpenTabs` (W-T34), `"sessions"` by ACTION_REOPEN_CLOSED_TAB
+ * (W-T36). Justified in this file's header and in `background.js`'s; asserted
+ * by the tests, so the manifest cannot quietly grow a permission nothing uses.
  *
  * @type {ReadonlyArray<string>}
  */
-export const MANIFEST_PERMISSIONS = Object.freeze(['bookmarks', 'storage', 'downloads', 'scripting']);
+export const MANIFEST_PERMISSIONS = Object.freeze([
+  'bookmarks',
+  'storage',
+  'downloads',
+  'scripting',
+  'sessions',
+]);
 
 // --- file names and image addresses -----------------------------------------
 
@@ -735,6 +811,35 @@ const LINK_WORDS = Object.freeze({
 /** The four link command ids, for the tests. */
 export const LINK_COMMAND_IDS = Object.freeze(Object.keys(LINK_WORDS));
 
+/**
+ * The built-in link command (W-T36), worded like the two that open. Apart
+ * from `LINK_WORDS` so `LINK_COMMAND_IDS` stays the study's four.
+ *
+ * @type {Readonly<Record<string, {verb: string, place: string, article: string}>>}
+ */
+const EXTRA_LINK_WORDS = Object.freeze({
+  [OPEN_LINK_INCOGNITO]: Object.freeze({ verb: 'open', place: 'incognito window', article: 'an' }),
+});
+
+/**
+ * @param {unknown} commandId a command id
+ * @returns {{verb: string, place: string | null, article?: string} | undefined}
+ *   how a link command's notice words it, or undefined when it is not one
+ */
+function linkWordsFor(commandId) {
+  if (typeof commandId !== 'string') return undefined;
+  return LINK_WORDS[commandId] ?? EXTRA_LINK_WORDS[commandId];
+}
+
+/**
+ * @param {unknown} commandId a command id
+ * @returns {string | null} its label — a study command's, or a built-in one's
+ *   (W-T36) — or null when it is neither
+ */
+function labelOf(commandId) {
+  return getCommand(commandId)?.label ?? getExtraCommand(commandId)?.label ?? null;
+}
+
 /** The three image commands, and the verb each notice uses. */
 const IMAGE_VERBS = Object.freeze({
   'open-image-in-tab': 'open',
@@ -756,13 +861,14 @@ const APP_LINK_NOUNS = Object.freeze({
  * The notice for a link command that has nothing it may act on, or null when
  * it may act.
  *
- * @param {string} commandId one of the four link commands
+ * @param {string} commandId one of the four link commands, or the built-in
+ *   open in incognito window (W-T36)
  * @param {{kind: string, scheme: string | null}} address `linkAddressOf(target)`
  * @param {string} name the link's name
  * @returns {{reason: string, title: string, message: string} | null} the notice
  */
 export function linkNotice(commandId, address, name) {
-  const words = LINK_WORDS[commandId];
+  const words = linkWordsFor(commandId);
   if (words === undefined) return null;
   const kind = address?.kind ?? ADDRESS_NONE;
   if (kind === ADDRESS_WEB) return null;
@@ -772,7 +878,7 @@ export function linkNotice(commandId, address, name) {
   const tail = words.place === null ? '' : ' Click it normally.';
   let message;
   if (APP_LINK_NOUNS[kind] !== undefined) {
-    message = `${subject} is ${APP_LINK_NOUNS[kind]}, not a web page, so there's no page to open in a ${words.place}.${tail}`;
+    message = `${subject} is ${APP_LINK_NOUNS[kind]}, not a web page, so there's no page to open in ${words.article ?? 'a'} ${words.place}.${tail}`;
   } else if (kind === ADDRESS_SCRIPT) {
     message = `${subject} isn't a web link (it runs a script on this page), so there's no address to ${words.verb}.${tail}`;
   } else if (kind === ADDRESS_OTHER) {
@@ -780,7 +886,7 @@ export function linkNotice(commandId, address, name) {
   } else {
     message = `${subject} isn't a web link (it works like a button on this page), so there's no address to ${words.verb}.${tail}`;
   }
-  return { reason: kind, title: getCommand(commandId)?.label ?? commandId, message };
+  return { reason: kind, title: labelOf(commandId) ?? commandId, message };
 }
 
 /**
@@ -868,6 +974,52 @@ export function planNativeAction(commandId, info = {}) {
     url,
     title: action === ACTION_BOOKMARK ? text || url : null,
   });
+}
+
+// --- the extension's own commands (W-T36) -----------------------------------
+
+/**
+ * The worker's `reason` when `chrome.sessions.restore()` had nothing to bring
+ * back. The bridge says "Nothing to reopen." for it, and only for it.
+ */
+export const REASON_NOTHING_TO_RESTORE = 'nothing-to-restore';
+
+/** The worker's `reason` when incognito windows are turned off in this browser. */
+export const REASON_INCOGNITO_DISABLED = 'incognito-disabled';
+
+/**
+ * Chrome's rejection of `sessions.restore()` with an empty closed list
+ * ("There are no recently closed sessions.").
+ */
+export const NOTHING_TO_RESTORE = /no recently closed sessions/i;
+
+/**
+ * Chrome's rejection of `windows.create({ incognito: true })` when incognito
+ * is unavailable — the IncognitoModeAvailability policy, or a managed setting
+ * ("Incognito mode is disabled.").
+ */
+export const INCOGNITO_DISABLED = /incognito mode is disabled/i;
+
+/**
+ * Plan one of the extension's built-in commands, or `null`.
+ *
+ * `null` means "not a built-in command", or open in incognito window with no
+ * web address to open — which `execute` has already refused with a notice; a
+ * planned request never carries an address the worker must not open.
+ *
+ * @param {unknown} commandId the matched command id
+ * @param {object} [info] the target description; `url` is the link's address
+ * @returns {{action: string, url?: string} | null} the request, or null
+ */
+export function planExtraAction(commandId, info = {}) {
+  if (typeof commandId !== 'string') return null;
+  const action = EXTRA_ACTION_BY_COMMAND[commandId];
+  if (action === undefined) return null;
+  if (commandId !== OPEN_LINK_INCOGNITO) return Object.freeze({ action });
+
+  const url = urlOrNull(info?.url);
+  if (url === null || classifyHref(url).kind !== ADDRESS_WEB) return null;
+  return Object.freeze({ action, url });
 }
 
 // --- the orphaned content script --------------------------------------------
@@ -2045,7 +2197,7 @@ export function createCommandBridge({
       ok: false,
       status: STATUS_ERROR,
       commandId,
-      label: getCommand(commandId)?.label ?? null,
+      label: labelOf(commandId),
       context,
       tokens: sequence,
       kind: NATIVE,
@@ -2206,6 +2358,123 @@ export function createCommandBridge({
     };
   }
 
+  /**
+   * The status line one built-in command's settled request shows (W-T36).
+   * Success is said only of a response that reports it, and the reopened
+   * page is never named (see the header).
+   *
+   * @param {string} commandId the built-in command
+   * @param {object} response the worker's answer
+   * @param {object} info the target description
+   * @returns {{detail: object, outcome: string}} the announcement and its outcome
+   */
+  function extraOutcome(commandId, response, info) {
+    const title = labelOf(commandId) ?? commandId;
+    const reason = typeof response?.error === 'string' && response.error.length > 0
+      ? response.error
+      : 'no answer from the service worker';
+    const failed = (message, outcome) => ({
+      detail: { tone: 'error', title, message, holdMs: NOTICE_MS },
+      outcome,
+    });
+
+    if (commandId === REOPEN_CLOSED_TAB) {
+      if (response?.ok === true) {
+        const what = response.detail?.kind === 'window' ? 'window' : 'tab';
+        return { detail: { tone: 'success', title, message: `Reopened the last closed ${what}.` }, outcome: 'reopened' };
+      }
+      if (response?.reason === REASON_NOTHING_TO_RESTORE) return failed('Nothing to reopen.', 'nothing');
+      return failed(`the browser reopened nothing (${reason}).`, 'failed');
+    }
+
+    const linked = commandId === OPEN_LINK_INCOGNITO;
+    if (response?.ok === true) {
+      return {
+        detail: {
+          tone: 'success',
+          title,
+          message: linked ? `Opened ${info.label} in an incognito window.` : 'Opened an incognito window.',
+        },
+        outcome: 'opened',
+      };
+    }
+    if (response?.reason === REASON_INCOGNITO_DISABLED) {
+      return failed(
+        `incognito windows are turned off in this browser, by policy or a setting (${reason}), so nothing was opened.`,
+        'refused',
+      );
+    }
+    return failed(`the browser did not open an incognito window (${reason}).`, 'refused');
+  }
+
+  /**
+   * Perform one of the extension's built-in commands through the worker
+   * (W-T36). The plan exists — `execute` refused anything with nothing to act
+   * on — so this says pending now, and the outcome when the worker answers.
+   *
+   * @param {string} context the context
+   * @param {string[]} sequence the tokens
+   * @param {string} commandId the built-in command
+   * @param {object} info the target description
+   * @param {{action: string, url?: string}} plan the request
+   * @returns {object} a `CommandResult`
+   */
+  function runExtra(context, sequence, commandId, info, plan) {
+    const label = labelOf(commandId) ?? commandId;
+    const pending =
+      commandId === REOPEN_CLOSED_TAB
+        ? 'reopening the most recently closed tab or window…'
+        : commandId === OPEN_LINK_INCOGNITO
+          ? `opening ${info.label} in an incognito window…`
+          : 'opening an incognito window…';
+    say({ tone: 'pending', title: label, message: pending });
+
+    let sent;
+    try {
+      sent = Promise.resolve(dispatch(plan));
+    } catch (error) {
+      sent = Promise.reject(error);
+    }
+    const done = sent
+      .then(
+        (response) => response,
+        (error) => ({ ok: false, action: plan.action, error: reasonOf(error) }),
+      )
+      .then((response) => {
+        if (response?.invalidated === true) return { ...response, outcome: 'invalidated' }; // the context guard speaks
+        const { detail, outcome } = extraOutcome(commandId, response, info);
+        say(detail);
+        return { ...response, outcome };
+      });
+
+    return {
+      ok: true,
+      status: STATUS_EXECUTED,
+      commandId,
+      label,
+      context,
+      tokens: sequence,
+      // Not a study cell at all: the extension's own command, performed by the
+      // browser. Never simulated.
+      kind: NATIVE,
+      simulated: false,
+      builtIn: true,
+      effect: {
+        type: EFFECT_NATIVE,
+        ok: true,
+        native: true,
+        pending: true,
+        action: plan.action,
+        url: plan.url ?? null,
+        commandId,
+        summary: `${label}: ${pending} (chrome.* via the service worker)`,
+        done,
+      },
+      target: info,
+      error: null,
+    };
+  }
+
   return {
     /**
      * @param {string} context the context resolved at press (FR-06)
@@ -2215,7 +2484,11 @@ export function createCommandBridge({
      */
     execute(context, tokens, target = null) {
       const sequence = Array.isArray(tokens) ? [...tokens] : [];
-      const commandId = commandIdFor(context, sequence);
+      // W-T36: the extension's own slots first. None of them is a study cell,
+      // so `commandIdFor` would answer null for each; asking first keeps a
+      // built-in command from ever reaching the testbed runner.
+      const builtInId = extraCommandIdFor(context, sequence);
+      const commandId = builtInId ?? commandIdFor(context, sequence);
       const describeOptions =
         typeof getSelectionText === 'function' ? { getSelectionText } : {};
 
@@ -2224,7 +2497,7 @@ export function createCommandBridge({
       // clicked, focused or sent an event.
       let subject = target;
       let address = null;
-      if (context === CONTEXT_LINK && LINK_WORDS[commandId] !== undefined) {
+      if (context === CONTEXT_LINK && linkWordsFor(commandId) !== undefined) {
         address = linkAddressOf(target);
         const notice = linkNotice(commandId, address, linkNameOf(target));
         if (notice !== null) {
@@ -2237,6 +2510,17 @@ export function createCommandBridge({
       let info =
         described.markup === null ? described : { ...described, svgNamespace: svgNamespaceOf(subject) };
       if (address !== null) info = { ...info, url: address.url };
+
+      if (builtInId !== null) {
+        const extraPlan = planExtraAction(builtInId, info);
+        if (extraPlan === null) {
+          // The link checks above answer every case known; this keeps a
+          // built-in command with nothing to act on from claiming anything.
+          const notice = unperformed(labelOf(builtInId) ?? builtInId);
+          return refuse(context, sequence, builtInId, info, { reason: 'unplanned', ...notice });
+        }
+        return runExtra(context, sequence, builtInId, info, extraPlan);
+      }
 
       if (IMAGE_VERBS[commandId] !== undefined && !hasImageSource(info, subject)) {
         return refuse(context, sequence, commandId, info, imageNotice(commandId, info));

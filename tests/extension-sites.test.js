@@ -19,6 +19,13 @@
  *   7. sub-frames             100 x 50 does not start; resized to 400 x 300 it does
  *   8. orphans                a dead previous copy is replaced, silently; a
  *                             live one is not
+ *   9. leaving the frame      W-T39: a gesture-starting press captures the
+ *                             pointer on <html> at once, so a stroke whose
+ *                             moves and release go over an ad iframe still
+ *                             runs; FR-02 and a refused capture are unchanged
+ *
+ * W-T39 also moved the guide's stylesheet from a <link> to a <style> holding
+ * the text content.js reads once (block 3).
  *
  * Blocks 2, 3, 7 and 8 run the real `src/extension/content.js` — the classic
  * script itself, with its real dynamic imports of the real modules — against
@@ -63,7 +70,7 @@ import { createCommandRunner, createRecordingEffects } from '../src/testbed/comm
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = resolve(PROJECT_ROOT, 'src');
 const CONTENT_SOURCE = readFileSync(resolve(SRC, 'extension/content.js'), 'utf8');
-const GUIDE_CSS_URL = pathToFileURL(resolve(SRC, 'testbed/guide.css')).href;
+const GUIDE_CSS = readFileSync(resolve(SRC, 'testbed/guide.css'), 'utf8');
 
 /* ------------------------------------------------------------------ *
  * A DOM shim that propagates
@@ -387,10 +394,13 @@ function settle() {
  * ------------------------------------------------------------------ */
 
 /**
- * @param {object} [options] `{ clipboard, width, height, legacyTarget }`
+ * @param {object} [options] `{ clipboard, legacyTarget, pressCapture }`.
+ *   `pressCapture: false` is the W-T38 adapter (W-T39's control case): the
+ *   adapter is given a document it cannot listen on, so only the engine's own
+ *   capture at the gate remains.
  * @returns {object} the harness
  */
-function createSiteHarness({ clipboard = null, legacyTarget = false } = {}) {
+function createSiteHarness({ clipboard = null, legacyTarget = false, pressCapture = true } = {}) {
   const { doc, win } = createPage();
   const clock = createClock();
   const messages = [];
@@ -409,14 +419,20 @@ function createSiteHarness({ clipboard = null, legacyTarget = false } = {}) {
   const getSelectionText = () => host.getSelectionText();
   const runner = createCommandRunner({ effects, getSelectionText });
   const bridge = createCommandBridge({ runner, dispatch, announcer, getSelectionText, clipboard: null });
-  const mount = createGuideMount({ doc, styleUrl: GUIDE_CSS_URL });
+  const mount = createGuideMount({ doc, styleText: GUIDE_CSS });
   const strokes = [];
   const errors = [];
   host = createGestureHost({
     doc,
     win,
     // The control case: the pre-W-T33 default, <html> in the bubble phase.
-    ...(legacyTarget ? {} : { target: createCaptureTarget({ win, doc }), contextMenuTarget: win, mount }),
+    ...(legacyTarget
+      ? {}
+      : {
+          target: createCaptureTarget({ win, doc: pressCapture ? doc : { documentElement: doc.documentElement } }),
+          contextMenuTarget: win,
+          mount,
+        }),
     runCommand: (context, tokens, target) => bridge.execute(context, tokens, target),
     now: clock.now,
     setTimer: clock.setTimer,
@@ -549,7 +565,7 @@ test('1. control: the old bubble-phase target on <html> never hears that page', 
   harness.host.stop();
 });
 
-test('1. every listener is on the window in the capture phase, and stop removes them all', () => {
+test('1. every gesture listener is on the window in the capture phase, and stop removes them all', () => {
   const harness = createSiteHarness();
   const { win, doc } = harness;
   assert.equal(win.listenerCount('pointerdown', true), 2, 'the host press handler, then the controller');
@@ -558,12 +574,19 @@ test('1. every listener is on the window in the capture phase, and stop removes 
   assert.equal(win.listenerCount('pointercancel', true), 1);
   assert.equal(win.listenerCount('pointerdown', false), 0);
   assert.equal(doc.documentElement.listenerCount('pointerdown'), 0);
+  // W-T39: the press capture, on the document's capture phase, and nothing else there.
+  assert.equal(doc.listenerCount('pointerdown', true), 1);
+  assert.equal(doc.listenerCount('pointerup', true), 1);
+  assert.equal(doc.listenerCount('pointercancel', true), 1);
+  assert.equal(doc.listenerCount('pointermove'), 0);
+  assert.equal(doc.listenerCount('pointerdown', false), 0);
   // FR-02: exactly one contextmenu listener anywhere — the controller's gate.
   assert.equal(win.listenerCount('contextmenu', true), 1);
   assert.equal(doc.listenerCount('contextmenu'), 0);
   harness.host.stop();
   for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'contextmenu']) {
     assert.equal(win.listenerCount(type), 0, `${type} removed`);
+    assert.equal(doc.listenerCount(type), 0, `${type} removed from the document`);
   }
 });
 
@@ -639,10 +662,12 @@ test('3. the guide layer lives in the closed shadow root, and nothing goes in <h
     GUIDE_HOST_STYLE,
     'all: initial; position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 2147482999; pointer-events: none',
   );
-  const link = mount.root.children.find((child) => child.tagName === 'LINK');
-  assert.equal(link.rel, 'stylesheet');
-  assert.equal(link.href, GUIDE_CSS_URL);
-  const reset = mount.root.children.find((child) => child.tagName === 'STYLE');
+  // W-T39: the guide's stylesheet is its text, in a <style>; never a <link>.
+  assert.equal(mount.root.children.some((child) => child.tagName === 'LINK'), false);
+  const styles = mount.root.children.filter((child) => child.tagName === 'STYLE');
+  const guideStyle = styles.find((child) => child.hasAttribute('data-prism-guide-styles'));
+  assert.equal(guideStyle.textContent, GUIDE_CSS);
+  const reset = styles.find((child) => !child.hasAttribute('data-prism-guide-styles'));
   assert.match(reset.textContent, /:host \{ all: initial !important;/);
 
   assert.equal(doc.head.children.length, 0, 'nothing appended to <head>');
@@ -957,6 +982,24 @@ function createChrome({ id = 'prism-test-id' } = {}) {
   };
 }
 
+/**
+ * W-T39: a `fetch` for the shim window that reads the extension's own files,
+ * as a content script reading `chrome.runtime.getURL(...)` does.
+ *
+ * @param {string[]} log every URL asked for
+ * @param {{fail?: string}} [options] `fail`: 'reject' | 'status'
+ * @returns {Function} the fetch
+ */
+function createFileFetch(log, { fail = null } = {}) {
+  return async (url) => {
+    log.push(String(url));
+    if (fail === 'reject') throw new TypeError('Failed to fetch');
+    if (fail === 'status') return { ok: false, status: 404, text: async () => '' };
+    const text = readFileSync(fileURLToPath(url), 'utf8');
+    return { ok: true, status: 200, text: async () => text };
+  };
+}
+
 /** @returns {object} a console that keeps everything and prints nothing */
 function createConsole() {
   const lines = [];
@@ -1001,6 +1044,8 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 test('2/3. content.js at document_start: no <body>, no <head>, and the guide still blooms in its shadow root', async () => {
   const page = createPage({ noBody: true });
   const chrome = createChrome();
+  const fetched = [];
+  page.win.fetch = createFileFetch(fetched);
   const logs = runContentScript(page, chrome);
   await until(() => isLive(page.win), 'the host to start');
   assert.deepEqual(logs.lines.filter((line) => line.level === 'error'), []);
@@ -1019,9 +1064,15 @@ test('2/3. content.js at document_start: no <body>, no <head>, and the guide sti
   assert.equal(host.guide.isVisible(), true);
   assert.equal(host.guide.getLayer().parentNode, mount.root);
   assert.equal(mount.root.mode, 'closed');
-  const link = mount.root.children.find((child) => child.tagName === 'LINK');
-  assert.equal(link.href, pathToFileURL(resolve(SRC, 'testbed/guide.css')).href);
+  // W-T39: the stylesheet was read once from the extension's own URL and is
+  // in a <style> in the shadow root; there is no <link> to load anywhere.
+  assert.deepEqual(fetched, [pathToFileURL(resolve(SRC, 'testbed/guide.css')).href]);
   assert.ok(chrome.calls.getURL.includes('testbed/guide.css'));
+  assert.equal(mount.root.children.some((child) => child.tagName === 'LINK'), false);
+  const guideStyle = mount.root.children.find(
+    (child) => child.tagName === 'STYLE' && child.hasAttribute('data-prism-guide-styles'),
+  );
+  assert.equal(guideStyle.textContent, GUIDE_CSS);
 
   dispatchEvent(page.doc.documentElement, { ...press, type: 'pointerup', buttons: 0 });
   const menu = dispatchEvent(page.doc.documentElement, { type: 'contextmenu', button: 2 });
@@ -1029,6 +1080,37 @@ test('2/3. content.js at document_start: no <body>, no <head>, and the guide sti
   assert.equal(host.guide.isVisible(), false);
   page.win.__prism.retire();
   assert.equal(page.win.listenerCount('pointerdown'), 0);
+});
+
+test('3. content.js (W-T39): a stylesheet that cannot be read mounts the guide unstyled, with no error', async () => {
+  for (const [label, fetchStub] of [
+    ['no fetch at all', undefined],
+    ['fetch rejects', createFileFetch([], { fail: 'reject' })],
+    ['HTTP 404', createFileFetch([], { fail: 'status' })],
+  ]) {
+    const page = createPage();
+    if (fetchStub !== undefined) page.win.fetch = fetchStub;
+    const logs = runContentScript(page, createChrome());
+    await until(() => isLive(page.win), `${label}: the host to start`);
+    assert.deepEqual(logs.lines.filter((line) => line.level === 'error'), [], `${label}: no console error`);
+    assert.equal(
+      logs.lines.filter((line) => line.level === 'debug' && /stylesheet could not be read/.test(line.text)).length,
+      1,
+      `${label}: one debug line says so`,
+    );
+    const { mount, host } = page.win.__prism;
+    assert.equal(
+      mount.root.children.some((child) => child.tagName === 'LINK' || child.hasAttribute?.('data-prism-guide-styles')),
+      false,
+      `${label}: no guide stylesheet`,
+    );
+    const press = { type: 'pointerdown', button: 2, buttons: 2, pointerId: 1, clientX: 500, clientY: 400 };
+    dispatchEvent(page.doc.body, press);
+    await sleep(320);
+    assert.equal(host.guide.isVisible(), true, `${label}: the guide still blooms`);
+    dispatchEvent(page.doc.body, { ...press, type: 'pointerup', buttons: 0 });
+    page.win.__prism.retire();
+  }
 });
 
 test('3. content.js: nothing is appended to <head>, and a removed host comes back at the next press', async () => {
@@ -1062,6 +1144,10 @@ test('3. content.js: the context guard still runs before the host press handler 
   assert.equal(host.getResolution(), null, 'the press never reached the host');
   assert.equal(host.isRunning(), false);
   assert.equal(page.win.listenerCount('pointerdown'), 0);
+  // W-T39: nor the press capture, which went with the host before the press
+  // reached the document.
+  assert.deepEqual(page.doc.documentElement.captures, [], 'the pointer was never captured');
+  assert.equal(page.doc.listenerCount('pointerdown'), 0);
   dispatchEvent(page.doc.body, { ...press, type: 'pointermove', clientY: 460 });
   dispatchEvent(page.doc.body, { ...press, type: 'pointerup', buttons: 0, clientY: 460 });
   assert.equal(dispatchEvent(page.doc.body, { type: 'contextmenu' }).defaultPrevented, false);
@@ -1230,4 +1316,249 @@ test('8. a previous handle whose isAlive throws counts as dead; its retire runs 
   await until(() => isLive(page.win), 'the new copy');
   assert.equal(retired, 1);
   page.win.__prism.retire();
+});
+
+/* ------------------------------------------------------------------ *
+ * 9. W-T39: strokes that end over an iframe
+ * ------------------------------------------------------------------ */
+
+/** Where the ad frame starts, px from the top: 10 px under the press point. */
+const AD_TOP = 410;
+
+/**
+ * A page with a cross-origin ad frame just under the text, its pointer events
+ * routed the way a browser routes them: to `<html>` while it holds that
+ * pointer's capture (released after `pointerup` / `pointercancel`), otherwise
+ * to whatever is under the pointer — and a point over the frame belongs to
+ * the frame's own document, which this window never hears. The `contextmenu`
+ * that follows a release is raised by the frame that got the release (as
+ * Chrome does on Windows): in this document at the `<iframe>` element, or in
+ * the ad's.
+ *
+ * @param {object} [options] `createSiteHarness` options
+ * @returns {object} the harness, plus `send`, `menuAfter`, `ad`, `adHeard`
+ */
+function createFramedPage(options = {}) {
+  const harness = createSiteHarness(options);
+  const { doc } = harness;
+  const html = doc.documentElement;
+  const paragraph = doc.body.appendChild(doc.createElement('p'));
+  appendText(paragraph, 'Article text right above an ad slot.');
+  const iframe = doc.body.appendChild(doc.createElement('iframe'));
+  const ad = createPage({ subFrame: true, width: 300, height: 250 });
+  const adHeard = [];
+  for (const type of ['pointermove', 'pointerup', 'contextmenu']) {
+    ad.win.addEventListener(type, (event) => adHeard.push(event.type), true);
+  }
+  let holder = null;
+  html.setPointerCapture = (id) => {
+    html.captures.push(['set', id]);
+    holder = id;
+  };
+  html.releasePointerCapture = (id) => {
+    html.captures.push(['release', id]);
+    if (holder === id) holder = null;
+  };
+  html.hasPointerCapture = (id) => holder === id;
+
+  let lastReleaseInTop = null;
+  /** @param {object} init the event @returns {object} it, as dispatched */
+  function send(init) {
+    const overAd = init.clientY >= AD_TOP;
+    const captured = holder === init.pointerId;
+    const event = captured ? dispatchEvent(html, init) : dispatchEvent(overAd ? ad.doc.body : paragraph, init);
+    if (init.type === 'pointerup') lastReleaseInTop = captured || !overAd;
+    // The browser's implicit release after the up or the cancel.
+    if ((init.type === 'pointerup' || init.type === 'pointercancel') && holder === init.pointerId) holder = null;
+    return event;
+  }
+  /** @returns {object} the contextmenu after the last release, raised where the browser raises it */
+  function menuAfter() {
+    return lastReleaseInTop
+      ? dispatchEvent(iframe, { type: 'contextmenu', button: SECONDARY_BUTTON })
+      : dispatchEvent(ad.doc.body, { type: 'contextmenu', button: SECONDARY_BUTTON });
+  }
+  return { ...harness, paragraph, iframe, ad, adHeard, send, menuAfter, holder: () => holder };
+}
+
+/**
+ * A 60 px downward right-drag from (400, 400) whose moves and release are over
+ * the ad frame from the first move on.
+ *
+ * @param {object} page `createFramedPage`
+ * @returns {object} the contextmenu that followed
+ */
+function strokeIntoAd(page) {
+  const common = { pointerId: 1, pointerType: 'mouse', clientX: 400 };
+  page.send({ ...common, type: 'pointerdown', button: SECONDARY_BUTTON, buttons: 2, clientY: 400 });
+  for (const y of [420, 440, 460]) page.send({ ...common, type: 'pointermove', button: -1, buttons: 2, clientY: y });
+  page.send({ ...common, type: 'pointerup', button: SECONDARY_BUTTON, buttons: 0, clientY: 460 });
+  return page.menuAfter();
+}
+
+/**
+ * @param {object} harness a harness
+ * @returns {object} a paragraph of plain text on its page
+ */
+function addParagraph(harness) {
+  const paragraph = harness.doc.body.appendChild(harness.doc.createElement('p'));
+  appendText(paragraph, 'Text.');
+  return paragraph;
+}
+
+test('9. a secondary press captures the pointer on <html> at once, and its release gives it back', () => {
+  const harness = createSiteHarness();
+  const { doc } = harness;
+  const paragraph = addParagraph(harness);
+  const common = { pointerId: 4, pointerType: 'mouse', clientX: 400 };
+  dispatchEvent(paragraph, { ...common, type: 'pointerdown', button: SECONDARY_BUTTON, buttons: 2, clientY: 300 });
+  assert.deepEqual(doc.documentElement.captures, [['set', 4]], 'captured at the press, before any move');
+  dispatchEvent(paragraph, { ...common, type: 'pointermove', buttons: 2, clientY: 360 });
+  dispatchEvent(paragraph, { ...common, type: 'pointerup', button: SECONDARY_BUTTON, buttons: 0, clientY: 360 });
+  assert.deepEqual(doc.documentElement.captures.at(-1), ['release', 4], 'released at the up');
+  assert.equal(harness.host.getLastCommand().commandId, 'scroll-to-bottom');
+  harness.host.stop();
+});
+
+test('9. a stroke whose moves and release go over an ad iframe still arms, runs, and keeps its menu shut', () => {
+  const page = createFramedPage();
+  const menu = strokeIntoAd(page);
+  assert.equal(page.strokes.length, 1, 'the release reached the engine');
+  assert.equal(page.strokes[0].status, 'exact');
+  assert.equal(page.host.getLastCommand().commandId, 'scroll-to-bottom');
+  assert.deepEqual(page.adHeard, [], 'the ad frame heard none of it');
+  assert.equal(menu.defaultPrevented, true, 'the gesture keeps its own menu shut (it moved 60 px)');
+  assert.equal(page.holder(), null, 'nothing is left captured');
+  assert.equal(page.errors.length, 0);
+  page.host.stop();
+});
+
+test('9. control: without the press capture (the W-T38 adapter) that stroke is lost to the ad frame', () => {
+  const page = createFramedPage({ pressCapture: false });
+  const menu = strokeIntoAd(page);
+  assert.equal(page.strokes.length, 0, 'which is the failure W-T39 fixes');
+  assert.equal(page.host.getLastCommand(), null);
+  assert.deepEqual(page.adHeard, ['pointermove', 'pointermove', 'pointermove', 'pointerup', 'contextmenu']);
+  assert.equal(menu.defaultPrevented, false, 'and the ad frame opens its own menu');
+  page.host.stop();
+});
+
+test('9. FR-02 with the press capture: a <= 10 px right-click keeps the menu, in both event orders', () => {
+  const harness = createSiteHarness();
+  const { doc, win } = harness;
+  const paragraph = addParagraph(harness);
+  const common = { pointerId: 2, pointerType: 'mouse', clientX: 500 };
+  const press = { ...common, type: 'pointerdown', button: SECONDARY_BUTTON, buttons: 2, clientY: 300 };
+  const nudge = { ...common, type: 'pointermove', buttons: 2, clientX: 505, clientY: 306 };
+  const release = { ...common, type: 'pointerup', button: SECONDARY_BUTTON, buttons: 0, clientX: 505, clientY: 306 };
+
+  // Windows: the menu follows the release. The guide bloomed during the hold.
+  dispatchEvent(paragraph, press);
+  harness.clock.advance(400);
+  assert.equal(harness.host.guide.isVisible(), true);
+  dispatchEvent(paragraph, nudge);
+  dispatchEvent(paragraph, release);
+  const after = dispatchEvent(paragraph, { type: 'contextmenu', button: SECONDARY_BUTTON });
+  assert.equal(after.defaultPrevented, false, 'the site menu opens');
+  assert.equal(after.target, paragraph, 'on the element pressed');
+  assert.equal(harness.strokes.at(-1).status, 'unarmed');
+  // Captured once, at the press (never armed, so never again at the gate),
+  // and given back: by the engine's own stroke end, then by the adapter.
+  assert.deepEqual(doc.documentElement.captures, [['set', 2], ['release', 2], ['release', 2]]);
+
+  // macOS / Linux: the menu fires while the button is still down.
+  dispatchEvent(paragraph, press);
+  const during = dispatchEvent(paragraph, { type: 'contextmenu', button: SECONDARY_BUTTON });
+  assert.equal(during.defaultPrevented, false, 'the site menu opens');
+  dispatchEvent(paragraph, release);
+  assert.equal(harness.strokes.at(-1).status, 'unarmed');
+
+  // And a real drag still keeps it shut.
+  dispatchEvent(paragraph, press);
+  dispatchEvent(paragraph, { ...nudge, clientX: 500, clientY: 340 });
+  dispatchEvent(paragraph, { ...release, clientX: 500, clientY: 340 });
+  assert.equal(dispatchEvent(paragraph, { type: 'contextmenu', button: SECONDARY_BUTTON }).defaultPrevented, true);
+  assert.equal(win.listenerCount('contextmenu', true), 1, 'still exactly one contextmenu listener');
+  assert.equal(doc.listenerCount('contextmenu'), 0);
+  harness.host.stop();
+});
+
+test('9. a capture the browser refuses is caught and harmless; a page-made press is never captured', () => {
+  const harness = createSiteHarness();
+  const { doc } = harness;
+  const paragraph = addParagraph(harness);
+  let refused = 0;
+  doc.documentElement.setPointerCapture = () => {
+    refused += 1;
+    throw new DOMException('No active pointer with the given id is found.', 'NotFoundError');
+  };
+  doc.documentElement.releasePointerCapture = () => {
+    throw new DOMException('No active pointer with the given id is found.', 'NotFoundError');
+  };
+  const common = { pointerId: 99, pointerType: 'mouse', clientX: 400 };
+  assert.doesNotThrow(() => {
+    dispatchEvent(paragraph, { ...common, type: 'pointerdown', button: SECONDARY_BUTTON, buttons: 2, clientY: 300 });
+    dispatchEvent(paragraph, { ...common, type: 'pointermove', buttons: 2, clientY: 360 });
+    dispatchEvent(paragraph, { ...common, type: 'pointerup', button: SECONDARY_BUTTON, buttons: 0, clientY: 360 });
+  });
+  assert.equal(refused, 2, 'refused at the press, and again by the engine at the gate');
+  assert.equal(harness.host.getLastCommand().commandId, 'scroll-to-bottom', 'the stroke ran as before');
+  assert.equal(dispatchEvent(paragraph, { type: 'contextmenu', button: SECONDARY_BUTTON }).defaultPrevented, true);
+  assert.equal(harness.errors.length, 0, "nothing reached the host's error report");
+
+  // A press a page script dispatched (isTrusted: false) takes no capture.
+  const captures = [];
+  doc.documentElement.setPointerCapture = (id) => captures.push(['set', id]);
+  doc.documentElement.releasePointerCapture = (id) => captures.push(['release', id]);
+  const fake = { ...common, isTrusted: false, clientY: 300 };
+  dispatchEvent(paragraph, { ...fake, type: 'pointerdown', button: SECONDARY_BUTTON, buttons: 2 });
+  assert.deepEqual(captures, []);
+  dispatchEvent(paragraph, { ...fake, type: 'pointerup', button: SECONDARY_BUTTON, buttons: 0 });
+  harness.host.stop();
+});
+
+test('9. only a gesture-starting press is captured; a pointercancel gives it back', () => {
+  const harness = createSiteHarness();
+  const { doc } = harness;
+  const paragraph = addParagraph(harness);
+  const captures = doc.documentElement.captures;
+  const at = { pointerType: 'mouse', clientX: 400, clientY: 300 };
+  for (const button of [0, 1]) {
+    dispatchEvent(paragraph, { ...at, pointerId: 1, type: 'pointerdown', button, buttons: button === 0 ? 1 : 4 });
+    dispatchEvent(paragraph, { ...at, pointerId: 1, type: 'pointerup', button, buttons: 0 });
+  }
+  // Alt + left with trackpad mode off is a plain left press.
+  dispatchEvent(paragraph, { ...at, pointerId: 1, altKey: true, type: 'pointerdown', button: 0, buttons: 1 });
+  dispatchEvent(paragraph, { ...at, pointerId: 1, altKey: true, type: 'pointerup', button: 0, buttons: 0 });
+  assert.deepEqual(captures, [], 'left, middle and Alt + left take nothing');
+
+  dispatchEvent(paragraph, { ...at, pointerId: 6, type: 'pointerdown', button: SECONDARY_BUTTON, buttons: 2 });
+  // Another pointer's release leaves this capture alone.
+  dispatchEvent(paragraph, { ...at, pointerId: 7, type: 'pointerup', button: 0, buttons: 0 });
+  assert.deepEqual(captures, [['set', 6]]);
+  dispatchEvent(paragraph, { ...at, pointerId: 6, type: 'pointercancel', buttons: 0 });
+  assert.deepEqual(captures.at(-1), ['release', 6], 'the cancel released it');
+  harness.host.stop();
+});
+
+test('9. trackpad mode: an Alt + left press is captured at once and released at its up; a plain left press is not', () => {
+  const { doc, win } = createPage();
+  const target = createCaptureTarget({ win, doc, trackpadMode: true });
+  const seen = [];
+  const listener = (event) => seen.push(event.button);
+  target.addEventListener('pointerdown', listener);
+  const captures = doc.documentElement.captures;
+  const at = { pointerId: 3, pointerType: 'mouse', clientX: 400, clientY: 300 };
+  dispatchEvent(doc.body, { ...at, altKey: true, type: 'pointerdown', button: 0, buttons: 1 });
+  assert.deepEqual(seen, [SECONDARY_BUTTON], 'the engine sees the secondary button');
+  assert.deepEqual(captures, [['set', 3]], 'and the pointer is captured at the press');
+  dispatchEvent(doc.body, { ...at, altKey: true, type: 'pointerup', button: 0, buttons: 0 });
+  assert.deepEqual(captures, [['set', 3], ['release', 3]]);
+  dispatchEvent(doc.body, { ...at, type: 'pointerdown', button: 0, buttons: 1 });
+  dispatchEvent(doc.body, { ...at, type: 'pointerup', button: 0, buttons: 0 });
+  assert.equal(captures.length, 2, 'a plain left press is left alone');
+  target.removeEventListener('pointerdown', listener);
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel']) {
+    assert.equal(doc.listenerCount(type), 0, `${type}: the press capture went with the last listener`);
+  }
 });

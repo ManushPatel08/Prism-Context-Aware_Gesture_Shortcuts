@@ -59,8 +59,9 @@
  *     installed on the same target and phase *before* `host.start()`, so it
  *     still runs before the host's press handler. Nothing touches
  *     `document.body`: the guide lives in a closed shadow root on `<html>`
- *     (`createGuideMount`), attached at the first press, and that root loads
- *     `testbed/guide.css` itself. Nothing is added to `<head>`.
+ *     (`createGuideMount`), attached at the first press, holding the text of
+ *     `testbed/guide.css` in a `<style>` (W-T39, below). Nothing is added to
+ *     `<head>`.
  *   - In a sub-frame (`all_frames`) it does not start until the frame's
  *     viewport is at least `MIN_FRAME_WIDTH_PX` x `MIN_FRAME_HEIGHT_PX`, checked
  *     at load and on every `resize`, so a tiny ad frame is never touched. A
@@ -72,6 +73,34 @@
  *     the old extension (its runtime is dead: `window.__prism.isAlive()`
  *     answers false, or it predates that check) is taken down **silently** —
  *     no "reload this page" notice — and this copy starts fresh.
+ *
+ * W-T38 — THE THREE SETTINGS
+ * --------------------------
+ * `extension/settings.js` is imported on its own, beside the four modules,
+ * and the one `prism.settings` key is read and sanitised before anything is
+ * built. If that module or that key cannot be read, the defaults stand, which
+ * is today's behaviour exactly, so a settings failure never costs a page its
+ * gestures.
+ *   - On a listed site (this frame's hostname, or any frame above it up to
+ *     the top-level page, by `location.ancestorOrigins`) nothing is built: no
+ *     listener but `chrome.storage.onChanged`, no guide host, no console line
+ *     beyond one saying so.
+ *   - Trackpad mode and the sensitivity go to `createCaptureTarget` and
+ *     `createGestureHost`.
+ *   - `chrome.storage.onChanged` applies a change live: a newly listed site
+ *     has its gestures taken off the page, an unlisted one gets them, and a
+ *     running page whose trackpad mode or sensitivity changed is rebuilt with
+ *     the new values. Starts and stops run one at a time, in order.
+ *
+ * W-T39 — THE GUIDE'S STYLESHEET, AS TEXT
+ * ---------------------------------------
+ * The shadow root used to load `testbed/guide.css` with a `<link>` to the
+ * extension URL, which some frames refused ("Unsafe attempt to load URL …").
+ * This script now reads that one file's text once per injection, from the
+ * extension's own URL (`readGuideStyles`: a content script may read its own
+ * extension's resources; nothing leaves the machine), in parallel with the
+ * imports, and the mount puts it in a `<style>` inside the shadow root. If the
+ * read fails, the guide mounts unstyled, as it did when the link failed.
  */
 
 'use strict';
@@ -219,6 +248,65 @@
   /** @type {Function | null} the `resize` listener of a sub-frame still too small */
   let pendingResize = null;
 
+  /** W-T38: the imported `extension/settings.js`, or null (the defaults stand). */
+  let settingsApi = null;
+  /** W-T38: the sanitised settings in force, or null for the defaults. */
+  let settings = null;
+  /** W-T38: the `chrome.storage.onChanged` listener, while one is installed. */
+  let settingsListener = null;
+  /** W-T38: starts and stops, one at a time, in order. */
+  let transitions = Promise.resolve();
+  /** @type {object | null} the four imported modules, once loaded */
+  let loaded = null;
+  /** W-T38: whether a settings change arrived before `main` finished loading. */
+  let changedWhileLoading = false;
+  /** W-T39: the text of `testbed/guide.css`, read once; null when it could not be read. */
+  let guideStyles = null;
+
+  /**
+   * @param {() => (void | Promise<void>)} step a start or a stop
+   * @returns {Promise<void>} when it (and everything queued before it) is done
+   */
+  function enqueue(step) {
+    transitions = transitions.then(step).catch((error) => {
+      console.debug(`${TAG} settings change could not be applied:`, error?.message ?? error);
+    });
+    return transitions;
+  }
+
+  /** @returns {void} take every part this copy built off the page, silently */
+  function takeDown() {
+    for (const step of [
+      () => parts.guard?.uninstall(),
+      () => parts.host?.stop(),
+      () => parts.effects?.destroy(),
+      () => parts.announcer?.destroy(),
+      () => parts.mount?.destroy(),
+    ]) {
+      try {
+        step();
+      } catch {
+        // Best-effort, and silent.
+      }
+    }
+    parts.host = null;
+    parts.announcer = null;
+    parts.effects = null;
+    parts.guard = null;
+    parts.mount = null;
+  }
+
+  /** @returns {void} stop listening for settings changes */
+  function stopWatchingSettings() {
+    if (settingsListener === null) return;
+    try {
+      chrome.storage?.onChanged?.removeListener?.(settingsListener);
+    } catch {
+      // A dead runtime takes its listeners with it.
+    }
+    settingsListener = null;
+  }
+
   /** @returns {void} stop waiting for a sub-frame to grow */
   function stopWaitingForSize() {
     if (pendingResize === null) return;
@@ -240,19 +328,8 @@
     if (retired) return;
     retired = true;
     stopWaitingForSize();
-    for (const step of [
-      () => parts.guard?.uninstall(),
-      () => parts.host?.stop(),
-      () => parts.effects?.destroy(),
-      () => parts.announcer?.destroy(),
-      () => parts.mount?.destroy(),
-    ]) {
-      try {
-        step();
-      } catch {
-        // Best-effort, and silent.
-      }
-    }
+    stopWatchingSettings();
+    takeDown();
   }
 
   /**
@@ -312,27 +389,159 @@
     }
   }
 
+  /**
+   * W-T38: import `extension/settings.js` and read the one settings key.
+   * Best-effort like `loadSavedBindings`: any failure answers null, and null
+   * means the defaults — today's behaviour.
+   *
+   * @returns {Promise<object | null>} the sanitised settings, or null
+   */
+  async function loadSettings() {
+    try {
+      settingsApi = await importFromExtension('extension/settings.js');
+    } catch (error) {
+      settingsApi = null;
+      console.debug(`${TAG} settings could not be loaded; using the defaults:`, error?.message ?? error);
+      return null;
+    }
+    if (retired) return null;
+    // Listening before reading, so a change made while this page loads is
+    // never missed; `main` then keeps that newer value over the read.
+    watchSettings();
+    const area = chrome.storage?.local ?? null;
+    if (area === null) return settingsApi.DEFAULT_SETTINGS;
+    try {
+      const result = await settingsApi.createSettingsStore({ storage: area }).read();
+      if (!result.ok) console.debug(`${TAG} settings were not read; using the defaults:`, result.error);
+      return result.settings;
+    } catch (error) {
+      console.debug(`${TAG} settings could not be read; using the defaults:`, error?.message ?? error);
+      return settingsApi.DEFAULT_SETTINGS;
+    }
+  }
 
   /**
-   * Load the modules, wire the stack, and start the host.
+   * W-T39: read the guide's stylesheet from the extension's own URL. This is
+   * the content script's only `fetch`, and its only target is that one file
+   * inside the extension (`tools/audit/privacy.mjs` holds it to exactly this
+   * call). Best-effort: any failure answers null, and the guide mounts
+   * unstyled.
+   *
+   * @returns {Promise<string | null>} the CSS text, or null
+   */
+  async function readGuideStyles() {
+    try {
+      const response = await window.fetch(chrome.runtime.getURL('testbed/guide.css'));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const text = await response.text();
+      return typeof text === 'string' && text.length > 0 ? text : null;
+    } catch (error) {
+      console.debug(`${TAG} the guide's stylesheet could not be read; the guide is unstyled:`, error?.message ?? error);
+      return null;
+    }
+  }
+
+  /**
+   * @param {object | null} value sanitised settings, or null for the defaults
+   * @returns {boolean} whether PRISM stays off in this frame
+   */
+  function isOffHere(value) {
+    if (settingsApi === null || value === null) return false;
+    try {
+      return settingsApi.isFrameDisabled(value, window);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * @param {object | null} value sanitised settings, or null for the defaults
+   * @returns {object} what the capture target and the host are given; empty
+   *   for the defaults, so they use their own
+   */
+  function hostOptions(value) {
+    if (settingsApi === null || value === null) return {};
+    try {
+      return settingsApi.hostOptionsFor(value);
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * W-T38: apply a settings change to this frame, live.
+   *
+   * @param {object} next the new sanitised settings
+   * @returns {Promise<void>}
+   */
+  async function applySettings(next) {
+    if (retired) return;
+    const previous = settings;
+    settings = next;
+    if (isOffHere(next)) {
+      if (parts.host !== null) {
+        takeDown();
+        publish();
+        console.info(`${TAG} turned off on this site in PRISM's settings.`);
+      }
+      return;
+    }
+    if (parts.host !== null) {
+      if (!settingsApi.hostOptionsDiffer(previous ?? settingsApi.DEFAULT_SETTINGS, next)) return;
+      takeDown();
+      publish();
+    }
+    if (!isContextValid()) return;
+    await startStack();
+  }
+
+  /** @returns {void} start listening for settings changes */
+  function watchSettings() {
+    if (settingsApi === null || settingsListener !== null) return;
+    const events = chrome.storage?.onChanged ?? null;
+    if (events === null || typeof events.addListener !== 'function') return;
+    settingsListener = (changes, areaName) => {
+      if (retired || settingsApi === null) return;
+      let next = null;
+      try {
+        next = settingsApi.settingsFromChange(changes, areaName);
+      } catch {
+        next = null;
+      }
+      if (next === null) return;
+      changedWhileLoading = true;
+      enqueue(() => applySettings(next));
+    };
+    try {
+      events.addListener(settingsListener);
+    } catch {
+      settingsListener = null;
+    }
+  }
+
+  /**
+   * Load the modules and the settings, then start the host — unless this site
+   * is one the user turned PRISM off on.
    *
    * @returns {Promise<void>}
    */
   async function main() {
     if (retired) return;
 
-    let hostModule;
-    let bridgeModule;
-    let commandsModule;
-    let bindingsModule;
+    // W-T38: in parallel with the modules, never instead of them.
+    const settingsRead = loadSettings();
+    // W-T39: so is the guide's stylesheet, once for every start on this page.
+    const stylesRead = readGuideStyles();
+    let modules;
 
     try {
-      [hostModule, bridgeModule, commandsModule, bindingsModule] = await Promise.all([
+      const [hostModule, bridgeModule, commandsModule, bindingsModule] = await Promise.all([
         importFromExtension('extension/gesture-host.js'),
         importFromExtension('extension/commands-bridge.js'),
         importFromExtension('testbed/commands.js'),
         importFromExtension('extension/bindings.js'),
       ]);
+      modules = { hostModule, bridgeModule, commandsModule, bindingsModule };
     } catch (error) {
       if (retired) return;
       window.__prismDemonstratorLoaded = false;
@@ -344,7 +553,33 @@
       );
       return;
     }
+    const read = await settingsRead;
+    guideStyles = await stylesRead;
     if (retired) return;
+    // A change that arrived while loading is newer than the read.
+    if (!changedWhileLoading) settings = read;
+    loaded = modules;
+
+    // Queued, so a change still being applied is applied first.
+    await enqueue(() => {
+      if (!isOffHere(settings)) return startStack();
+      console.info(`${TAG} turned off on this site in PRISM's settings.`);
+      return undefined;
+    });
+  }
+
+  /** Whether the service worker has had this page's hello. */
+  let greeted = false;
+
+  /**
+   * Wire the stack with the settings in force and start the host.
+   *
+   * @returns {Promise<void>}
+   */
+  async function startStack() {
+    if (retired || loaded === null || parts.host !== null) return;
+    const { hostModule, bridgeModule, commandsModule, bindingsModule } = loaded;
+    const options = hostOptions(settings);
 
     let host = null;
     let announcer = null;
@@ -397,28 +632,38 @@
         getSelectionText,
       });
 
-      // FR-22: the saved bindings merged over the §3.2 vocabulary in a *fresh*
-      // trie (the testbed's own is never touched), so a custom gesture is
-      // matchable and reachable in the guide exactly like a study one.
+      // FR-22: the saved bindings merged over the §3.2 vocabulary and the
+      // extension's built-in commands (W-T36) in a *fresh* trie (the
+      // testbed's own is never touched), so a custom gesture is matchable and
+      // reachable in the guide exactly like a study one.
       layer = bindingsModule.createBindingLayer(await loadSavedBindings(bindingsModule));
       // Retired while storage answered: retire() already took the parts down.
       if (retired) return;
 
       // W-T33: the guide's own closed shadow root, on <html>, with its own
       // stylesheet. Attached at the first press, not here: nothing of ours is
-      // in the page until it is needed, and <body> is never touched.
-      mount = hostModule.createGuideMount({
-        doc: document,
-        styleUrl: chrome.runtime.getURL('testbed/guide.css'),
-      });
+      // in the page until it is needed, and <body> is never touched. W-T39:
+      // the stylesheet is the text read once above, in a <style>; none, and
+      // the guide is unstyled.
+      mount = hostModule.createGuideMount({ doc: document, styleText: guideStyles });
       parts.mount = mount;
 
       host = hostModule.createGestureHost({
         doc: document,
         win: window,
         // W-T33: window, capture phase — the first listener any press reaches.
-        target: hostModule.createCaptureTarget({ win: window, doc: document }),
+        // W-T38: trackpad mode (Alt + left-drag) is the adapter's, and it
+        // measures the same gate the host is given.
+        target: hostModule.createCaptureTarget({
+          win: window,
+          doc: document,
+          ...(options.trackpadMode === true ? { trackpadMode: true } : {}),
+          ...(Number.isFinite(options.moveThresholdPx) ? { moveThresholdPx: options.moveThresholdPx } : {}),
+        }),
         contextMenuTarget: window,
+        // W-T38: the sensitivity setting; absent, the engine's own 10 px / 34 px.
+        ...(Number.isFinite(options.moveThresholdPx) ? { moveThresholdPx: options.moveThresholdPx } : {}),
+        ...(Number.isFinite(options.tokenThresholdPx) ? { tokenThresholdPx: options.tokenThresholdPx } : {}),
         mount,
         trie: layer.trie, // custom + study
         runCommand: (context, tokens, target) => {
@@ -427,7 +672,10 @@
           const hit = layer.resolve(context, tokens); // custom binding?
           // A custom hit re-enters its command's own cell, so the binding
           // produces exactly the effect that command produces in the study —
-          // no second executor, and no change to commands.js.
+          // no second executor, and no change to commands.js. W-T36: a
+          // built-in extension slot (page D,L and U,L, link U,L) is not a
+          // custom hit; the bridge recognises it, and a custom binding to a
+          // built-in command re-enters that command's slot the same way.
           return hit === null
             ? bridge.execute(context, tokens, target)
             : bridge.execute(hit.homeContext, hit.homeTokens, target);
@@ -460,19 +708,9 @@
       if (!host.start()) throw new Error('the gesture host refused to start');
     } catch (error) {
       // A-10 / graceful: leave nothing behind rather than half a technique.
-      for (const step of [
-        () => guard?.uninstall(),
-        () => host?.stop(),
-        () => effects?.destroy(),
-        () => announcer?.destroy(),
-        () => mount?.destroy(),
-      ]) {
-        try {
-          step();
-        } catch {
-          // Rollback is best-effort; the page must not see a second error.
-        }
-      }
+      // Every part built so far is in `parts`; rollback is best-effort and
+      // silent, so the page never sees a second error.
+      takeDown();
       window.__prismDemonstratorLoaded = false;
       console.error(`${TAG} the technique loaded but could not be started on this page.`, error);
       return;
@@ -481,14 +719,17 @@
     // The operator's handle, for the X-T4 recording: `window.__prism.host`.
     publish({ host, announcer, effects, bindings: layer, guard, mount });
 
-    // One line, once: evidence the real modules are running, not merely fetched.
+    // One line per start: evidence the real modules are running, not merely fetched.
+    const altDrag = options.trackpadMode === true ? ' (or Alt + left-drag)' : '';
     console.info(
-      `${TAG} live on this page — right-drag to gesture, hold still 250 ms for the guide. ` +
+      `${TAG} live on this page — right-drag${altDrag} to gesture, hold still 250 ms for the guide. ` +
         'Context precedence is selection > image > link > page (A-7); a right-click of ' +
-        '10 px or less still opens this site\'s own context menu (FR-02).',
+        `${host.engine.moveThresholdPx} px or less still opens this site's own context menu (FR-02).`,
       {
         contexts: ['selection', 'image', 'link', 'page'],
         nativeCommands: bridgeModule.NATIVE_COMMAND_IDS,
+        // W-T36: the extension's own commands, in the trie beside the study's.
+        builtInCommands: bridgeModule.EXTRA_COMMAND_IDS,
         // FR-22 evidence: what was read back out of storage on this load.
         customBindings: layer
           .list()
@@ -496,11 +737,16 @@
         moveThresholdPx: host.engine.moveThresholdPx,
         tokenThresholdPx: host.engine.tokenThresholdPx,
         dwellMs: host.guide.getThresholds().dwellMs,
+        // W-T38: the settings in force on this page.
+        trackpadMode: options.trackpadMode === true,
+        sensitivity: settings?.sensitivity ?? 'standard',
       },
     );
 
-    // Tell the service worker we are up. Best-effort: if it is not listening
-    // the demonstrator still works, so this must never throw into the page.
+    // Tell the service worker we are up, once per page. Best-effort: if it is
+    // not listening the demonstrator still works, so this must never throw.
+    if (greeted) return;
+    greeted = true;
     try {
       await chrome.runtime.sendMessage({ type: 'prism:hello', url: window.location.href });
     } catch (error) {

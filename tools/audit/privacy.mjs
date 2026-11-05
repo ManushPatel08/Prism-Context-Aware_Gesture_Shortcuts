@@ -1220,7 +1220,9 @@ function staticScan() {
  * One egress call is allowlisted (W-T20): copy image's `fetch` of the image the
  * user gestured on, confined by file, by enclosing function and by call shape,
  * and to a single occurrence. Every other `fetch` still fails, and the
- * negative control injects two to prove it.
+ * negative control injects two to prove it. W-T39 adds one `fetch` that is not
+ * egress at all — content.js reading the extension's own `testbed/guide.css`
+ * by `chrome.runtime.getURL` — confined the same way, with three injections.
  */
 
 const EXTENSION_DIR = 'src/extension';
@@ -1339,6 +1341,18 @@ const EXTENSION_NAVIGATION_ALLOWLIST = Object.freeze([
     call: 'fetch(imageUrl,',
     max: 1,
     reason: 'image L (Copy image) re-fetches the gestured image once; bytes go only to the local clipboard — docs/extension/PRIVACY.md §5',
+  },
+  {
+    // W-T39: not network egress — the target is the extension's own packaged
+    // stylesheet, by chrome.runtime.getURL, from the content script only.
+    kind: 'egress',
+    name: 'fetch (own stylesheet)',
+    pattern: 'network call',
+    files: ['src/extension/content.js'],
+    within: 'readGuideStyles',
+    call: "fetch(chrome.runtime.getURL('testbed/guide.css'))",
+    max: 1,
+    reason: "content.js reads its own extension's testbed/guide.css once per page (a chrome-extension:// URL; nothing leaves the machine) — W-T39",
   },
   {
     kind: 'host',
@@ -1517,6 +1531,29 @@ const EXTENSION_INJECTIONS = Object.freeze([
     name: 'second fetch inside the copy-image handler',
     target: `${EXTENSION_DIR}/background.js`,
     insert: { before: 'const response = await fetch(imageUrl', code: "await fetch(imageUrl, { method: 'POST' });\n  " },
+  },
+  // W-T39: the stylesheet read is confined the same way — that one call, in
+  // content.js only, once.
+  {
+    name: 'own-stylesheet fetch outside content.js',
+    target: `${EXTENSION_DIR}/gesture-host.js`,
+    code: "fetch(chrome.runtime.getURL('testbed/guide.css'));",
+  },
+  {
+    name: 'second own-stylesheet fetch in content.js',
+    target: `${EXTENSION_DIR}/content.js`,
+    insert: {
+      before: 'const response = await window.fetch(chrome.runtime.getURL',
+      code: "await window.fetch(chrome.runtime.getURL('testbed/guide.css'));\n      ",
+    },
+  },
+  {
+    name: 'content.js fetch of another extension file',
+    target: `${EXTENSION_DIR}/content.js`,
+    insert: {
+      before: 'const response = await window.fetch(chrome.runtime.getURL',
+      code: "await window.fetch(chrome.runtime.getURL('extension/settings.js'));\n      ",
+    },
   },
 ]);
 

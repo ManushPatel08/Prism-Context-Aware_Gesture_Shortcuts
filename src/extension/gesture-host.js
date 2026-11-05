@@ -18,6 +18,8 @@
  *   ../testbed/commands.js           the 16-cell §3.2 vocabulary    (FR-08)
  *   ../testbed/guide.js              the feedforward bloom          (FR-10, FR-11)
  *   ../testbed/guide-prune.js        the per-token prune            (FR-12, FR-24)
+ *   ./extra-commands.js              the plate labels of the extension's three
+ *                                    built-in commands (W-T36), via `labelFor`
  *
  * WHAT IS DIFFERENT FROM THE TESTBED, AND WHY
  * -------------------------------------------
@@ -66,15 +68,39 @@
  *   - **What the press really landed on** (W-T33, `site-context.js`): shadow
  *     DOM targets by `composedPath()`, images under transparent overlays, and
  *     selections inside text fields. A password field is always the page.
+ *   - **Trackpad mode** (W-T38, off by default). `createCaptureTarget({
+ *     trackpadMode: true })` shows the engine and the host an Alt + left-button
+ *     press as the secondary button, so it runs exactly as a right-drag does:
+ *     same contexts, guide, commands and gate. The engine is not touched; the
+ *     adapter only changes what `button` / `buttons` read on that one
+ *     pointer's events. See `createCaptureTarget` for the side effects.
+ *   - **Sensitivity** (W-T38). `moveThresholdPx` / `tokenThresholdPx` go to
+ *     the engine, the FR-24 cancel radius follows the gate, and above 34 px per
+ *     token the guide's dead zone, first arm and `release now` offset move out
+ *     by the difference (`guideGeometryFor`), with the viewport fit's shortest
+ *     leg following the token threshold. Left unset, every value is today's.
+ *   - **Frames take no pointer during a stroke** (W-T40, `frame-shield.js`).
+ *     The press capture (W-T39) keeps a same-process frame from taking a
+ *     stroke, but a cross-site one is another renderer and still does. So the
+ *     adapter's gesture-starting press also sets `pointer-events: none
+ *     !important` on this document's `iframe` / `frame` / `embed` / `object`
+ *     elements, and the stroke's end puts each element's own inline value back
+ *     exactly. See `createCaptureTarget`.
  *
  * FR-02 IS NOT TOUCHED HERE, AND THAT MATTERS MORE ON A LIVE PAGE
  * ---------------------------------------------------------------
  * This module installs no `contextmenu` listener and calls `preventDefault()`
- * nowhere. The gate is the trigger controller's alone and is decided on
- * distance: a release within 10 px opens the site's own context menu, guide
- * bloomed or not. Breaking right-click on real websites would make the
- * demonstrator unusable, so the rule is "add nothing that could suppress a
- * menu", not "remember to allow it".
+ * on no right-button event. The gate is the trigger controller's alone and is
+ * decided on distance: a release within 10 px opens the site's own context
+ * menu, guide bloomed or not. Breaking right-click on real websites would make
+ * the demonstrator unusable, so the rule is "add nothing that could suppress a
+ * menu", not "remember to allow it". Trackpad mode's only `preventDefault()`
+ * calls are on the Alt stroke's own `selectstart` / `dragstart`, the `click`
+ * after an Alt stroke that crossed the gate, and the Alt `keyup` that follows
+ * one — and an Alt+click within the gate is left alone, as FR-02 leaves a
+ * short right-click alone. An Alt stroke also never leaves the controller's
+ * FR-02 latch set behind it (no `contextmenu` follows a left button), so the
+ * next menu — a keyboard one included — opens.
  *
  * A-10 / GRACEFUL FAILURE
  * -----------------------
@@ -96,7 +122,12 @@ import {
 } from '../engine/context-resolver.js';
 import { STATE_IDLE, createEngine } from '../engine/engine.js';
 import { DEFAULT_TOKEN_THRESHOLD_PX } from '../engine/tokenizer.js';
-import { SECONDARY_BUTTON, defaultNow } from '../engine/trigger-controller.js';
+import {
+  DEFAULT_MOVE_THRESHOLD_PX,
+  SECONDARY_BUTTON,
+  SECONDARY_BUTTONS_BIT,
+  defaultNow,
+} from '../engine/trigger-controller.js';
 import { createVocabularyTrie } from '../testbed/commands.js';
 import {
   PRUNE_CANCELLED,
@@ -116,6 +147,8 @@ import {
   createGuideRenderer,
 } from '../testbed/guide.js';
 import { isUsableAddress, linkAddressOf } from './commands-bridge.js';
+import { labelForCommand } from './extra-commands.js';
+import { createFrameShield } from './frame-shield.js';
 import { resolveSitePress } from './site-context.js';
 
 /**
@@ -159,12 +192,88 @@ export const GUIDE_RESET_CSS =
  * (the context guard) still runs before the host's press handler, and the
  * host's press handler still runs before the controller's.
  *
+ * TRACKPAD MODE (W-T38). With `trackpadMode: true`, a pointer whose
+ * `pointerdown` had `button === 0 && altKey` is an *Alt stroke*: until its
+ * `pointerup` or `pointercancel`, every listener registered here receives a
+ * stand-in for that pointer's events that reports the secondary button —
+ * `button: 2` on down and up, and `buttons` with bit 2 set while the primary
+ * is held — and forwards everything else from the real event (target,
+ * coordinates, `composedPath`, `getCoalescedEvents`, `pointerId`,
+ * `pointerType`, `timeStamp`, `preventDefault`…), methods bound to it. Those
+ * are all the fields the trigger controller, the host and `site-context.js`
+ * read. One stand-in is made per real event, so every listener sees the same
+ * object. While the adapter has listeners it also, on the window's capture
+ * phase:
+ *
+ *   - `preventDefault()`s `selectstart` and `dragstart` during an Alt stroke,
+ *     so the drag selects no text and drags no link or image;
+ *   - after an Alt stroke that travelled more than `moveThresholdPx` (the
+ *     same gate, measured the same way as the controller does), cancels the
+ *     next primary `click` (`preventDefault()` + `stopPropagation()`), so the
+ *     link is not followed and Chrome's Alt+click download does not fire. An
+ *     Alt+click within the gate is passed through untouched, mirroring FR-02.
+ *     The pending cancel is dropped at the next press or non-Alt key, so it
+ *     can never eat an unrelated click;
+ *   - `preventDefault()`s the Alt `keyup` that ends such a stroke. On Windows
+ *     Chrome hands a key event the page did not consume back to the window
+ *     (`DefWindowProc`), and a lone Alt release there moves focus to Chrome's
+ *     menu; a consumed one is not handed back. Not verified with real OS
+ *     input: synthetic (DevTools-protocol) key events never reach that path.
+ *
+ * Off (the default), the adapter is exactly the W-T33 one: listeners are
+ * registered as given and nothing else is installed on the window.
+ *
+ * CAPTURE AT THE PRESS (W-T39). The engine captures the pointer only once it
+ * arms, after the 10 px gate. On a live page a stroke can leave the frame
+ * before then: the press lands in this document, then the moves and the
+ * release go into the ad iframe beside it, so the engine never arms or never
+ * hears the release. So while the adapter has any pointer listener, it also
+ * listens on the *document* in the capture phase (`createPressCapture`): a
+ * gesture-starting press — the secondary button, or an Alt + left press in
+ * trackpad mode, read through the same stand-in the engine sees — takes
+ * pointer capture on `<html>` at once, and its `pointerup` or `pointercancel`
+ * gives it back. Any other press is left alone. A capture the browser refuses
+ * (an inactive pointer, a detached `<html>`) is caught and changes nothing:
+ * the stroke runs as before, captured at the gate. It is the document, not the
+ * window, so the window keeps exactly the listeners listed above. FR-02 is
+ * untouched: no `contextmenu` listener and no `preventDefault()` are added;
+ * the controller's gate still decides on distance alone.
+ *
+ * FRAMES TAKE NO POINTER DURING A STROKE (W-T40). A cross-site frame is
+ * another renderer, and the browser routes the pointer over it to that frame
+ * even while `<html>` holds the capture. So the same gesture-starting press,
+ * before any move, also raises the frame shield (`frame-shield.js`): every
+ * `iframe`, `frame`, `embed` and `object` in this document (and in its open
+ * shadow roots, within a bounded walk) gets `pointer-events: none !important`
+ * inline. It is lowered — each element's previous inline value and priority
+ * put back exactly — at that pointer's `pointerup` or `pointercancel`, at the
+ * next press of that pointer, when the adapter loses its last pointer listener
+ * (the host stopping, the context guard tearing it down), and by
+ * `restoreFrames()`; while up, the shield also lowers itself at a lost capture
+ * on `<html>`, the window's `blur`, `visibilitychange`, and after
+ * `FRAME_SHIELD_TIMEOUT_MS`. It is raised whether or not the capture was
+ * granted, and a page with no frame gets nothing. A <= 10 px right-click is
+ * shielded only from its press to its release.
+ *
  * @param {object} options
  * @param {object} options.win the window
  * @param {object} [options.doc] the document (default `win.document`)
+ * @param {boolean} [options.trackpadMode=false] W-T38: Alt + left-drag is a gesture
+ * @param {number} [options.moveThresholdPx] the gate the click cancel follows
+ *   (default the engine's 10 px); pass the host's own
+ * @param {(fn: Function, ms: number) => unknown} [options.setTimer] W-T40: the
+ *   frame shield's safety timer (default the window's `setTimeout`)
+ * @param {(handle: unknown) => void} [options.clearTimer] its cancel
  * @returns {object} the frozen adapter
  */
-export function createCaptureTarget({ win, doc } = {}) {
+export function createCaptureTarget({
+  win,
+  doc,
+  trackpadMode = false,
+  moveThresholdPx = DEFAULT_MOVE_THRESHOLD_PX,
+  setTimer,
+  clearTimer,
+} = {}) {
   if (
     win === null ||
     typeof win !== 'object' ||
@@ -173,15 +282,59 @@ export function createCaptureTarget({ win, doc } = {}) {
   ) {
     throw new TypeError('createCaptureTarget: a window with add/removeEventListener is required');
   }
+  if (!Number.isFinite(moveThresholdPx) || moveThresholdPx <= 0) {
+    throw new TypeError('createCaptureTarget: moveThresholdPx must be a positive finite number');
+  }
   const owner = doc ?? win.document ?? null;
   const root = () => owner?.documentElement ?? null;
+  const alt = trackpadMode === true ? createAltTranslator(win, moveThresholdPx) : null;
+  // W-T39: on while any pointer listener is, so it goes with the host. W-T40:
+  // the frame shield rides on it.
+  const press = createPressCapture(owner, root, alt === null ? (event) => event : alt.view, {
+    win,
+    setTimer,
+    clearTimer,
+  });
+  /** @type {Map<string, Set<Function>>} the pointer listeners given, by type */
+  const given = new Map();
+  const givenCount = () => [...given.values()].reduce((sum, set) => sum + set.size, 0);
+
+  /**
+   * @param {string} type an event type
+   * @param {Function} listener a listener
+   * @param {boolean} adding whether it is being added or removed
+   * @returns {void} the press capture follows the pointer listeners
+   */
+  function track(type, listener, adding) {
+    if (!TRANSLATED_TYPES.includes(type) || typeof listener !== 'function') return;
+    if (!given.has(type)) given.set(type, new Set());
+    if (adding) given.get(type).add(listener);
+    else given.get(type).delete(listener);
+    press.set(givenCount() > 0);
+  }
+
   return Object.freeze({
+    trackpadMode: alt !== null,
     addEventListener(type, listener) {
+      track(type, listener, true);
+      if (alt !== null && alt.translates(type)) {
+        alt.add(type, listener);
+        return;
+      }
       win.addEventListener(type, listener, { capture: true });
     },
     removeEventListener(type, listener) {
+      track(type, listener, false);
+      if (alt !== null && alt.translates(type)) {
+        alt.remove(type, listener);
+        return;
+      }
       win.removeEventListener(type, listener, { capture: true });
     },
+    /** @returns {boolean} W-T38: whether an Alt stroke is in progress */
+    isAltStrokeActive: () => alt !== null && alt.isActive(),
+    /** @returns {void} W-T40: lower the frame shield now, if it is up */
+    restoreFrames: () => press.restore(),
     setPointerCapture(pointerId) {
       const element = root();
       if (element !== null && typeof element.setPointerCapture === 'function') {
@@ -200,6 +353,415 @@ export function createCaptureTarget({ win, doc } = {}) {
         ? element.hasPointerCapture(pointerId) === true
         : false;
     },
+  });
+}
+
+// --- W-T39: pointer capture at the press -------------------------------------
+
+/**
+ * The press-capture half of `createCaptureTarget`: three listeners on the
+ * document's capture phase, installed by `set(true)` and removed by
+ * `set(false)`. A document that cannot take listeners (a test's bare object)
+ * gets none, and the adapter is then exactly the W-T38 one. W-T40: the frame
+ * shield is raised at the same press and lowered at the same ends, and by
+ * `set(false)` and `restore()`.
+ *
+ * @param {object | null} owner the document
+ * @param {() => object | null} root reads `<html>` when it is needed
+ * @param {(event: object) => object} viewOf what the engine sees for an event
+ *   (trackpad mode's stand-in, or the event itself)
+ * @param {object} [shieldOptions] W-T40: `{ win, setTimer, clearTimer }` for the frame shield
+ * @returns {{set: (wanted: boolean) => void, restore: () => void}} the switch
+ */
+function createPressCapture(owner, root, viewOf, shieldOptions = {}) {
+  const canListen =
+    owner !== null &&
+    typeof owner === 'object' &&
+    typeof owner.addEventListener === 'function' &&
+    typeof owner.removeEventListener === 'function';
+  /** @type {number | null} the pointer this adapter captured at its press */
+  let captured = null;
+  let installed = false;
+  /** W-T40: only a document the press capture can listen on is ever shielded. */
+  const shield = canListen
+    ? createFrameShield({
+        doc: owner,
+        win: shieldOptions.win ?? null,
+        getRoot: root,
+        ...(typeof shieldOptions.setTimer === 'function' ? { setTimer: shieldOptions.setTimer } : {}),
+        ...(typeof shieldOptions.clearTimer === 'function' ? { clearTimer: shieldOptions.clearTimer } : {}),
+      })
+    : null;
+
+  /** @returns {void} W-T40: put the frames back, never throwing into a dispatch */
+  function lowerShield() {
+    if (shield === null || !shield.isRaised()) return;
+    try {
+      shield.lower();
+    } catch {
+      // The shield guards every DOM call itself; nothing more to do.
+    }
+  }
+
+  /** @param {object} event a pointerdown @returns {void} */
+  function onPress(event) {
+    let view = event;
+    try {
+      view = viewOf(event);
+    } catch {
+      // The real event, then.
+    }
+    if (view === null || typeof view !== 'object') return;
+    const pointerId = view.pointerId;
+    // W-T40: a new press of the shielded pointer means its stroke is over.
+    if (shield !== null && shield.isRaised() && pointerId === shield.getPointerId()) lowerShield();
+    // Only a press that starts a gesture, and never one a page script made.
+    if (view.button !== SECONDARY_BUTTON || view.isTrusted === false) return;
+    if (pointerId === undefined) return;
+    // W-T40: before the pointer can reach a frame, captured or not.
+    if (shield !== null) {
+      try {
+        shield.raise(pointerId);
+      } catch {
+        // The stroke runs as W-T39 left it.
+      }
+    }
+    const element = root();
+    if (element === null || typeof element.setPointerCapture !== 'function') return;
+    try {
+      element.setPointerCapture(pointerId);
+      captured = pointerId;
+    } catch {
+      // Refused (an inactive pointer, a detached <html>): nothing changes,
+      // and the engine still captures at the gate as before.
+      captured = null;
+    }
+  }
+
+  /** @param {object} event a pointerup or pointercancel @returns {void} */
+  function onEnd(event) {
+    // W-T40: the stroke is over; its frames take the pointer again.
+    if (shield !== null && shield.isRaised() && event?.pointerId === shield.getPointerId()) lowerShield();
+    if (captured === null || event?.pointerId !== captured) return;
+    const pointerId = captured;
+    captured = null;
+    const element = root();
+    if (element === null || typeof element.releasePointerCapture !== 'function') return;
+    try {
+      element.releasePointerCapture(pointerId);
+    } catch {
+      // The browser releases on pointerup by itself; a throw means it already did.
+    }
+  }
+
+  const LISTENERS = Object.freeze([
+    ['pointerdown', onPress],
+    ['pointerup', onEnd],
+    ['pointercancel', onEnd],
+  ]);
+
+  return Object.freeze({
+    set(wanted) {
+      if (!canListen || wanted === installed) return;
+      for (const [type, fn] of LISTENERS) {
+        if (wanted) owner.addEventListener(type, fn, { capture: true });
+        else owner.removeEventListener(type, fn, { capture: true });
+      }
+      installed = wanted;
+      if (!wanted) {
+        captured = null;
+        // W-T40: the host stopped (or the guard tore it down) mid-stroke.
+        lowerShield();
+      }
+    },
+    restore: lowerShield,
+  });
+}
+
+// --- W-T38: trackpad mode, Alt + left-drag as the secondary button ---------
+
+/**
+ * Marks a stand-in event, so the host can tell an Alt stroke from a right-drag
+ * (`isAltStroke`). Read only through the stand-in; never set on a page event.
+ */
+export const ALT_STROKE = Symbol('prism.alt-stroke');
+
+/** `PointerEvent.button` / `buttons` bit of the primary (left) button. */
+const PRIMARY_BUTTON = 0;
+const PRIMARY_BUTTONS_BIT = 1;
+
+/** The pointer events an Alt stroke is translated on. */
+const TRANSLATED_TYPES = Object.freeze(['pointerdown', 'pointermove', 'pointerup', 'pointercancel']);
+
+/**
+ * @param {unknown} event a pointer event a listener received
+ * @returns {boolean} whether it is the stand-in of an Alt stroke
+ */
+export function isAltStroke(event) {
+  try {
+    return event !== null && typeof event === 'object' && event[ALT_STROKE] === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A stand-in for `real` that reads `button` / `buttons` from `overrides` and
+ * everything else from `real`, with methods bound to `real` (DOM accessors and
+ * methods throw when called on anything but the real event).
+ *
+ * @param {object} real the page's event
+ * @param {{button?: number, buttons?: number}} overrides what reads differently
+ * @returns {object} the stand-in
+ */
+function standInFor(real, overrides) {
+  const bound = new Map();
+  return new Proxy(real, {
+    get(target, property) {
+      if (property === ALT_STROKE) return true;
+      if (Object.prototype.hasOwnProperty.call(overrides, property)) return overrides[property];
+      const value = Reflect.get(target, property, target);
+      if (typeof value !== 'function') return value;
+      if (!bound.has(property)) bound.set(property, value.bind(target));
+      return bound.get(property);
+    },
+  });
+}
+
+/**
+ * Every point one pointer event carries, as the controller harvests them
+ * (FR-03): its coalesced samples where there are any, else the event itself.
+ *
+ * @param {object} event a pointer event
+ * @returns {{x: number, y: number}[]} the points
+ */
+function pointsOf(event) {
+  const points = [];
+  try {
+    const list = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : null;
+    for (const sample of list && typeof list.length === 'number' ? Array.from(list) : []) {
+      if (Number.isFinite(sample?.clientX) && Number.isFinite(sample?.clientY)) {
+        points.push({ x: sample.clientX, y: sample.clientY });
+      }
+    }
+  } catch {
+    // The raw event below.
+  }
+  if (points.length === 0 && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+    points.push({ x: event.clientX, y: event.clientY });
+  }
+  return points;
+}
+
+/**
+ * The trackpad-mode half of `createCaptureTarget`: the translated listeners,
+ * the Alt stroke's state, and the four side-effect listeners, installed while
+ * at least one translated listener is.
+ *
+ * @param {object} win the window
+ * @param {number} moveThresholdPx the gate
+ * @returns {object} the translator
+ */
+function createAltTranslator(win, moveThresholdPx) {
+  const thresholdSquared = moveThresholdPx * moveThresholdPx;
+  /** @type {Map<string, Map<Function, Function>>} type -> listener -> wrapper */
+  const wrappers = new Map();
+  /** One view per real event, so every listener sees the same object. */
+  let views = new WeakMap();
+
+  /** @type {number | null} the Alt stroke's pointer, while one is in progress */
+  let altPointer = null;
+  /** @type {{x: number, y: number} | null} its press point */
+  let origin = null;
+  let maxDistanceSquared = 0;
+  /** the next primary click is cancelled (an Alt stroke crossed the gate) */
+  let cancelClick = false;
+  /** the next Alt keyup is cancelled (same condition) */
+  let cancelAltKeyup = false;
+  let sideEffects = false;
+
+  /** @returns {boolean} whether this Alt stroke has crossed the gate */
+  const crossed = () => maxDistanceSquared > thresholdSquared;
+
+  /** @param {object} event a pointer event of the Alt stroke @returns {void} */
+  function measure(event) {
+    if (origin === null) return;
+    for (const point of pointsOf(event)) {
+      const dx = point.x - origin.x;
+      const dy = point.y - origin.y;
+      maxDistanceSquared = Math.max(maxDistanceSquared, dx * dx + dy * dy);
+    }
+    if (crossed()) cancelAltKeyup = true;
+  }
+
+  /** @param {number} buttons a real `buttons` @returns {number} the secondary bit set while the primary is held */
+  const mapButtons = (buttons) =>
+    Number.isFinite(buttons) && (buttons & PRIMARY_BUTTONS_BIT) !== 0 ? buttons | SECONDARY_BUTTONS_BIT : buttons;
+
+  /** @returns {void} the Alt stroke is over */
+  function endStroke() {
+    altPointer = null;
+    origin = null;
+  }
+
+  /**
+   * What listeners see for one real event: the stand-in while it belongs to
+   * an Alt stroke, otherwise the event itself. Stroke state moves here, once
+   * per event, at the first listener that sees it.
+   *
+   * @param {object} event the real event
+   * @returns {object} what the listeners receive
+   */
+  function viewOf(event) {
+    if (event === null || typeof event !== 'object') return event;
+    if (views.has(event)) return views.get(event);
+    let view = event;
+    const type = event.type;
+    if (type === 'pointerdown') {
+      // A new press ends whatever an earlier one left pending.
+      cancelClick = false;
+      if (event.pointerId === altPointer) endStroke();
+      if (altPointer === null && event.button === PRIMARY_BUTTON && event.altKey === true) {
+        altPointer = event.pointerId;
+        origin = Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
+          ? { x: event.clientX, y: event.clientY }
+          : null;
+        maxDistanceSquared = 0;
+        if (origin === null) endStroke();
+        else view = standInFor(event, { button: SECONDARY_BUTTON, buttons: mapButtons(event.buttons) });
+      }
+    } else if (altPointer !== null && event.pointerId === altPointer) {
+      if (type === 'pointermove') {
+        measure(event);
+        view = standInFor(event, { buttons: mapButtons(event.buttons) });
+      } else if (type === 'pointerup') {
+        measure(event);
+        cancelClick = crossed();
+        view = standInFor(event, {
+          button: event.button === PRIMARY_BUTTON ? SECONDARY_BUTTON : event.button,
+          buttons: mapButtons(event.buttons),
+        });
+        endStroke();
+      } else if (type === 'pointercancel') {
+        view = standInFor(event, {});
+        endStroke();
+      }
+    }
+    views.set(event, view);
+    return view;
+  }
+
+  /** @param {object} event selectstart / dragstart @returns {void} */
+  function onStart(event) {
+    if (altPointer !== null && typeof event?.preventDefault === 'function') event.preventDefault();
+  }
+
+  /** @param {object} event a click @returns {void} */
+  function onClick(event) {
+    if (!cancelClick) return;
+    if (event?.isTrusted === false) return;
+    if (Number.isFinite(event?.button) && event.button !== PRIMARY_BUTTON) return;
+    cancelClick = false;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
+  }
+
+  /** @param {object} event a key event @returns {boolean} whether it is the Alt key */
+  const isAltKey = (event) => event?.key === 'Alt' || event?.keyCode === 18;
+
+  /** @param {object} event a keydown @returns {void} */
+  function onKeyDown(event) {
+    if (isAltKey(event)) {
+      // A fresh Alt press (not auto-repeat) starts a new Alt sequence.
+      if (event.repeat !== true && altPointer === null) cancelAltKeyup = false;
+      return;
+    }
+    // A keyboard-made click (Enter, Space) must never be the one cancelled.
+    cancelClick = false;
+  }
+
+  /** @param {object} event a keyup @returns {void} */
+  function onKeyUp(event) {
+    if (!isAltKey(event) || !cancelAltKeyup) return;
+    cancelAltKeyup = false;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+  }
+
+  const SIDE_EFFECTS = Object.freeze([
+    ['selectstart', onStart],
+    ['dragstart', onStart],
+    ['click', onClick],
+    ['keydown', onKeyDown],
+    ['keyup', onKeyUp],
+  ]);
+
+  /** @param {boolean} wanted whether the side-effect listeners should be on @returns {void} */
+  function setSideEffects(wanted) {
+    if (wanted === sideEffects) return;
+    for (const [type, fn] of SIDE_EFFECTS) {
+      if (wanted) win.addEventListener(type, fn, { capture: true });
+      else win.removeEventListener(type, fn, { capture: true });
+    }
+    sideEffects = wanted;
+    if (!wanted) {
+      endStroke();
+      cancelClick = false;
+      cancelAltKeyup = false;
+      views = new WeakMap();
+    }
+  }
+
+  /** @returns {number} translated listeners installed */
+  const count = () => [...wrappers.values()].reduce((sum, byListener) => sum + byListener.size, 0);
+
+  return Object.freeze({
+    translates: (type) => TRANSLATED_TYPES.includes(type),
+    isActive: () => altPointer !== null,
+    /** W-T39: what the listeners see for one real event (the press capture reads it) */
+    view: viewOf,
+    add(type, listener) {
+      if (typeof listener !== 'function') return;
+      if (!wrappers.has(type)) wrappers.set(type, new Map());
+      const byListener = wrappers.get(type);
+      if (byListener.has(listener)) return;
+      const wrapper = (event) => listener(viewOf(event));
+      byListener.set(listener, wrapper);
+      win.addEventListener(type, wrapper, { capture: true });
+      setSideEffects(true);
+    },
+    remove(type, listener) {
+      const byListener = wrappers.get(type);
+      const wrapper = byListener?.get(listener);
+      if (wrapper === undefined) return;
+      byListener.delete(listener);
+      win.removeEventListener(type, wrapper, { capture: true });
+      if (count() === 0) setSideEffects(false);
+    },
+  });
+}
+
+// --- W-T38: sensitivity ------------------------------------------------------
+
+/**
+ * The guide geometry for a token threshold. At the study's 34 px (or less)
+ * there is no override at all: the renderer's own `GUIDE_GEOMETRY` stands.
+ * Above it, the three values LOFI §2.2 derives from "the first token fires
+ * before the cursor reaches any ink" — the `R0` dead zone, the first arm's end
+ * `R1` (so the first arm keeps its drawn length) and the `release now` plate's
+ * diagonal offset (which clears `R0`), with `minArmPx` (`R0` + 8 px of stem)
+ * — move out by the difference. Every other value is untouched.
+ *
+ * @param {number} tokenThresholdPx the token threshold in force
+ * @returns {Readonly<Record<string, number>> | null} the override, or null for none
+ */
+export function guideGeometryFor(tokenThresholdPx) {
+  if (!Number.isFinite(tokenThresholdPx) || tokenThresholdPx <= DEFAULT_TOKEN_THRESHOLD_PX) return null;
+  const extra = tokenThresholdPx - DEFAULT_TOKEN_THRESHOLD_PX;
+  return Object.freeze({
+    deadZonePx: GUIDE_GEOMETRY.deadZonePx + extra,
+    armPx: GUIDE_GEOMETRY.armPx + extra,
+    releaseOffsetPx: GUIDE_GEOMETRY.releaseOffsetPx + extra,
+    minArmPx: GUIDE_GEOMETRY.minArmPx + extra,
   });
 }
 
@@ -238,13 +800,19 @@ function addResetRule(doc, root) {
  * The host is attached by `ensure()`, which the host calls at every press and
  * every bloom, so a site that removed it (or rewrote `<html>`) gets it back.
  *
+ * W-T39: the guide's stylesheet arrives as text (`styleText`, which
+ * content.js reads once from the extension's own `testbed/guide.css`) and goes
+ * in a `<style>` inside the shadow root. It used to be a `<link>` to the
+ * extension URL, which some frames refused ("Unsafe attempt to load URL").
+ * With no text the guide mounts unstyled, exactly as when that link failed.
+ *
  * @param {object} options
  * @param {object} options.doc the document
- * @param {string | null} [options.styleUrl] the extension URL of `testbed/guide.css`
+ * @param {string | null} [options.styleText] the text of `testbed/guide.css`
  * @returns {{root: object, host: object, ensure: () => boolean, isAttached: () => boolean, destroy: () => void}}
  *   the mount
  */
-export function createGuideMount({ doc, styleUrl = null } = {}) {
+export function createGuideMount({ doc, styleText = null } = {}) {
   if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function') {
     throw new TypeError('createGuideMount: a document with createElement is required');
   }
@@ -255,12 +823,11 @@ export function createGuideMount({ doc, styleUrl = null } = {}) {
   const root = typeof host.attachShadow === 'function' ? host.attachShadow({ mode: 'closed' }) : host;
 
   addResetRule(doc, root);
-  if (typeof styleUrl === 'string' && styleUrl.length > 0) {
-    const link = doc.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = styleUrl;
-    link.setAttribute('data-prism-guide-styles', '');
-    root.appendChild(link);
+  if (typeof styleText === 'string' && styleText.length > 0) {
+    const style = doc.createElement('style');
+    style.setAttribute('data-prism-guide-styles', '');
+    style.textContent = styleText;
+    root.appendChild(style);
   }
 
   let destroyed = false;
@@ -323,7 +890,9 @@ export const ATTR_ARM_FIT = 'data-prism-fit';
  * tokenizer's own 34 px, imported, not restated): a leg shorter than the move
  * that emits its token would understate the gesture, and at 34 px its direction
  * is still unmistakable. A leg the renderer drew shorter than this is never
- * shortened at all.
+ * shortened at all. W-T38: the host passes its own token threshold instead
+ * (`fitGuideToViewport`'s `minLegPx`), so at 60 px per token no leg is drawn
+ * under 60 px.
  */
 export const ARM_MIN_LEG_PX = DEFAULT_TOKEN_THRESHOLD_PX;
 
@@ -413,7 +982,7 @@ function platesOf(layer) {
  * @param {object} layer its layer
  * @returns {{left: number, top: number, width: number, height: number}} the rect
  */
-function measurePlate(plate, layer) {
+function measurePlate(plate, layer, geom = GUIDE_GEOMETRY) {
   if (typeof plate.getBoundingClientRect === 'function') {
     const rect = plate.getBoundingClientRect();
     if (
@@ -427,8 +996,8 @@ function measurePlate(plate, layer) {
     }
   }
   const shift = translateOf(plate.style?.transform);
-  const width = GUIDE_GEOMETRY.plateWidthPx;
-  const height = GUIDE_GEOMETRY.plateHeightPx;
+  const width = geom.plateWidthPx;
+  const height = geom.plateHeightPx;
   return {
     left: pxOf(layer.style?.left) + pxOf(plate.style?.left) + shift.x * width,
     top: pxOf(layer.style?.top) + pxOf(plate.style?.top) + shift.y * height,
@@ -523,7 +1092,7 @@ function armOf(plate) {
  * @param {{width: number, height: number}} size the plate's size
  * @returns {object} `{ points, anchor, translateX, translateY, box }`
  */
-function armGeometry(legs, lengths, side, size) {
+function armGeometry(legs, lengths, side, size, geom = GUIDE_GEOMETRY) {
   let cursor = legs[0].start;
   const points = [cursor];
   legs.forEach((leg, index) => {
@@ -536,7 +1105,7 @@ function armGeometry(legs, lengths, side, size) {
   const last = legs[legs.length - 1].direction;
   // guide.js perpCw / perpCcw.
   const perp = side === 'cw' ? { x: -last.y, y: last.x } : { x: last.y, y: -last.x };
-  const offset = GUIDE_GEOMETRY.plateOffsetPx;
+  const offset = geom.plateOffsetPx;
   const anchor = { x: cursor.x + perp.x * offset, y: cursor.y + perp.y * offset };
   const grow = { x: last.x + perp.x, y: last.y + perp.y };
   const translateX = grow.x < 0 ? -1 : 0;
@@ -583,10 +1152,10 @@ function shiftInto(value, low, high) {
  * @param {boolean} withPlate whether the plate must fit too
  * @returns {{lengths: number[], geometry: object} | null} the fit, or null
  */
-function shortenToFit(legs, initial, floors, side, size, bounds, withPlate) {
+function shortenToFit(legs, initial, floors, side, size, bounds, withPlate, geom = GUIDE_GEOMETRY) {
   const lengths = [...initial];
   for (let round = 0; round < legs.length * 4 + 4; round += 1) {
-    const geometry = armGeometry(legs, lengths, side, size);
+    const geometry = armGeometry(legs, lengths, side, size, geom);
     let violation = null;
     for (let k = 1; k < geometry.points.length && violation === null; k += 1) {
       const point = geometry.points[k];
@@ -631,9 +1200,9 @@ function shortenToFit(legs, initial, floors, side, size, bounds, withPlate) {
  * @param {object[]} obstacles layer-local rects to keep clear of
  * @returns {{lengths: number[], geometry: object} | null} the fit, or null
  */
-function fitArm(legs, size, bounds, obstacles) {
+function fitArm(legs, size, bounds, obstacles, minLegPx = ARM_MIN_LEG_PX, geom = GUIDE_GEOMETRY) {
   const original = legs.map((leg) => leg.length);
-  const floors = original.map((length) => Math.min(length, ARM_MIN_LEG_PX));
+  const floors = original.map((length) => Math.min(length, minLegPx));
   // Every combination of extra shortening, cheapest first.
   let combos = [[]];
   original.forEach((length, index) => {
@@ -651,7 +1220,7 @@ function fitArm(legs, size, bounds, obstacles) {
     if (best !== null && total(combo) > best.cost + EPSILON) break;
     const initial = original.map((length, index) => length - combo[index]);
     for (const side of ['cw', 'ccw']) {
-      const fit = shortenToFit(legs, initial, floors, side, size, bounds, true);
+      const fit = shortenToFit(legs, initial, floors, side, size, bounds, true, geom);
       if (fit === null) continue;
       if (obstacles.some((box) => overlaps(fit.geometry.box, box))) continue;
       const cost = total(original) - total(fit.lengths);
@@ -670,11 +1239,11 @@ function fitArm(legs, size, bounds, obstacles) {
  * @param {{width: number, height: number}} size its size
  * @returns {boolean} whether it is attached
  */
-function isAttached(plate, legs, size) {
+function isAttached(plate, legs, size, geom = GUIDE_GEOMETRY) {
   const shift = translateOf(plate.style?.transform);
   const lengths = legs.map((leg) => leg.length);
   return ['cw', 'ccw'].some((side) => {
-    const geometry = armGeometry(legs, lengths, side, size);
+    const geometry = armGeometry(legs, lengths, side, size, geom);
     return (
       Math.abs(geometry.anchor.x - pxOf(plate.style?.left)) < EPSILON &&
       Math.abs(geometry.anchor.y - pxOf(plate.style?.top)) < EPSILON &&
@@ -787,13 +1356,21 @@ function moved(rect, dx, dy) {
  *
  * @param {object} layer the painted guide layer
  * @param {{width: number, height: number}} viewport `innerWidth` / `innerHeight`
+ * @param {object} [options] W-T38
+ * @param {Record<string, number> | null} [options.geometry] the renderer's geometry
+ *   overrides, if it was given any (default `GUIDE_GEOMETRY`)
+ * @param {number} [options.minLegPx=ARM_MIN_LEG_PX] the shortest leg: the token
+ *   threshold in force
  * @returns {{moved: number, collisions: number, fitted: number, fallbacks: number}}
  *   plates nudged by W-T21's clamp; of those, how many could not avoid
  *   overlapping something (a tiny viewport); arms shortened with their plate
  *   re-attached; and arms that could not be fitted and fell back to the clamp
  */
-export function fitGuideToViewport(layer, viewport) {
+export function fitGuideToViewport(layer, viewport, options = {}) {
   const summary = { moved: 0, collisions: 0, fitted: 0, fallbacks: 0 };
+  const geom = { ...GUIDE_GEOMETRY, ...(options?.geometry ?? {}) };
+  const minLegPx =
+    Number.isFinite(options?.minLegPx) && options.minLegPx > 0 ? options.minLegPx : ARM_MIN_LEG_PX;
   if (layer === null || typeof layer !== 'object') return summary;
   if (!Number.isFinite(viewport?.width) || !Number.isFinite(viewport?.height)) return summary;
 
@@ -811,7 +1388,7 @@ export function fitGuideToViewport(layer, viewport) {
   const toClient = (rect) => moved(rect, originX, originY);
 
   const items = platesOf(layer).map((plate) => {
-    const rect = measurePlate(plate, layer);
+    const rect = measurePlate(plate, layer, geom);
     const size = { width: rect.width, height: rect.height };
     const range = {
       lowX: margin,
@@ -825,7 +1402,7 @@ export function fitGuideToViewport(layer, viewport) {
     const arm = armOf(plate);
     let offending = !plateInside;
     if (arm !== null && !offending) {
-      const points = armGeometry(arm.legs, arm.legs.map((leg) => leg.length), 'cw', size).points;
+      const points = armGeometry(arm.legs, arm.legs.map((leg) => leg.length), 'cw', size, geom).points;
       const armInside = points
         .slice(1)
         .every(
@@ -835,14 +1412,14 @@ export function fitGuideToViewport(layer, viewport) {
         );
       // A plate the renderer pulled back along its arm (LOFI §2.5) is detached
       // from the tip: that is the W-T22 complaint, so it is refitted too.
-      offending = !armInside || !isAttached(plate, arm.legs, size);
+      offending = !armInside || !isAttached(plate, arm.legs, size, geom);
     }
     return { plate, rect, size, range, arm, offending };
   });
 
   // What a moved plate must keep clear of: the origin's dead zone (no ink in
   // R0, LOFI §2.2 rule 1) and every plate already settled. Client px.
-  const dead = GUIDE_GEOMETRY.deadZonePx;
+  const dead = geom.deadZonePx;
   const obstacles = [
     { left: originX - dead, top: originY - dead, width: dead * 2, height: dead * 2 },
     ...items.filter((item) => !item.offending).map((item) => item.rect),
@@ -856,7 +1433,7 @@ export function fitGuideToViewport(layer, viewport) {
       pending.push(item);
       continue;
     }
-    const fit = fitArm(item.arm.legs, item.size, local, obstacles.map(toLocal));
+    const fit = fitArm(item.arm.legs, item.size, local, obstacles.map(toLocal), minLegPx, geom);
     if (fit === null) {
       pending.push(item);
       continue;
@@ -874,15 +1451,15 @@ export function fitGuideToViewport(layer, viewport) {
     if (item.arm !== null) {
       summary.fallbacks += 1;
       const { legs } = item.arm;
-      const floors = legs.map((leg) => Math.min(leg.length, ARM_MIN_LEG_PX));
+      const floors = legs.map((leg) => Math.min(leg.length, minLegPx));
       const original = legs.map((leg) => leg.length);
       // Keep the arm on screen if its endpoints alone can be, then clamp the
       // plate from where the renderer's rule attaches it to that tip. The
       // side whose clamp lands clear of everything wins; clockwise first.
-      const ends = shortenToFit(legs, original, floors, 'cw', item.size, local, false);
+      const ends = shortenToFit(legs, original, floors, 'cw', item.size, local, false, geom);
       const lengths = ends === null ? original : ends.lengths;
       const choices = ['cw', 'ccw'].map((side) => {
-        const geometry = armGeometry(legs, lengths, side, item.size);
+        const geometry = armGeometry(legs, lengths, side, item.size, geom);
         const box = toClient(geometry.box);
         const target = {
           ...box,
@@ -1001,10 +1578,19 @@ function pointOf(event) {
  *   (default the mount's root, else `doc.body`)
  * @param {object} [options.trie] the per-context tries; defaults to the §3.2
  *   vocabulary, which is the same object the guide reads
+ * @param {(command: unknown) => string} [options.labelFor] command id → plate
+ *   label, for the renderer and the pruner alike; defaults to
+ *   `labelForCommand`, which knows the study labels and the extension's three
+ *   built-in ones (W-T36), so a plate never shows a bare id
  * @param {() => number} [options.now] injectable clock
  * @param {(fn: Function, ms: number) => unknown} [options.setTimer] injectable timer
  * @param {(handle: unknown) => void} [options.clearTimer] injectable timer cancel
  * @param {number} [options.dwellMs] FR-10 dwell override (piloting only, A-1)
+ * @param {number} [options.moveThresholdPx] W-T38: the FR-01/FR-02 gate (default
+ *   the engine's 10 px); the FR-24 cancel radius follows it
+ * @param {number} [options.tokenThresholdPx] W-T38: the FR-04 token threshold
+ *   (default the engine's 34 px); the guide geometry and the viewport fit's
+ *   shortest leg follow it
  * @param {(detail: object) => void} [options.onStroke] called once per release
  * @param {(detail: object) => void} [options.onBloom] called once per bloom
  * @param {(scope: string, error: unknown) => void} [options.onError] failure sink;
@@ -1017,10 +1603,13 @@ export function createGestureHost(options = {}) {
     doc,
     runCommand,
     trie = createVocabularyTrie(),
+    labelFor = labelForCommand,
     now = defaultNow,
     setTimer,
     clearTimer,
     dwellMs,
+    moveThresholdPx = DEFAULT_MOVE_THRESHOLD_PX,
+    tokenThresholdPx = DEFAULT_TOKEN_THRESHOLD_PX,
     onStroke,
     onBloom,
     onError,
@@ -1032,6 +1621,19 @@ export function createGestureHost(options = {}) {
   if (typeof runCommand !== 'function') {
     throw new TypeError('createGestureHost: runCommand must be a function');
   }
+  if (typeof labelFor !== 'function') {
+    throw new TypeError('createGestureHost: labelFor must be a function');
+  }
+  for (const [name, value] of [
+    ['moveThresholdPx', moveThresholdPx],
+    ['tokenThresholdPx', tokenThresholdPx],
+  ]) {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new TypeError(`createGestureHost: ${name} must be a positive finite number`);
+    }
+  }
+  /** W-T38: the guide geometry for this token threshold; null is the renderer's own. */
+  const geometry = guideGeometryFor(tokenThresholdPx);
 
   const win = settings.win ?? doc.defaultView ?? null;
   const pointerTarget = settings.target ?? doc.documentElement ?? null;
@@ -1079,6 +1681,8 @@ export function createGestureHost(options = {}) {
   let guideStrokeOpen = false;
   /** @type {object | null} the last command result */
   let lastCommand = null;
+  /** W-T38: whether the open stroke is an Alt + left-drag (trackpad mode) */
+  let altStroke = false;
   let running = false;
 
   /**
@@ -1109,6 +1713,9 @@ export function createGestureHost(options = {}) {
     contextMenuTarget: menuTarget,
     trie,
     now,
+    // W-T38: the sensitivity in force (today's 10 px / 34 px unless set).
+    moveThresholdPx,
+    tokenThresholdPx,
     // FR-08/FR-09: the command runs on release, through the injected executor.
     onCommand: ({ context, tokens }) => {
       lastCommand = runCommand(context, tokens, pressTarget);
@@ -1135,9 +1742,15 @@ export function createGestureHost(options = {}) {
     // FR-11: the node the stroke actually stands at, read once, at bloom.
     getPrefix: () => pruner.getPrefix(),
     getBounds: drawableBounds,
+    // W-T36: plates for the extension's built-in commands read as labels.
+    labelFor,
     onShow: (detail) => handleBloom(detail),
     // FR-24: the renderer sees the geometry, the pruner owns the prefix.
     onCancel: (detail) => handleGuideCancel(detail),
+    // FR-24 is FR-01's own gate (guide.js DEFAULT_CANCEL_RADIUS_PX), so it
+    // follows the sensitivity's gate rather than staying at 10 px.
+    cancelRadiusPx: moveThresholdPx,
+    ...(geometry === null ? {} : { geometry }),
     now,
     ...(typeof setTimer === 'function' ? { setTimer } : {}),
     ...(typeof clearTimer === 'function' ? { clearTimer } : {}),
@@ -1149,6 +1762,10 @@ export function createGestureHost(options = {}) {
     doc,
     trie,
     getBounds: drawableBounds,
+    // The same labels on every prune repaint as at the bloom.
+    labelFor,
+    // W-T38: the renderer's geometry, or a pruned entry would jump.
+    ...(geometry === null ? {} : { geometry }),
     now,
     // W-T21/W-T22: every repaint builds fresh arms and plates at the layout's
     // spots, so the viewport fit is applied again to whatever this swap left.
@@ -1164,7 +1781,11 @@ export function createGestureHost(options = {}) {
   function fitLayer(layer) {
     if (layer === null || win === null) return;
     try {
-      fitGuideToViewport(layer, { width: win.innerWidth, height: win.innerHeight });
+      fitGuideToViewport(
+        layer,
+        { width: win.innerWidth, height: win.innerHeight },
+        { geometry, minLegPx: tokenThresholdPx },
+      );
     } catch (error) {
       report('fit', error);
     }
@@ -1222,9 +1843,9 @@ export function createGestureHost(options = {}) {
   }
 
   /**
-   * FR-24: the pointer came back within 10 px of the press origin. The engine's
-   * own sequence is reset at the same instant, so the release matches only the
-   * tokens drawn since.
+   * FR-24: the pointer came back within the gate (10 px; 20 px with larger
+   * movements) of the press origin. The engine's own sequence is reset at the
+   * same instant, so the release matches only the tokens drawn since.
    *
    * @param {object} detail the renderer's cancel detail
    * @returns {void}
@@ -1273,6 +1894,27 @@ export function createGestureHost(options = {}) {
   }
 
   /**
+   * W-T38: FR-02's latch must not outlive an Alt stroke. The controller sets it
+   * when a stroke crosses the gate and clears it at the next `contextmenu` or
+   * the next secondary press; a right-drag's own `contextmenu` follows at
+   * once, but a left button raises none, so without this the next menu — the
+   * keyboard's Menu key, say — would be swallowed. Once the Alt stroke is over
+   * (the engine idle) the controller's per-stroke state is reset, which with
+   * no stroke in flight is all `reset()` does. A right-drag never comes here.
+   *
+   * @returns {void}
+   */
+  function releaseAltLatch() {
+    if (!altStroke || engine.getState() !== STATE_IDLE) return;
+    altStroke = false;
+    try {
+      if (engine.controller.isMenuSuppressionLatched()) engine.controller.reset();
+    } catch (error) {
+      report('latch', error);
+    }
+  }
+
+  /**
    * Installed **before** the engine attaches, so the controller reads a context
    * that is already correct for this press (FR-06 -> FR-07).
    *
@@ -1280,8 +1922,12 @@ export function createGestureHost(options = {}) {
    * @returns {void}
    */
   function handlePress(event) {
+    releaseAltLatch();
     if (event.button !== SECONDARY_BUTTON) return;
     try {
+      // W-T38: an Alt + left press arrives as the secondary button (trackpad
+      // mode); remember which, so its end can release FR-02's latch.
+      altStroke = isAltStroke(event);
       // A stroke the controller cancelled without telling us must not leave
       // the previous press's latch standing.
       if (guideStrokeOpen && engine.getState() === STATE_IDLE) closeGuideStroke(HIDE_ABANDONED);
@@ -1323,6 +1969,8 @@ export function createGestureHost(options = {}) {
    * @returns {void}
    */
   function handleMove(event) {
+    // An Alt stroke the controller abandoned (its button vanished) ends here.
+    releaseAltLatch();
     if (!guideStrokeOpen) return;
     try {
       const activePointer = engine.controller.getPointerId();
@@ -1334,7 +1982,7 @@ export function createGestureHost(options = {}) {
         return;
       }
       const point = pointOf(event);
-      // Under 5 px for 250 ms it blooms (FR-10); back within 10 px of the
+      // Under 5 px for 250 ms it blooms (FR-10); back within the gate of the
       // origin it cancels (FR-24). Both matter before FR-01's gate is crossed.
       if (point !== null && guide.getState() !== GUIDE_IDLE) {
         guide.sample({ x: point.x, y: point.y, at: now() });
@@ -1358,6 +2006,7 @@ export function createGestureHost(options = {}) {
       command: lastCommand,
     };
     closeGuideStroke(HIDE_RELEASE);
+    releaseAltLatch();
     if (typeof onStroke === 'function') {
       try {
         onStroke(detail);
@@ -1421,6 +2070,14 @@ export function createGestureHost(options = {}) {
         pointerTarget.removeEventListener('pointerdown', handlePress);
         pointerTarget.removeEventListener('pointermove', handleMove);
         engine.detach();
+      } catch (error) {
+        report('stop', error);
+      }
+      // W-T40: a stroke cut short here must not leave the page's frames dead.
+      // The adapter already lowered the shield with its last listener; this
+      // also covers a detach that threw before getting there.
+      try {
+        if (typeof pointerTarget.restoreFrames === 'function') pointerTarget.restoreFrames();
       } catch (error) {
         report('stop', error);
       }

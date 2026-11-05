@@ -871,7 +871,7 @@ test('the status surface shows pending, then success or error', () => {
 
 test('the manifest requests exactly the permissions the code spends', () => {
   assert.deepEqual(MANIFEST.permissions, [...MANIFEST_PERMISSIONS]);
-  assert.deepEqual(MANIFEST.permissions, ['bookmarks', 'storage', 'downloads', 'scripting']);
+  assert.deepEqual(MANIFEST.permissions, ['bookmarks', 'storage', 'downloads', 'scripting', 'sessions']);
   // Spent only by copy image's fetch of the gestured image (W-T20).
   assert.deepEqual(MANIFEST.host_permissions, ['http://*/*', 'https://*/*']);
 });
@@ -891,6 +891,11 @@ test('every module the content script imports is web-accessible', () => {
     'testbed/guide.css',
     'extension/gesture-host.js',
     'extension/commands-bridge.js',
+    // W-T39: content.js imports it on its own; without it every page silently
+    // ran on the default settings.
+    'extension/settings.js',
+    // W-T40: gesture-host.js imports it; without it the host never loads.
+    'extension/frame-shield.js',
   ];
   for (const file of required) {
     assert.ok(resources.includes(file), `web_accessible_resources is missing ${file}`);
