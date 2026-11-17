@@ -26,7 +26,12 @@
       is a word ("Replaces", "Shadows a longer gesture", "Shadowed"), not a hue.
 
   NO NETWORK, NO BUILD STEP (NFR-09): one same-directory module script, styles
-  inline, no font link, no image, no framework.
+  inline, no font link, no image, no framework. The one remote address on the
+  page is the Feedback panel's link to PRISM's reviews on the Chrome Web Store
+  (W-T43): a plain link that opens a new tab only if the user clicks it. The
+  page fetches nothing and counts nothing, and options.js never touches it.
+  The Store item id is written out because an unpacked copy has a different
+  runtime id. tools/audit/privacy.mjs allows exactly that link, once, here.
 -->
 <html lang="en">
   <head>
@@ -167,9 +172,21 @@
         color: var(--error-ink);
       }
 
-      :is(button, select, input, [tabindex]):focus-visible {
+      :is(a, button, select, input, [tabindex]):focus-visible {
         outline: 3px solid var(--focus);
         outline-offset: 2px;
+      }
+
+      a {
+        color: var(--accent);
+      }
+
+      a:hover {
+        color: #083d7b;
+      }
+
+      .feedback {
+        margin: 0;
       }
 
       input[type='text'] {
@@ -673,6 +690,22 @@
             </thead>
             <tbody id="bindings-body"></tbody>
           </table>
+        </section>
+
+        <section class="panel" aria-labelledby="feedback-heading">
+          <h2 id="feedback-heading">Feedback</h2>
+          <p class="feedback">
+            Enjoying PRISM, or found a problem?
+            <a
+              id="store-review-link"
+              href="https://chromewebstore.google.com/detail/dffefhigobgkdlfhgcogefngbkffkphn/reviews"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby="store-review-hint"
+              >Rate or review PRISM on the Chrome Web Store</a
+            >
+            <span class="hint" id="store-review-hint">(opens in a new tab)</span>
+          </p>
         </section>
       </main>
 

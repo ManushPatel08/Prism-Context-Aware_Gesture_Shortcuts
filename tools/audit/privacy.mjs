@@ -1223,6 +1223,14 @@ function staticScan() {
  * negative control injects two to prove it. W-T39 adds one `fetch` that is not
  * egress at all — content.js reading the extension's own `testbed/guide.css`
  * by `chrome.runtime.getURL` — confined the same way, with three injections.
+ *
+ * W-T43 adds one host carried by HTML rather than by a constant: the options
+ * page's "Rate or review PRISM" link to the Chrome Web Store. A plain `<a>`
+ * the user clicks is navigation, but its `href="https://…"` also trips the
+ * `remote URL` detector, so both hits are excused only inside that one
+ * anchor: in options.html, inside its `href` value, with exactly that address,
+ * `target="_blank"`, `rel="noopener noreferrer"` and no `ping`, and once.
+ * Five injections prove each of those still fails.
  */
 
 const EXTENSION_DIR = 'src/extension';
@@ -1308,10 +1316,14 @@ const NAVIGATION_API =
 /** Any absolute remote URL literal. Every hit must match an allowlisted host. */
 const REMOTE_LITERAL = /\b(?:https?|wss?|ftp):\/\/([^\s'"`/?#)\\]+)/gi;
 
+/** The options page's one outbound link (W-T43), hard-coded: an unpacked copy has another runtime id. */
+const STORE_REVIEWS_URL = 'https://chromewebstore.google.com/detail/dffefhigobgkdlfhgcogefngbkffkphn/reviews';
+
 /**
  * The extension's only sanctioned ways off the page. Narrow on purpose: a
  * name, the files it may appear in, and — for a host — the constant whose
- * declaration must carry it. Anything not matched here fails the scan.
+ * declaration must carry it, or (HTML) the exact `href` of the one plain
+ * new-tab link that may carry it. Anything not matched here fails the scan.
  */
 const EXTENSION_NAVIGATION_ALLOWLIST = Object.freeze([
   {
@@ -1367,6 +1379,14 @@ const EXTENSION_NAVIGATION_ALLOWLIST = Object.freeze([
     files: ['src/testbed/commands.js'],
     constant: 'SEARCH_URL_TEMPLATE',
     reason: 'selection U (Search this), opened because content.js sets openRealPages: true — docs/extension/PRIVACY.md §6',
+  },
+  {
+    kind: 'host',
+    name: 'chromewebstore.google.com',
+    files: ['src/extension/options.html'],
+    anchor: STORE_REVIEWS_URL,
+    max: 1,
+    reason: "the options page's \"Rate or review PRISM\" link: a plain new-tab link the user clicks; the extension sends nothing — docs/extension/PRIVACY.md §6 (W-T43)",
   },
 ]);
 
@@ -1432,6 +1452,73 @@ function egressEntryFor(what, path, text, index) {
 }
 
 /**
+ * The `href` of the plain new-tab link a hit sits in, if any. HTML only. The
+ * hit must lie inside the `href="…"` attribute itself (so a `ping` or `src`
+ * on the same tag is never excused), of an `<a>` tag with `target="_blank"`,
+ * `rel` naming both `noopener` and `noreferrer`, and no `ping` attribute.
+ * Anything it cannot parse returns null, which fails closed.
+ *
+ * @param {string} path the file
+ * @param {string} text stripped source
+ * @param {number} index the hit offset
+ * @returns {string | null} the link's href
+ */
+function plainLinkAt(path, text, index) {
+  if (!path.endsWith('.html')) return null;
+  const start = text.lastIndexOf('<', index);
+  const end = text.indexOf('>', index);
+  if (start < 0 || end < 0 || text.lastIndexOf('>', index - 1) > start) return null;
+  const tag = text.slice(start, end + 1);
+  if (!/^<a\s/i.test(tag) || /\sping\s*=/i.test(tag)) return null;
+  const attributes = new Map();
+  let href = null;
+  for (const match of tag.matchAll(/\s([a-z-]+)\s*=\s*"([^"]*)"/gi)) {
+    const name = match[1].toLowerCase();
+    attributes.set(name, match[2]);
+    const from = start + match.index;
+    if (name === 'href' && index >= from && index < from + match[0].length) href = match[2];
+  }
+  const rel = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
+  if (attributes.get('target') !== '_blank' || !rel.includes('noopener') || !rel.includes('noreferrer')) return null;
+  return href;
+}
+
+/**
+ * Whether a remote-host hit is carried the way its entry says: on the line
+ * declaring the named constant, or as the exact href of a plain new-tab link.
+ *
+ * @param {object} item the host entry
+ * @param {string} path the file
+ * @param {string} text stripped source
+ * @param {string} lineText the stripped line the hit is on
+ * @param {number} index the hit offset
+ * @returns {boolean} whether the entry's carrier holds the hit
+ */
+function hostCarried(item, path, text, lineText, index) {
+  if (item.constant !== undefined) return new RegExp(`\\bconst\\s+${item.constant}\\s*=`).test(lineText);
+  return item.anchor !== undefined && plainLinkAt(path, text, index) === item.anchor;
+}
+
+/**
+ * The host entry whose allowlisted link a `remote URL` hit is the `href=` of.
+ * That hit is excused without being counted: the same link's host hit is the
+ * one counted against `max`.
+ *
+ * @param {string} what the detector name
+ * @param {string} path the file
+ * @param {string} text stripped source
+ * @param {number} index the hit offset
+ * @returns {object | undefined} the entry
+ */
+function linkEntryFor(what, path, text, index) {
+  if (what !== 'remote URL') return undefined;
+  const href = plainLinkAt(path, text, index);
+  return EXTENSION_NAVIGATION_ALLOWLIST.find(
+    (item) => item.kind === 'host' && item.anchor !== undefined && item.anchor === href && item.files.includes(path),
+  );
+}
+
+/**
  * Scan the extension. `read` is injectable so the negative control can feed
  * it an in-memory copy; the files on disk are never written.
  *
@@ -1456,8 +1543,9 @@ function extensionScan(read = readRepo) {
       for (const match of stripped.matchAll(every)) {
         const where = `${path}:${lineOf(stripped, match.index)}`;
         const entry = ownFile ? egressEntryFor(what, path, stripped, match.index) : undefined;
-        if (entry === undefined) egress.get(what).push(`${where} ${match[0].slice(0, 48)}`);
-        else allowed.get(entry.name).push(where);
+        const link = ownFile && entry === undefined ? linkEntryFor(what, path, stripped, match.index) : undefined;
+        if (entry !== undefined) allowed.get(entry.name).push(where);
+        else if (link === undefined) egress.get(what).push(`${where} ${match[0].slice(0, 48)}`);
       }
     }
     for (const match of ownFile ? stripped.matchAll(NAVIGATION_API) : []) {
@@ -1478,7 +1566,7 @@ function extensionScan(read = readRepo) {
           item.kind === 'host' &&
           item.name === host &&
           item.files.includes(path) &&
-          new RegExp(`\\bconst\\s+${item.constant}\\s*=`).test(lines[line - 1]),
+          hostCarried(item, path, stripped, lines[line - 1], match.index),
       );
       if (entry === undefined) unlistedHosts.push(`${where} ${match[0].slice(0, 48)}`);
       else allowed.get(entry.name).push(where);
@@ -1554,6 +1642,33 @@ const EXTENSION_INJECTIONS = Object.freeze([
       before: 'const response = await window.fetch(chrome.runtime.getURL',
       code: "await window.fetch(chrome.runtime.getURL('extension/settings.js'));\n      ",
     },
+  },
+  // W-T43: the Store review link is confined to that one anchor — once, that
+  // exact address, a plain new-tab link with rel="noopener noreferrer".
+  {
+    name: 'second Store review link in options.html',
+    target: `${EXTENSION_DIR}/options.html`,
+    code: `<a href="${STORE_REVIEWS_URL}" target="_blank" rel="noopener noreferrer">again</a>`,
+  },
+  {
+    name: 'Store review address loaded as an image in options.html',
+    target: `${EXTENSION_DIR}/options.html`,
+    code: `<img src="${STORE_REVIEWS_URL}" alt="" />`,
+  },
+  {
+    name: 'link to another Store page in options.html',
+    target: `${EXTENSION_DIR}/options.html`,
+    code: '<a href="https://chromewebstore.google.com/detail/another-item" target="_blank" rel="noopener noreferrer">x</a>',
+  },
+  {
+    name: 'Store review link without rel="noopener noreferrer"',
+    target: `${EXTENSION_DIR}/options.html`,
+    code: `<a href="${STORE_REVIEWS_URL}" target="_blank">x</a>`,
+  },
+  {
+    name: 'Store review link with a ping',
+    target: `${EXTENSION_DIR}/options.html`,
+    code: `<a href="${STORE_REVIEWS_URL}" target="_blank" rel="noopener noreferrer" ping="/count">x</a>`,
   },
 ]);
 

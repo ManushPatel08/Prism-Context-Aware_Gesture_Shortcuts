@@ -1131,3 +1131,15 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   justifications), then **Submit for review**.
 - **Student:** the one check CDP can't make — after an Alt-drag in trackpad mode, releasing Alt must not
   highlight Chrome's ⋮ menu. The page does see that keyup as `defaultPrevented`.
+
+## Later the same day — review link (W-T43)
+- Options page: a **Feedback** panel with one plain link, "Rate or review PRISM on the Chrome Web Store"
+  (`…/dffefhigobgkdlfhgcogefngbkffkphn/reviews`, new tab, `rel="noopener noreferrer"`). No prompts, no
+  counting, no storage, no request. The privacy audit allows exactly that link, once, in options.html; five
+  negative injections still fail. 983 tests; release check 6/6; options page checked in a throwaway Chrome
+  (0 console errors, focus ring, contrast 8.00:1). `PRIVACY.md` §6 gains one sentence (dated 2026-11-17).
+  Rebuilt `dist/prism-extension-1.1.0.zip` matches `src/` (26 files). Still 1.1.0: the draft wasn't submitted.
+- **Policy note:** the developer must not rate their own item, and reviews from affiliated people (classmates,
+  participants) can count as manipulation under the Store's spam policy. Never solicit them.
+- **Edge:** `--chrome=<msedge.exe>` runs the harness in Microsoft Edge 157: `--only=wiki` 5/5 and
+  `--release-check` 6/6 (incognito opens InPrivate).

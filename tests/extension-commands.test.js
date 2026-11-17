@@ -1112,6 +1112,24 @@ test('the options page says PRISM runs in incognito only when the user allows it
   assert.match(html, /doesn't run inside incognito windows unless you turn on “Allow in Incognito”/);
 });
 
+test('the options page links to PRISM’s Chrome Web Store reviews: one plain new-tab link, nothing more', () => {
+  const html = readFileSync(resolve(PROJECT_ROOT, 'src/extension/options.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+  const anchors = [...html.matchAll(/<a\b[^>]*>/g)].map(([tag]) => tag);
+  assert.equal(anchors.length, 1, 'the page has exactly one link');
+  const attribute = (name) => new RegExp(`\\s${name}="([^"]*)"`).exec(anchors[0])?.[1];
+  assert.equal(attribute('id'), 'store-review-link');
+  // The Store item id is written out: an unpacked copy has a different runtime id.
+  assert.equal(attribute('href'), 'https://chromewebstore.google.com/detail/dffefhigobgkdlfhgcogefngbkffkphn/reviews');
+  assert.equal(attribute('target'), '_blank');
+  assert.equal(attribute('rel'), 'noopener noreferrer');
+  assert.equal(/\sping\s*=/.test(anchors[0]), false);
+  assert.match(html, />Rate or review PRISM on the Chrome Web Store<\/a\s*>/);
+  // A pointer, not a prompt: the script never touches it, so nothing counts uses or asks.
+  const script = readFileSync(resolve(PROJECT_ROOT, 'src/extension/options.js'), 'utf8');
+  assert.equal(script.includes('store-review-link'), false);
+  assert.equal(script.includes('chromewebstore'), false);
+});
+
 /* ------------------------------------------------------------------ *
  * 6. The no-SIMULATED sweep, over the new commands
  * ------------------------------------------------------------------ */
