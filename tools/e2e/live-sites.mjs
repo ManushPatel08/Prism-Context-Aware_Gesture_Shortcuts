@@ -55,6 +55,24 @@
  *         per site a 60 px stroke whose release is *over a cross-site frame* — the one pick
  *         that ignores the iframe avoidance — with the frame shield on, then the same stroke
  *         with it switched off in the extension's world as the control)
+ *         npm run e2e:sites -- --release-check   (W-T42: instead of the checks, what 1.1.0
+ *         added, on Wikipedia's Fitts's law article only, one PASS/FAIL line each:
+ *           1 page D,L reopens a tab just closed (a second Wikipedia tab, closed with
+ *             Target.closeTarget) — a page target with its URL must reappear
+ *           2 page U,L opens a page in a new, non-default browser context (incognito)
+ *           3 link U,L on an in-article link opens that URL in an incognito context
+ *             (both closed again at once)
+ *           4 trackpad mode: Alt + left-drag D (Alt bit on every mouse event, Alt
+ *             rawKeyDown / keyUp around it) scrolls to the bottom; a short Alt+click runs
+ *             nothing; the page's view of each Alt keyup's defaultPrevented is printed.
+ *             Chrome's own menu highlight on Alt is not testable: CDP key events never
+ *             reach Chrome's native menu handling
+ *           5 sensitivity "larger": 30 px (and 45 px) runs nothing, 80 px runs page D
+ *           6 en.wikipedia.org listed as a disabled site: right-drag D does nothing;
+ *             unlisted: D scrolls again; no reload in between
+ *         Settings are written with settings.js's createSettingsStore over
+ *         chrome.storage.local in the extension's service worker (else its options page),
+ *         exactly as the options page writes them, and put back to the defaults at the end)
  * Exit:   0 every check passed or was n/a, 1 a check failed, 2 the run itself failed.
  *
  * Not part of `npm test`: it needs a browser and the network. The pure parts
@@ -78,6 +96,7 @@ import {
   createFrameDecoder,
   encodeFrame,
   formatResultsTable,
+  gesturePath,
   rightDragEvents,
   scrollChanges,
   summarize,
@@ -411,7 +430,7 @@ function installProbe() {
     '[role="tab"], [role="textbox"], [role="slider"], [role="checkbox"], [contenteditable=""], ' +
     '[contenteditable="true"], [draggable="true"], [data-prism-guide-host], [data-prism-status]';
   const MEDIA = new Set(['IMG', 'PICTURE', 'VIDEO', 'CANVAS', 'IFRAME', 'EMBED', 'OBJECT', 'svg']);
-  const log = { contextmenu: [], pointer: [], banner: [] };
+  const log = { contextmenu: [], pointer: [], banner: [], alt: [] };
   const now = () => Date.now();
   const describe = (el) => {
     if (!el || el.nodeType !== 1) return String(el && el.nodeName);
@@ -472,6 +491,39 @@ function installProbe() {
       true,
     );
   }
+  // W-T42: what reached the window around an Alt stroke — the Alt key, the
+  // primary button's down and up, and the click — and whether anything
+  // default-prevented it (read once the dispatch is over).
+  for (const type of ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click']) {
+    window.addEventListener(
+      type,
+      (event) => {
+        if (type.startsWith('key') ? event.key !== 'Alt' : event.button !== 0) return;
+        const entry = { at: now(), type, altKey: event.altKey === true, prevented: null };
+        log.alt.push(entry);
+        if (log.alt.length > 200) log.alt.shift();
+        setTimeout(() => {
+          entry.prevented = event.defaultPrevented;
+        }, 0);
+      },
+      true,
+    );
+  }
+  // W-T42: on a site PRISM is off on, a right-drag ends in the native context
+  // menu, which would stay up over the window. Armed for one stroke only, this
+  // bubble-phase listener (after the page's own and PRISM's) notes whether the
+  // event was already prevented, then keeps that one menu down.
+  let menuShield = false;
+  window.addEventListener('contextmenu', (event) => {
+    if (!menuShield) return;
+    menuShield = false;
+    const entry = log.contextmenu[log.contextmenu.length - 1];
+    if (entry) {
+      entry.preventedBeforeHarness = event.defaultPrevented;
+      entry.suppressedByHarness = true;
+    }
+    event.preventDefault();
+  });
   new MutationObserver((records) => {
     for (const record of records) {
       const el = record.target;
@@ -905,12 +957,28 @@ function installProbe() {
       }
       return true;
     },
+    // W-T42: the page scroller alone, cheap enough to poll; the document's
+    // timeOrigin, which only a reload changes; the one-stroke menu shield.
+    pageScroll: () => {
+      const page = document.scrollingElement || document.documentElement;
+      return { top: Math.round(window.scrollY), range: page.scrollHeight - page.clientHeight };
+    },
+    timeOrigin: () => performance.timeOrigin,
+    shieldNextMenu: (on) => {
+      menuShield = on === true;
+      return menuShield;
+    },
     state: () => ({
       href: location.href,
       title: document.title,
       visibility: document.visibilityState,
       hostPresent: document.querySelector('[data-prism-guide-host]') !== null,
-      counts: { contextmenu: log.contextmenu.length, pointer: log.pointer.length, banner: log.banner.length },
+      counts: {
+        contextmenu: log.contextmenu.length,
+        pointer: log.pointer.length,
+        banner: log.banner.length,
+        alt: log.alt.length,
+      },
     }),
     since: (name, index) => log[name].slice(index),
   });
@@ -1897,14 +1965,777 @@ async function runFrameStrokes(run, sites) {
   return results;
 }
 
+// --- W-T42: the 1.1.0 release check ------------------------------------------
+
+/** The one site the release check touches. */
+const RELEASE_SITE = SITES[0];
+/** Check 1's second tab: another Wikipedia article, opened, then closed. */
+const RELEASE_SECOND_URL = 'https://en.wikipedia.org/wiki/Hick%27s_law';
+/** The module the options page writes the settings with; imported read-only. */
+const SETTINGS_MODULE_URL = pathToFileURL(join(EXTENSION_DIR, 'extension', 'settings.js')).href;
+/** The options page, inside the extension (manifest `options_ui.page`). */
+const OPTIONS_PATH = 'extension/options.html';
+const RELEASE_TAB_WAIT_MS = 8000;
+const SETTINGS_WAIT_MS = 8000;
+const BOTTOM_WAIT_MS = 5000;
+/** One segment of a two-token stroke: past the 34 px token threshold, inside the viewport. */
+const SEGMENT_PX = 60;
+/** CDP's modifier bit for Alt (`Input.dispatchMouseEvent` / `dispatchKeyEvent`). */
+const ALT_MODIFIER = 1;
+const ALT_KEY = Object.freeze({ key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, nativeVirtualKeyCode: 18, location: 1 });
+
+/** Reads the extension world's `window.__prism.host.engine` (null when PRISM is off). */
+const PRISM_ENGINE = 'const h = window.__prism && window.__prism.host; const e = h && h.engine;';
+const ENGINE_LAST_SEQ =
+  `(() => { ${PRISM_ENGINE} if (!e || typeof e.getLog !== "function") return null; ` +
+  'const log = e.getLog(); return log.length > 0 ? log[log.length - 1].seq : -1; })()';
+const ENGINE_THRESHOLDS =
+  `(() => { ${PRISM_ENGINE} return e ? { moveThresholdPx: e.moveThresholdPx, tokenThresholdPx: e.tokenThresholdPx } : null; })()`;
+const PRISM_LIVE = '(() => !!(window.__prism && window.__prism.host))()';
+
+/**
+ * @param {number} seq the last entry seen before a stroke
+ * @returns {string} an expression for the engine's entries after it, `samples` left out, primitives only
+ */
+function engineSince(seq) {
+  return (
+    `(() => { ${PRISM_ENGINE} if (!e || typeof e.getLog !== "function") return null; ` +
+    `return e.getLog().filter((entry) => entry.seq > ${Number(seq)} && entry.type !== "samples").map((entry) => { ` +
+    'const out = {}; for (const [k, v] of Object.entries(entry)) { ' +
+    'if (v === null || ["string", "number", "boolean"].includes(typeof v)) out[k] = v; ' +
+    'else if (Array.isArray(v) && v.every((x) => typeof x === "string")) out[k] = v.join(","); } ' +
+    'return out; }); })()'
+  );
+}
+
+/** @param {Array<object> | null | undefined} entries from `engineSince` @returns {string} the stroke, briefly */
+function engineTrail(entries) {
+  if (!Array.isArray(entries)) return 'engine log unreadable (no live host)';
+  if (entries.length === 0) return 'engine log: nothing';
+  return `engine: ${entries
+    .map((entry) => {
+      if (entry.type === 'state') return entry.to;
+      if (entry.type === 'token') return `token ${entry.token}`;
+      if (entry.type === 'match') return `match ${entry.context} ${entry.tokens} -> ${entry.command}`;
+      if (entry.type === 'no-match') return `no-match ${entry.context} [${entry.tokens ?? ''}]`;
+      if (entry.type === 'execute') return `execute ${entry.command} executed=${entry.executed}`;
+      if (entry.type === 'no-capture') return `no-capture ${Math.round(Number(entry.distancePx))} px`;
+      return entry.type;
+    })
+    .join(' > ')}`;
+}
+
+/** @param {Array<object> | null | undefined} entries @returns {object | null} the first match or execute */
+const commandIn = (entries) =>
+  Array.isArray(entries) ? (entries.find((entry) => entry.type === 'match' || entry.type === 'execute') ?? null) : null;
+
+/** @param {Array<object>} banners probe banner entries @returns {string} */
+const bannerText = (banners) =>
+  banners.length > 0 ? `banner ${banners.map((entry) => `"${entry.text}"`).join(', ')}` : 'no PRISM banner';
+
+/**
+ * A stroke through straight segments, as `Input.dispatchMouseEvent`
+ * parameters: a hover, the press, the moves with the button held, the
+ * release. No segments is a click in place.
+ *
+ * @param {object} options
+ * @param {number} options.x press x, CSS px
+ * @param {number} options.y press y, CSS px
+ * @param {Array<[string, number]>} options.segments `[direction, px]`, in order
+ * @param {number} [options.steps] move events per segment
+ * @param {'right' | 'left'} [options.button]
+ * @param {number} [options.modifiers] CDP modifier bits (Alt = 1)
+ * @returns {{hover: object, press: object, moves: object[], release: object}}
+ */
+function segmentStroke({ x, y, segments, steps = 6, button = 'right', modifiers = 0 }) {
+  const start = { x: Math.round(x), y: Math.round(y) };
+  const held = button === 'left' ? 1 : 2;
+  const points = [];
+  let at = start;
+  for (const [direction, distancePx] of segments) {
+    const path = gesturePath({ x: at.x, y: at.y, direction, distancePx, steps });
+    points.push(...path);
+    at = path[path.length - 1];
+  }
+  const common = { pointerType: 'mouse', modifiers };
+  return {
+    hover: { type: 'mouseMoved', x: start.x, y: start.y, button: 'none', buttons: 0, ...common },
+    press: { type: 'mousePressed', x: start.x, y: start.y, button, buttons: held, clickCount: 1, ...common },
+    moves: points.map((point) => ({ type: 'mouseMoved', x: point.x, y: point.y, button, buttons: held, ...common })),
+    release: { type: 'mouseReleased', x: at.x, y: at.y, button, buttons: 0, clickCount: 1, ...common },
+  };
+}
+
+/**
+ * Dispatch a `segmentStroke`, paced like `SiteTab.stroke`.
+ * @returns {Promise<number>} when it started, epoch ms
+ */
+async function driveStroke(tab, events) {
+  const startedAt = Date.now();
+  await tab.mouse(events.hover);
+  await delay(60);
+  await tab.mouse(events.press);
+  try {
+    await delay(STEP_MS);
+    for (const move of events.moves) {
+      await tab.mouse(move);
+      await delay(STEP_MS);
+    }
+  } finally {
+    await tab.mouse(events.release);
+  }
+  return startedAt;
+}
+
+/**
+ * The same, with the Alt key held around it: `rawKeyDown` before the hover,
+ * `keyUp` after the release (`Input.dispatchKeyEvent`).
+ * @returns {Promise<number>} when it started, epoch ms
+ */
+async function driveAltStroke(tab, events) {
+  await tab.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: ALT_MODIFIER, ...ALT_KEY });
+  try {
+    return await driveStroke(tab, events);
+  } finally {
+    await delay(STEP_MS);
+    await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 0, ...ALT_KEY });
+  }
+}
+
+/**
+ * Every target the browser reports from now on: its type, browser context,
+ * every URL it has had (a restored or incognito tab may start on about:blank)
+ * and whether it is gone.
+ *
+ * @param {PipeCdp} cdp
+ * @returns {{seen: Map<string, object>, off: () => void}}
+ */
+function trackTargets(cdp) {
+  const seen = new Map();
+  const off = cdp.on((event) => {
+    if (event.sessionId !== undefined) return;
+    const { method, params } = event;
+    if (method === 'Target.targetCreated' || method === 'Target.targetInfoChanged') {
+      const info = params.targetInfo;
+      let entry = seen.get(info.targetId);
+      if (entry === undefined) {
+        entry = {
+          targetId: info.targetId,
+          at: Date.now(),
+          created: method === 'Target.targetCreated',
+          type: info.type,
+          browserContextId: info.browserContextId ?? null,
+          urls: [],
+          destroyed: false,
+        };
+        seen.set(info.targetId, entry);
+      }
+      entry.type = info.type;
+      entry.browserContextId = info.browserContextId ?? entry.browserContextId;
+      if (info.url && !entry.urls.includes(info.url)) entry.urls.push(info.url);
+    } else if (method === 'Target.targetDestroyed') {
+      const entry = seen.get(params.targetId);
+      if (entry !== undefined) entry.destroyed = true;
+    }
+  });
+  return { seen, off };
+}
+
+/** @returns {Array<object>} page targets created since `since` that this tool did not make */
+const newPages = (run, seen, since) =>
+  [...seen.values()].filter(
+    (entry) => entry.created && entry.at >= since && entry.type === 'page' && !run.ownTargets.has(entry.targetId),
+  );
+
+/**
+ * @param {(entry: object) => boolean} predicate
+ * @returns {Promise<object | null>} the first new page target that satisfies it, polled until `timeoutMs`
+ */
+async function waitForPage(run, seen, since, predicate, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = newPages(run, seen, since).find(predicate);
+    if (found !== undefined) return found;
+    if (Date.now() >= deadline) return null;
+    await delay(100);
+  }
+}
+
+/** @returns {Promise<boolean>} whether every one of `entries` was closed */
+async function closePages(run, seen, entries) {
+  for (const entry of entries) {
+    run.ownTargets.add(entry.targetId);
+    await run.browser.cdp.send('Target.closeTarget', { targetId: entry.targetId }, undefined, 10000).catch(() => {});
+  }
+  const deadline = Date.now() + 4000;
+  while (entries.some((entry) => !seen.get(entry.targetId)?.destroyed) && Date.now() < deadline) await delay(100);
+  return entries.every((entry) => seen.get(entry.targetId)?.destroyed === true);
+}
+
+/** @returns {boolean} whether two URLs are the same document (fragment and percent-encoding aside) */
+function samePage(a, b) {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    return x.origin === y.origin && decodeURIComponent(x.pathname) === decodeURIComponent(y.pathname) && x.search === y.search;
+  } catch {
+    return false;
+  }
+}
+
+/** @returns {Promise<number | null>} the browser window a target is in */
+async function windowOf(run, targetId) {
+  try {
+    const { windowId } = await run.browser.cdp.send('Browser.getWindowForTarget', { targetId });
+    return windowId;
+  } catch {
+    return null;
+  }
+}
+
+/** @returns {Promise<object | null>} the first PRISM console line from `from` on whose text matches */
+async function waitForConsole(tab, from, pattern, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const hit = tab.prismConsole.slice(from).find((entry) => entry.frame === 'main' && pattern.test(entry.text));
+    if (hit !== undefined) return hit;
+    if (Date.now() >= deadline) return null;
+    await delay(100);
+  }
+}
+
+/** @returns {Promise<{top: number, range: number, bottom: boolean}>} the page scroller, once it is at the bottom or the time is up */
+async function waitForBottom(tab, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const now = await tab.probe('pageScroll');
+    const bottom = now.range > 0 && now.top >= now.range - 2;
+    if (bottom || Date.now() >= deadline) return { ...now, bottom };
+    await delay(150);
+  }
+}
+
+/** Back to `top` on the page scroller, and a moment for the page to settle. */
+async function scrollBack(tab, top) {
+  await tab.probe('resetScroll', [{ key: 'page', top }]);
+  await delay(600);
+}
+
+/**
+ * Run an expression in the extension's own context: its service worker
+ * (attached at launch), else — if no worker answers — its options page, in a
+ * tab of its own that is closed again at once.
+ *
+ * @returns {Promise<unknown>} the value
+ */
+async function evaluateInExtension(ctx, expression) {
+  const { cdp } = ctx.run.browser;
+  const params = { expression, awaitPromise: true, returnByValue: true };
+  const valueOf = (answer) => {
+    if (answer.exceptionDetails) {
+      throw new Error(answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text ?? 'evaluate failed');
+    }
+    return answer.result?.value;
+  };
+  for (const sessionId of [...ctx.run.swSessions].reverse()) {
+    try {
+      const value = valueOf(await cdp.send('Runtime.evaluate', params, sessionId, 10000));
+      ctx.via = 'the service worker';
+      return value;
+    } catch {
+      // That worker is gone; the next one, or the options page.
+    }
+  }
+  const { targetId } = await cdp.send('Target.createTarget', { url: `chrome-extension://${ctx.run.extensionId}/${OPTIONS_PATH}` });
+  ctx.run.ownTargets.add(targetId);
+  try {
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const ready = { expression: 'typeof chrome === "object" && !!chrome.storage && !!chrome.storage.local', returnByValue: true };
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const answer = await cdp.send('Runtime.evaluate', ready, sessionId).catch(() => null);
+      if (answer?.result?.value === true) break;
+      await delay(250);
+    }
+    const value = valueOf(await cdp.send('Runtime.evaluate', params, sessionId, 10000));
+    ctx.via = 'the options page';
+    return value;
+  } finally {
+    await cdp.send('Target.closeTarget', { targetId }, undefined, 10000).catch(() => {});
+    await ctx.tab.send('Page.bringToFront').catch(() => {});
+  }
+}
+
+/**
+ * Write the settings exactly as the options page does — `createSettingsStore`
+ * from `settings.js`, over `chrome.storage.local` in the extension's context —
+ * then wait for the page to say it applied them.
+ *
+ * @param {object} ctx the release check's context
+ * @param {object} next the fields to change from the defaults
+ * @param {RegExp} pattern the PRISM console line that shows the change applied
+ * @returns {Promise<{settings: object, line: object | null}>}
+ */
+async function writeSettings(ctx, next, pattern) {
+  const from = ctx.tab.prismConsole.length;
+  const written = await ctx.store.write({ ...ctx.settingsModule.DEFAULT_SETTINGS, ...next });
+  if (!written.ok) throw new Error(`the settings write failed: ${written.error}`);
+  const line = await waitForConsole(ctx.tab, from, pattern, SETTINGS_WAIT_MS);
+  await delay(400);
+  return { settings: written.settings, line };
+}
+
+/** The content script's start line, with the thresholds it is running. */
+const liveLine = (movePx, trackpad) =>
+  new RegExp(
+    `^\\[PRISM\\] live on this page — right-drag${trackpad ? ' \\(or Alt \\+ left-drag\\)' : ''} to gesture.*right-click of ${movePx} px or less`,
+  );
+const OFF_LINE = /^\[PRISM\] turned off on this site in PRISM's settings/;
+
+/** A plain page point a stroke of `segments` can be drawn from without leaving the viewport. */
+async function placePage(tab, segments) {
+  await tab.probe('clearSelection');
+  const point = await tab.probe('pickPagePoint');
+  if (!point) return null;
+  const facts = await tab.probe('pageFacts');
+  let { x, y } = point;
+  for (const [direction, px] of segments) {
+    if (direction === 'L') x -= px;
+    if (direction === 'R') x += px;
+    if (direction === 'U') y -= px;
+    if (direction === 'D') y += px;
+    if (x < 8 || y < 8 || x > facts.innerWidth - 8 || y > facts.innerHeight - 8) return null;
+  }
+  return point;
+}
+
+/** What the page and PRISM showed for one stroke, read after it. */
+async function afterStroke(tab, before, seq) {
+  const banners = await tab.probe('since', 'banner', before.counts.banner);
+  const menus = await tab.probe('since', 'contextmenu', before.counts.contextmenu);
+  const alt = await tab.probe('since', 'alt', before.counts.alt);
+  const engine = seq === null || seq === undefined ? null : await tab.evaluateInPrismWorld(engineSince(seq));
+  const state = await tab.probe('state');
+  return { banners, menus, alt, engine, navigated: state.href !== before.href ? state.href : null };
+}
+
+/** What a stroke left behind before it: probe counts, scroll, the engine's last entry. */
+async function beforeStroke(tab) {
+  const before = await tab.probe('state');
+  const scroll = await tab.probe('pageScroll');
+  const seq = await tab.evaluateInPrismWorld(ENGINE_LAST_SEQ);
+  return { before, scroll, seq };
+}
+
+/** 1. Page D,L reopens the tab just closed. */
+async function releaseReopen(ctx) {
+  const { run, tab, seen } = ctx;
+  const second = new SiteTab(run, { name: 'wikipedia-second', url: RELEASE_SECOND_URL });
+  await second.open();
+  let closedUrl = null;
+  try {
+    const load = await second.navigate(RELEASE_SECOND_URL);
+    if (!load.loaded) return verdict(STATUS.FAIL, `harness: the second tab did not load (${load.error ?? 'no load event'})`);
+    await delay(1500);
+    closedUrl = (await run.browser.cdp.send('Target.getTargetInfo', { targetId: second.targetId })).targetInfo.url;
+  } finally {
+    // Target.closeTarget closes it the browser's own way (onto the recently-closed list).
+    await second.close();
+  }
+  const closing = Date.now() + 5000;
+  while (seen.get(second.targetId)?.destroyed !== true && Date.now() < closing) await delay(100);
+  const gone = seen.get(second.targetId)?.destroyed === true;
+  await tab.send('Page.bringToFront').catch(() => {});
+  await delay(1000);
+
+  const segments = [['D', SEGMENT_PX], ['L', SEGMENT_PX]];
+  const point = await placePage(tab, segments);
+  if (point === null) return verdict(STATUS.NA, 'harness could not place a page press with room for D then L');
+  const { before, scroll, seq } = await beforeStroke(tab);
+  const startedAt = await driveStroke(tab, segmentStroke({ x: point.x, y: point.y, segments }));
+  const restored = await waitForPage(run, seen, startedAt, (entry) => entry.urls.some((url) => samePage(url, closedUrl)), RELEASE_TAB_WAIT_MS);
+  await delay(500);
+  const seen1 = await afterStroke(tab, before, seq);
+  const others = newPages(run, seen, startedAt).filter((entry) => entry !== restored);
+  const where = `D,L from ${point.x},${point.y}; ${engineTrail(seen1.engine)}; ${bannerText(seen1.banners)}`;
+  let closedAgain = null;
+  if (restored !== null) closedAgain = await closePages(run, seen, [restored]);
+  if (others.length > 0) await closePages(run, seen, others);
+  await tab.send('Page.bringToFront').catch(() => {});
+  await scrollBack(tab, scroll.top);
+  const closedNote = `closed ${closedUrl} with Target.closeTarget${gone ? '' : ' (no targetDestroyed seen)'}`;
+  if (restored === null) {
+    const extra = others.length > 0 ? `; other new page(s): ${others.map((entry) => entry.urls.join(' > ')).join(', ')}` : '';
+    return verdict(STATUS.FAIL, `${closedNote}; no tab with that URL within ${RELEASE_TAB_WAIT_MS} ms; ${where}${extra}`);
+  }
+  return verdict(
+    STATUS.PASS,
+    `${closedNote}; it reappeared as a new page target (${restored.urls.join(' > ')}), closed again: ${closedAgain}; ${where}`,
+  );
+}
+
+/**
+ * The page targets in a non-default browser context since `since`, and
+ * whether the expected one (`predicate`) came up within the wait.
+ */
+async function waitForIncognito(ctx, since, predicate) {
+  const incognito = (entry) => entry.browserContextId !== null && entry.browserContextId !== ctx.defaultContextId;
+  const found = await waitForPage(ctx.run, ctx.seen, since, (entry) => incognito(entry) && predicate(entry), RELEASE_TAB_WAIT_MS);
+  await delay(500);
+  const all = newPages(ctx.run, ctx.seen, since);
+  return { found, incognito: all.filter(incognito), ordinary: all.filter((entry) => !incognito(entry)) };
+}
+
+/** @returns {Promise<string>} the window facts for a reason line */
+async function windowNote(ctx, entry) {
+  const theirs = await windowOf(ctx.run, entry.targetId);
+  const ours = await windowOf(ctx.run, ctx.tab.targetId);
+  if (theirs === null || ours === null) return 'window not readable';
+  return theirs === ours ? `in this tab's own window ${ours} (not a new window)` : `in a new window ${theirs} (this tab's is ${ours})`;
+}
+
+/** 2. Page U,L opens a new incognito window. */
+async function releaseIncognitoWindow(ctx) {
+  const { run, tab, seen } = ctx;
+  const segments = [['U', SEGMENT_PX], ['L', SEGMENT_PX]];
+  const point = await placePage(tab, segments);
+  if (point === null) return verdict(STATUS.NA, 'harness could not place a page press with room for U then L');
+  const { before, scroll, seq } = await beforeStroke(tab);
+  const startedAt = await driveStroke(tab, segmentStroke({ x: point.x, y: point.y, segments }));
+  const { found, incognito, ordinary } = await waitForIncognito(ctx, startedAt, () => true);
+  const after = await afterStroke(tab, before, seq);
+  const where = `U,L from ${point.x},${point.y}; ${engineTrail(after.engine)}; ${bannerText(after.banners)}`;
+  const windowFacts = found === null ? '' : await windowNote(ctx, found);
+  const closed = incognito.length > 0 ? await closePages(run, seen, incognito) : null;
+  if (ordinary.length > 0) await closePages(run, seen, ordinary);
+  await tab.send('Page.bringToFront').catch(() => {});
+  await scrollBack(tab, scroll.top);
+  if (found === null) {
+    const extra = ordinary.length > 0 ? `; but a page opened in the default context: ${ordinary.map((entry) => entry.urls.join(' > ')).join(', ')}` : '';
+    return verdict(STATUS.FAIL, `no page target in a non-default browser context within ${RELEASE_TAB_WAIT_MS} ms; ${where}${extra}`);
+  }
+  const status = ordinary.length === 0 && after.navigated === null ? STATUS.PASS : STATUS.FAIL;
+  const extra = ordinary.length > 0 ? `; FAIL: also a page in the default context` : after.navigated ? `; FAIL: this tab navigated to ${after.navigated}` : '';
+  return verdict(
+    status,
+    `new page ${found.urls.join(' > ')} in browser context ${found.browserContextId.slice(0, 8)}… ` +
+      `(default ${String(ctx.defaultContextId).slice(0, 8)}…), ${windowFacts}; closed again: ${closed}; ${where}${extra}`,
+  );
+}
+
+/** 3. Link U,L opens that link in an incognito window. */
+async function releaseLinkIncognito(ctx) {
+  const { run, tab, seen } = ctx;
+  await tab.probe('clearSelection');
+  const search = await tab.probe('pickLink', SHOT_BODY);
+  const link = search.pick;
+  if (!link) return verdict(STATUS.NA, `no ordinary in-article text link in view (${search.scanned} anchors)`);
+  if (link.x - SEGMENT_PX < 8 || link.y - SEGMENT_PX < 8) {
+    return verdict(STATUS.NA, `harness could not place: the link at ${link.x},${link.y} has no room for U then L`);
+  }
+  const { before, scroll, seq } = await beforeStroke(tab);
+  const segments = [['U', SEGMENT_PX], ['L', SEGMENT_PX]];
+  const startedAt = await driveStroke(tab, segmentStroke({ x: link.x, y: link.y, segments }));
+  const { found, incognito, ordinary } = await waitForIncognito(ctx, startedAt, (entry) =>
+    entry.urls.some((url) => samePage(url, link.href)),
+  );
+  const after = await afterStroke(tab, before, seq);
+  const where = `U,L from "${link.text}" at ${link.x},${link.y} -> ${link.href}; ${engineTrail(after.engine)}; ${bannerText(after.banners)}`;
+  const windowFacts = found === null ? '' : await windowNote(ctx, found);
+  const closed = incognito.length > 0 ? await closePages(run, seen, incognito) : null;
+  if (ordinary.length > 0) await closePages(run, seen, ordinary);
+  await tab.send('Page.bringToFront').catch(() => {});
+  await scrollBack(tab, scroll.top);
+  if (found === null) {
+    const got = incognito.length > 0 ? `; incognito page(s) with other URLs: ${incognito.map((entry) => entry.urls.join(' > ')).join(', ')}` : '';
+    const plain = ordinary.length > 0 ? `; page(s) in the default context: ${ordinary.map((entry) => entry.urls.join(' > ')).join(', ')}` : '';
+    return verdict(STATUS.FAIL, `no incognito page target with the link's URL within ${RELEASE_TAB_WAIT_MS} ms; ${where}${got}${plain}`);
+  }
+  const status = ordinary.length === 0 && after.navigated === null ? STATUS.PASS : STATUS.FAIL;
+  const extra = ordinary.length > 0 ? '; FAIL: also a page in the default context' : after.navigated ? `; FAIL: this tab navigated to ${after.navigated}` : '';
+  return verdict(
+    status,
+    `incognito page ${found.urls.join(' > ')} in context ${found.browserContextId.slice(0, 8)}…, ${windowFacts}; ` +
+      `closed again: ${closed}; this tab stayed put; ${where}${extra}`,
+  );
+}
+
+/** @param {Array<object>} alt probe `alt` entries @returns {string} what the page saw of the Alt keyup */
+const keyupNote = (alt) => {
+  const keyup = alt.find((entry) => entry.type === 'keyup');
+  return keyup === undefined ? 'no Alt keyup reached the page' : `Alt keyup defaultPrevented=${keyup.prevented}`;
+};
+
+/** 4. Trackpad mode: Alt + left-drag D scrolls to the bottom; a short Alt+click runs nothing. */
+async function releaseTrackpad(ctx) {
+  const { run, tab, seen } = ctx;
+  const applied = await writeSettings(ctx, { trackpadMode: true }, liveLine(10, true));
+  if (applied.line === null) {
+    return verdict(STATUS.FAIL, `trackpadMode written via ${ctx.via}, but no "live … (or Alt + left-drag)" restart line within ${SETTINGS_WAIT_MS} ms`);
+  }
+  const notes = [`applied live via ${ctx.via} (restart line "(or Alt + left-drag)")`];
+  const failures = [];
+
+  // The drag: Alt + left button, 60 px down, the Alt bit on every mouse event.
+  const segments = [['D', SEGMENT_PX]];
+  const point = await placePage(tab, segments);
+  if (point === null) return verdict(STATUS.NA, 'harness could not place a page press with room for D');
+  const drag = await beforeStroke(tab);
+  await driveAltStroke(tab, segmentStroke({ x: point.x, y: point.y, segments, button: 'left', modifiers: ALT_MODIFIER }));
+  const bottom = await waitForBottom(tab, BOTTOM_WAIT_MS);
+  await delay(200);
+  const dragged = await afterStroke(tab, drag.before, drag.seq);
+  const click = dragged.alt.find((entry) => entry.type === 'click');
+  notes.push(
+    `Alt+left drag D from ${point.x},${point.y} on ${point.element}: page ${drag.scroll.top}->${bottom.top} of ${bottom.range}` +
+      `${bottom.bottom ? ' (bottom)' : ' (NOT the bottom)'}; ${engineTrail(dragged.engine)}; ${keyupNote(dragged.alt)}` +
+      `${click ? `; its click defaultPrevented=${click.prevented}` : '; no click event'}`,
+  );
+  if (!bottom.bottom) failures.push('the Alt drag did not scroll to the bottom');
+  if (dragged.navigated) failures.push(`the drag navigated to ${dragged.navigated}`);
+  await scrollBack(tab, drag.scroll.top);
+
+  // The short Alt+click: press and release in place.
+  const spot = await placePage(tab, []);
+  if (spot === null) {
+    failures.push('harness could not place the Alt+click');
+  } else {
+    const tap = await beforeStroke(tab);
+    const startedAt = await driveAltStroke(tab, segmentStroke({ x: spot.x, y: spot.y, segments: [], button: 'left', modifiers: ALT_MODIFIER }));
+    await delay(MENU_WAIT_MS);
+    const tapped = await afterStroke(tab, tap.before, tap.seq);
+    const now = await tab.probe('pageScroll');
+    const opened = newPages(run, seen, startedAt);
+    const fired = [];
+    if (Math.abs(now.top - tap.scroll.top) >= 1) fired.push(`page scrolled ${tap.scroll.top}->${now.top}`);
+    if (tapped.banners.length > 0) fired.push(bannerText(tapped.banners));
+    if (commandIn(tapped.engine) !== null) fired.push('the engine matched/executed');
+    if (opened.length > 0) fired.push(`a page opened (${opened.map((entry) => entry.urls.join(' > ')).join(', ')})`);
+    if (tapped.navigated) fired.push(`navigated to ${tapped.navigated}`);
+    if (opened.length > 0) await closePages(run, seen, opened);
+    notes.push(
+      `short Alt+click at ${spot.x},${spot.y}: ${fired.length === 0 ? 'no command' : `FIRED: ${fired.join(', ')}`}; ` +
+        `${engineTrail(tapped.engine)}; ${keyupNote(tapped.alt)}`,
+    );
+    if (fired.length > 0) failures.push('the short Alt+click ran a command');
+    await scrollBack(tab, tap.scroll.top);
+  }
+  notes.push("whether Chrome's own ⋮ menu highlights on the Alt release is NOT tested: CDP key events never reach Chrome's native menu handling");
+  return verdict(failures.length === 0 ? STATUS.PASS : STATUS.FAIL, `${failures.length > 0 ? `${failures.join('; ')} — ` : ''}${notes.join('; ')}`);
+}
+
+/** 5. Sensitivity "larger": 30 px runs nothing, ~80 px runs page D. */
+async function releaseSensitivity(ctx) {
+  const { tab } = ctx;
+  const applied = await writeSettings(ctx, { trackpadMode: false, sensitivity: 'larger' }, liveLine(20, false));
+  if (applied.line === null) {
+    return verdict(STATUS.FAIL, `sensitivity "larger" written via ${ctx.via}, but no "live … 20 px or less" restart line within ${SETTINGS_WAIT_MS} ms`);
+  }
+  const thresholds = await tab.evaluateInPrismWorld(ENGINE_THRESHOLDS);
+  const notes = [`applied live via ${ctx.via}; engine thresholds ${thresholds?.moveThresholdPx} px arm / ${thresholds?.tokenThresholdPx} px token`];
+  const failures = [];
+  if (thresholds?.moveThresholdPx !== 20 || thresholds?.tokenThresholdPx !== 60) failures.push('the engine is not on 20 / 60 px');
+
+  // 30 px as asked; 45 px too, because 30 px is under the standard 34 px
+  // token threshold as well and so cannot tell the two settings apart.
+  for (const distance of [30, 45, 80]) {
+    const segments = [['D', distance]];
+    const point = await placePage(tab, segments);
+    if (point === null) {
+      failures.push(`harness could not place the ${distance} px stroke`);
+      continue;
+    }
+    const { before, scroll, seq } = await beforeStroke(tab);
+    await driveStroke(tab, segmentStroke({ x: point.x, y: point.y, segments, steps: Math.max(3, Math.round(distance / 10)) }));
+    const end = distance === 80 ? await waitForBottom(tab, BOTTOM_WAIT_MS) : await delay(SCROLL_WAIT_MS).then(() => tab.probe('pageScroll'));
+    const after = await afterStroke(tab, before, seq);
+    const ran = commandIn(after.engine);
+    const moved = Math.abs(end.top - scroll.top) >= 1;
+    const armed = Array.isArray(after.engine) && after.engine.some((entry) => entry.type === 'state' && entry.to === 'capturing');
+    notes.push(
+      `${distance} px D: ${ran ? `ran ${ran.command}` : 'no command'}, page ${scroll.top}->${end.top}, ` +
+        `${armed ? 'armed' : 'not armed'}; ${engineTrail(after.engine)}`,
+    );
+    if (distance === 80) {
+      if (!ran || !end.bottom) failures.push('80 px did not run page D to the bottom');
+    } else if (ran || moved) {
+      failures.push(`${distance} px ran a command`);
+    }
+    await scrollBack(tab, scroll.top);
+  }
+  return verdict(failures.length === 0 ? STATUS.PASS : STATUS.FAIL, `${failures.length > 0 ? `${failures.join('; ')} — ` : ''}${notes.join('; ')}`);
+}
+
+/** 6. A disabled site: listed, a right-drag D does nothing; unlisted again, D scrolls — all without a reload. */
+async function releaseDisabledSite(ctx) {
+  const { tab } = ctx;
+  const host = new URL(RELEASE_SITE.url).hostname;
+  const originBefore = await tab.probe('timeOrigin');
+  const failures = [];
+  const notes = [];
+
+  const off = await writeSettings(ctx, { disabledSites: [host] }, OFF_LINE);
+  const live = await tab.evaluateInPrismWorld(PRISM_LIVE);
+  notes.push(`listed ${host} via ${ctx.via}: ${off.line ? '"turned off on this site" line' : 'NO "turned off" line'}, host live=${live}`);
+  if (off.line === null) failures.push(`no "turned off" line within ${SETTINGS_WAIT_MS} ms`);
+  const segments = [['D', SEGMENT_PX]];
+  let point = await placePage(tab, segments);
+  if (point === null) return verdict(STATUS.NA, 'harness could not place a page press with room for D');
+  const quiet = await beforeStroke(tab);
+  await tab.probe('shieldNextMenu', true);
+  await driveStroke(tab, segmentStroke({ x: point.x, y: point.y, segments }));
+  await delay(SCROLL_WAIT_MS);
+  await tab.probe('shieldNextMenu', false);
+  const stillTop = await tab.probe('pageScroll');
+  const quietAfter = await afterStroke(tab, quiet.before, quiet.seq);
+  const menu = quietAfter.menus[0];
+  const menuNote =
+    menu === undefined
+      ? 'no contextmenu event'
+      : `contextmenu fired, prevented before the harness=${menu.preventedBeforeHarness ?? '?'} (the native menu would open; the harness kept it down)`;
+  notes.push(`right-drag D while listed: page ${quiet.scroll.top}->${stillTop.top}; ${bannerText(quietAfter.banners)}; ${menuNote}`);
+  if (Math.abs(stillTop.top - quiet.scroll.top) >= 1) failures.push('the page scrolled while the site was listed');
+  if (quietAfter.banners.length > 0) failures.push('PRISM answered while the site was listed');
+  if (menu !== undefined && menu.preventedBeforeHarness === true) failures.push('the contextmenu was suppressed while the site was listed');
+  await scrollBack(tab, quiet.scroll.top);
+
+  const on = await writeSettings(ctx, { disabledSites: [] }, liveLine(10, false));
+  notes.push(`unlisted again: ${on.line ? '"live on this page" line' : 'NO "live" line'}`);
+  if (on.line === null) failures.push(`no "live" line within ${SETTINGS_WAIT_MS} ms of unlisting`);
+  point = await placePage(tab, segments);
+  if (point === null) {
+    failures.push('harness could not place the second D');
+  } else {
+    const loud = await beforeStroke(tab);
+    await driveStroke(tab, segmentStroke({ x: point.x, y: point.y, segments }));
+    const end = await waitForBottom(tab, BOTTOM_WAIT_MS);
+    const loudAfter = await afterStroke(tab, loud.before, loud.seq);
+    notes.push(`right-drag D unlisted: page ${loud.scroll.top}->${end.top} of ${end.range}${end.bottom ? ' (bottom)' : ''}; ${engineTrail(loudAfter.engine)}`);
+    if (!end.bottom) failures.push('D did not scroll to the bottom after unlisting');
+    await scrollBack(tab, loud.scroll.top);
+  }
+  const originAfter = await tab.probe('timeOrigin');
+  notes.push(originAfter === originBefore ? 'no reload (same document timeOrigin throughout)' : 'the page RELOADED');
+  if (originAfter !== originBefore) failures.push('the page reloaded');
+  return verdict(failures.length === 0 ? STATUS.PASS : STATUS.FAIL, `${failures.length > 0 ? `${failures.join('; ')} — ` : ''}${notes.join('; ')}`);
+}
+
+/** The six checks, in run order. */
+const RELEASE_CHECKS = Object.freeze([
+  Object.freeze({ id: 1, name: 'page D,L reopen closed tab', run: releaseReopen }),
+  Object.freeze({ id: 2, name: 'page U,L new incognito window', run: releaseIncognitoWindow }),
+  Object.freeze({ id: 3, name: 'link U,L open in incognito window', run: releaseLinkIncognito }),
+  Object.freeze({ id: 4, name: 'trackpad mode (Alt + left-drag)', run: releaseTrackpad }),
+  Object.freeze({ id: 5, name: 'sensitivity "larger"', run: releaseSensitivity }),
+  Object.freeze({ id: 6, name: 'disabled site, applied live', run: releaseDisabledSite }),
+]);
+
+/** @param {object} entry a release-check result @returns {string} its printed line */
+const releaseLine = (entry) => `${entry.id} ${entry.name.padEnd(34)} ${entry.status.padEnd(7)} ${entry.reason}`;
+
+/**
+ * `--release-check`: the six checks of what 1.1.0 added, on Wikipedia's
+ * Fitts's law article only, one PASS / FAIL line each as it finishes. The
+ * settings are put back to the defaults at the end, whatever happened.
+ *
+ * @param {object} run the run
+ * @returns {Promise<{results: object[], restored: object | null, harnessError: string | null}>}
+ */
+async function runReleaseCheck(run) {
+  const results = [];
+  const tab = new SiteTab(run, RELEASE_SITE);
+  const { seen, off } = trackTargets(run.browser.cdp);
+  let ctx = null;
+  let restored = null;
+  let harnessError = null;
+  const finish = (check, status, reason) => {
+    const entry = { id: check.id, name: check.name, status, reason };
+    results.push(entry);
+    say(releaseLine(entry));
+  };
+  try {
+    await tab.open();
+    const load = await tab.navigate(RELEASE_SITE.url);
+    await delay(SETTLE_MS);
+    const deadline = Date.now() + LIVE_TIMEOUT_MS;
+    let world = await tab.readPrismWorld();
+    while (!(tab.liveConsole.main && world?.live) && Date.now() < deadline) {
+      await delay(250);
+      world = await tab.readPrismWorld();
+    }
+    const info = await tab.probe('blockInfo');
+    say(`page         ${info.url} (${info.title}); load ${load.loadMs} ms${load.error ? `, ${load.error}` : ''}`);
+    let stop = null;
+    if (!world?.live) stop = { status: STATUS.FAIL, reason: 'PRISM did not go live on the article' };
+    const blocked = classifyBlock({ requestedUrl: RELEASE_SITE.url, ...info });
+    if (blocked !== null) stop = { status: STATUS.SKIPPED, reason: `${blocked} — not touched` };
+    if (stop === null) {
+      const { targetInfo } = await run.browser.cdp.send('Target.getTargetInfo', { targetId: tab.targetId });
+      const settingsModule = await import(SETTINGS_MODULE_URL);
+      ctx = { run, tab, seen, settingsModule, store: null, defaultContextId: targetInfo.browserContextId ?? null, via: null };
+      const context = ctx;
+      ctx.store = settingsModule.createSettingsStore({
+        storage: {
+          get: (key) => evaluateInExtension(context, `chrome.storage.local.get(${JSON.stringify(key)})`),
+          set: async (items) => {
+            await evaluateInExtension(context, `chrome.storage.local.set(${JSON.stringify(items)}).then(() => true)`);
+          },
+        },
+      });
+      say('');
+    }
+    for (const check of RELEASE_CHECKS) {
+      if (stop === null && check.id > 1) {
+        const now = await tab.probe('blockInfo').catch(() => null);
+        const wall = now === null ? null : classifyBlock({ requestedUrl: RELEASE_SITE.url, ...now });
+        if (wall !== null) stop = { status: STATUS.SKIPPED, reason: `${wall} (appeared before check ${check.id})` };
+      }
+      if (stop !== null) {
+        finish(check, stop.status, stop.reason);
+        continue;
+      }
+      let outcome;
+      try {
+        outcome = await check.run(ctx);
+      } catch (error) {
+        outcome = verdict(STATUS.FAIL, `harness error: ${error.message}`);
+      }
+      finish(check, outcome.status, outcome.reason);
+    }
+  } catch (error) {
+    harnessError = error.message;
+    for (const check of RELEASE_CHECKS) {
+      if (!results.some((entry) => entry.id === check.id)) finish(check, STATUS.FAIL, `harness error: ${error.message}`);
+    }
+  } finally {
+    if (ctx !== null) {
+      const written = await ctx.store.write(ctx.settingsModule.DEFAULT_SETTINGS);
+      const readBack = await ctx.store.read();
+      restored = { ok: written.ok && readBack.ok, via: ctx.via, error: written.error ?? readBack.error, settings: readBack.settings };
+    }
+    off();
+    await tab.close();
+  }
+  return { results, restored, harnessError };
+}
+
 // --- the run -----------------------------------------------------------------
 
-/** @returns {{only: string[], headless: boolean, routes: string[], chrome: string | null, shots: string | null, guideShots: string | null, frameStrokes: boolean}} */
+/** @returns {{only: string[], headless: boolean, routes: string[], chrome: string | null, shots: string | null, guideShots: string | null, frameStrokes: boolean, releaseCheck: boolean}} */
 function parseArgs(argv) {
-  const options = { only: [], headless: false, routes: ['cdp', 'flag'], chrome: null, shots: null, guideShots: null, frameStrokes: false };
+  const options = {
+    only: [],
+    headless: false,
+    routes: ['cdp', 'flag'],
+    chrome: null,
+    shots: null,
+    guideShots: null,
+    frameStrokes: false,
+    releaseCheck: false,
+  };
   for (const arg of argv) {
     if (arg === '--headless') options.headless = true;
     else if (arg === '--frame-strokes') options.frameStrokes = true;
+    else if (arg === '--release-check') options.releaseCheck = true;
     else if (arg.startsWith('--guide-shots=')) options.guideShots = resolve(arg.slice(14));
     else if (arg.startsWith('--only=')) options.only = arg.slice(7).split(',').map((part) => part.trim()).filter(Boolean);
     else if (arg === '--route=flag') options.routes = ['flag'];
@@ -2042,6 +2873,29 @@ async function main() {
       say(`${results.length} sites; ${passed} PASS, ${results.filter((result) => result.status === STATUS.FAIL).length} FAIL, ` +
         `${results.length - passed - results.filter((result) => result.status === STATUS.FAIL).length} n/a or skipped`);
       if (results.some((result) => result.status === STATUS.FAIL)) process.exitCode = 1;
+      return;
+    }
+
+    // W-T42: what 1.1.0 added, on Wikipedia only, instead of the checks;
+    // likewise nothing is written to last-run.json.
+    if (options.releaseCheck) {
+      say(`release check — ${build.manifestName} ${build.manifestVersion} from src/ on ${RELEASE_SITE.url}`);
+      const outcome = await runReleaseCheck(run);
+      const count = (status) => outcome.results.filter((entry) => entry.status === status).length;
+      say('');
+      if (outcome.restored === null) say('settings     not restored: the run never reached the settings store');
+      else {
+        say(
+          `settings     restored to the defaults via ${outcome.restored.via ?? '?'}, read back: ` +
+            `${JSON.stringify(outcome.restored.settings)}${outcome.restored.ok ? '' : ` (FAILED: ${outcome.restored.error})`}`,
+        );
+      }
+      say(
+        `release check: ${outcome.results.length} checks; ${count(STATUS.PASS)} PASS, ${count(STATUS.FAIL)} FAIL, ` +
+          `${outcome.results.length - count(STATUS.PASS) - count(STATUS.FAIL)} n/a or skipped`,
+      );
+      if (outcome.harnessError !== null) process.exitCode = 2;
+      else if (count(STATUS.FAIL) > 0 || outcome.restored?.ok === false) process.exitCode = 1;
       return;
     }
 

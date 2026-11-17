@@ -1104,3 +1104,30 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
 - Canvas apps (Docs, Sheets) and Chrome's own pages are unreachable.
 - The deck's build tools (`presentation/build/node_modules`) were installed locally by the deck builder and are
   git-ignored. They aren't part of the product (NFR-09 still holds for `src/`).
+
+---
+
+# 2026-11-17 — 1.1.0 release check; public policy updated
+
+## Done
+- **Release check (W-T42):** `npm run e2e:sites -- --release-check` tests the four things 1.1.0 added, on
+  Wikipedia only, in the throwaway Chrome: page **D,L** reopen closed tab, page **U,L** new incognito window,
+  link **U,L** open in incognito window, trackpad mode (Alt + left-drag, and a short Alt+click runs nothing),
+  sensitivity "larger" (30 and 45 px strokes run nothing, 80 px runs), and a disabled site (applied live, no
+  reload). **6/6 PASS**, run twice (builder, then lead). Settings are restored to the defaults and read back.
+  Only `tools/e2e/live-sites.mjs` changed; `src/` untouched.
+- **Package:** `dist/prism-extension-1.1.0.zip` is byte-identical to `src/` (26 files, hash-compared).
+  `npm run verify` 982/982; privacy and a11y audits clean; `--only=wiki` live check 5/5.
+- **Public privacy policy** (`Prism-privacy_policy`, `index.md`) now carries the 1.1.0 text (commit a3ad1cd,
+  pushed with the student's approval); the live page shows version 1.1.0 with `sessions` and `scripting`.
+
+## Finding
+- **Claude in Chrome cannot drive the Developer Dashboard:** Chrome refuses any extension on Web Store pages
+  ("The extensions gallery cannot be scripted"). Store submission stays a manual step. A copy-button helper
+  page for the 1.1.0 fields is generated from `STORE-LISTING.md` by a scratchpad script (not kept in the repo).
+
+## Still open
+- **Student:** fill the dashboard (package, description, screenshots, `sessions`/`scripting`/`storage`/host
+  justifications), then **Submit for review**.
+- **Student:** the one check CDP can't make — after an Alt-drag in trackpad mode, releasing Alt must not
+  highlight Chrome's ⋮ menu. The page does see that keyup as `defaultPrevented`.
