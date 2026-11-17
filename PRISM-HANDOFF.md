@@ -1145,3 +1145,9 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   `--release-check` 6/6 (incognito opens InPrivate).
 - **Submitted:** 1.1.0 is in the Store's review queue (dashboard status "Pending review", 2026-11-17 13:13).
   1.0.2 stays live until approval.
+- **What was actually submitted:** the 1.1.0 zip packed on 2026-11-05 (commit 06a70ae), **without** the
+  W-T43 review link — the student submitted before re-uploading. `src/` and `dist/prism-extension-1.1.0.zip`
+  now contain the link, so they are *ahead* of the Store's 1.1.0. **Next release:** once 1.1.0 is approved,
+  bump `src/manifest.json` to **1.1.1**, `npm run pack`, run `npm run e2e:sites -- --release-check`, set
+  PRIVACY.md "Applies to" to 1.1.1 (the policy already describes the link) and publish both copies, then upload.
+- **Still unchecked:** the Alt-release ⋮ menu check (student hasn't run it yet).
