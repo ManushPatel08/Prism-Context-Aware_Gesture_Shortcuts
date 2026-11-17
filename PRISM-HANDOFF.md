@@ -1143,3 +1143,5 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   participants) can count as manipulation under the Store's spam policy. Never solicit them.
 - **Edge:** `--chrome=<msedge.exe>` runs the harness in Microsoft Edge 157: `--only=wiki` 5/5 and
   `--release-check` 6/6 (incognito opens InPrivate).
+- **Submitted:** 1.1.0 is in the Store's review queue (dashboard status "Pending review", 2026-11-17 13:13).
+  1.0.2 stays live until approval.
