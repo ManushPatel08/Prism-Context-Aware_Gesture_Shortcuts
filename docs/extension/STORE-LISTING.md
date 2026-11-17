@@ -237,6 +237,24 @@ right-drag of more than 10 px (so the menu doesn't pop up at the end of a gestur
 right-click still opens the site's own menu.
 ```
 
+### Dashboard-length versions (as submitted for 1.1.0)
+
+**Each justification box in the dashboard is capped at 1,000 characters** (found 2026-11-17). The
+`storage` block above (1,068) and the two host blocks combined (2,968) don't fit, so these shortened
+versions, which say the same things, are what goes in the boxes.
+
+`storage` (911 characters):
+
+```
+Required to save the custom gestures the user records on the options page, and the user's settings. The extension writes two keys to chrome.storage.local: "prism.custom-bindings", holding only the gestures the user created (context, direction tokens, command id, creation timestamp), and "prism.settings", holding trackpad mode on/off, the sensitivity (standard or larger), and the list of site names the user typed in to turn PRISM off there. The content script reads both and listens for changes so a new setting applies without a reload. chrome.storage.local is used because a custom gesture must survive a browser restart and must be reachable from both the options page and the content script; a page's localStorage is per-site and invisible to the options page. chrome.storage.sync is not used, so nothing is uploaded to the user's Google account. No page content, URL, title or identifier is ever stored.
+```
+
+Host permission justification (929 characters; covers both the content-script match and copy image):
+
+```
+The content script runs on http and https pages because the gesture replaces the right-click menu and must work wherever the user right-drags; a narrower list would make it silently fail on some sites. On a page it only adds pointer listeners and its own guide overlay (also in embedded frames of at least 200 x 150 px). At the moment a right-drag starts, it inspects the element under the pointer (tag, link href, image src) and the user's own text selection (never a password field) to choose the command. Nothing is stored or sent, and a short right-click still opens the site's own menu. Host access is also used by one command, "Copy image": the service worker fetches the one image the user gestured on (credentials omitted) and re-encodes it as PNG for the clipboard, because a page cannot read the pixels of another site's image. That fetch is the only network request the extension makes, and only on the user's gesture.
+```
+
 ---
 
 ## 6. Privacy practices tab — the answers to give
