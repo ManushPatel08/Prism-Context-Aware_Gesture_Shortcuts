@@ -1155,3 +1155,5 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   privacy audit clean, `dist/prism-extension-1.1.1.zip` identical to `src/` (26 files), release check 6/6.
   PRIVACY.md "Applies to" → 1.1.1 (public copy waits for the student's go). Note: `dist/…-1.1.0.zip` was
   rebuilt at 13:10 with the link, so it is no longer the package the Store has under review.
+- **Resubmitted as 1.1.1** (student cancelled the 1.1.0 review and uploaded `dist/prism-extension-1.1.1.zip`,
+  2026-11-17). Public policy now says "Applies to … 1.1.1". 1.0.2 stays live until approval.
