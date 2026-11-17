@@ -1151,3 +1151,7 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   bump `src/manifest.json` to **1.1.1**, `npm run pack`, run `npm run e2e:sites -- --release-check`, set
   PRIVACY.md "Applies to" to 1.1.1 (the policy already describes the link) and publish both copies, then upload.
 - **Still unchecked:** the Alt-release ⋮ menu check (student hasn't run it yet).
+- **1.1.1 prepared (same day):** manifest 1.1.1 (= 1.1.0 + the review link), version test updated, 983/983,
+  privacy audit clean, `dist/prism-extension-1.1.1.zip` identical to `src/` (26 files), release check 6/6.
+  PRIVACY.md "Applies to" → 1.1.1 (public copy waits for the student's go). Note: `dist/…-1.1.0.zip` was
+  rebuilt at 13:10 with the link, so it is no longer the package the Store has under review.

@@ -1100,8 +1100,8 @@ test('nothing under src/engine or src/testbed knows the built-in commands exist'
   }
 });
 
-test('the manifest: 1.1.0, "sessions" requested, and the registry web-accessible', () => {
-  assert.equal(MANIFEST.version, '1.1.0');
+test('the manifest: 1.1.1, "sessions" requested, and the registry web-accessible', () => {
+  assert.equal(MANIFEST.version, '1.1.1');
   assert.deepEqual(MANIFEST.permissions, [...MANIFEST_PERMISSIONS]);
   assert.ok(MANIFEST.permissions.includes('sessions'));
   assert.ok(MANIFEST.web_accessible_resources[0].resources.includes('extension/extra-commands.js'));
