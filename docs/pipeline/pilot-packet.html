@@ -1,0 +1,778 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PRISM pilot packet</title>
+<style>
+:root{--ink:#14171c;--mute:#55606e;--line:#c9cfd8;--acc:#0b4f8a;--bg:#eef1f5;--paper:#fff}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--bg);color:var(--ink);font:11pt/1.45 "Segoe UI",system-ui,sans-serif}
+.bar{position:sticky;top:0;background:#14171c;color:#fff;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;z-index:2}
+.bar b{font-weight:600}.bar label{font-size:14px}.bar select,.bar button{font:inherit;font-size:14px;padding:4px 10px;border-radius:6px;border:0}
+.bar button{background:#5eead4;color:#06231f;font-weight:600;cursor:pointer}.bar span{opacity:.75;font-size:13px}
+main{padding:16px}
+.page{background:var(--paper);max-width:800px;margin:0 auto 16px;padding:28px 34px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+h2{font-size:14pt;margin:0 0 12px;display:flex;justify-content:space-between;gap:8px;border-bottom:2px solid var(--acc);padding-bottom:6px}
+h2 .who{font-size:9pt;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+h3{font-size:11.5pt;margin:14px 0 6px;color:var(--acc)}
+.consent h3{font-size:15pt;color:var(--ink)} .consent p{margin:0 0 8px} .tag{font-size:9pt;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+pre{white-space:pre-wrap;font:9.5pt/1.5 Consolas,"Cascadia Mono",monospace;margin:0 0 12px}
+pre.form{border:1px solid var(--line);border-radius:4px;padding:10px 12px}
+pre.rules{color:var(--ink)}
+.script{border-left:3px solid var(--acc);padding:2px 0 2px 12px;margin:0 0 10px}.script p{margin:0 0 7px}
+.note{font-size:9.5pt;color:var(--mute)}
+.list{margin:0 0 10px;padding-left:20px;font-size:10pt}.list li{margin:0 0 3px}
+table.run{width:100%;border-collapse:collapse;font-size:10pt}table.run th{text-align:left;vertical-align:top;width:150px;padding:6px 8px 6px 0;border-top:1px solid var(--line)}
+table.run td{padding:6px 0;border-top:1px solid var(--line)}
+code{font:9.5pt Consolas,monospace;background:#eef1f5;padding:0 3px;border-radius:3px}
+.q{margin:0 0 6px}.q p{margin:0}.lines{height:58px;background:repeating-linear-gradient(transparent 0 18px,var(--line) 18px 19px)}
+hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+@media print{
+  .bar{display:none} body{background:#fff} main{padding:0}
+  .page{box-shadow:none;border-radius:0;margin:0;max-width:none;padding:0;page-break-after:always;break-after:page}
+  .page.half{page-break-after:always}
+  @page{margin:14mm}
+}
+</style></head><body>
+<div class="bar"><b>PRISM pilot packet</b>
+<label>Print for piloter <select id="who"><option value="all">all (1–4)</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+<button id="print">Print</button><span>Each piloter: 1 consent page (theirs to keep) + 11 operator pages. Copied verbatim from PILOT-GUIDE.md and CONSENT.md.</span></div>
+<main>
+<div class="packet" data-n="1"><section class="page consent"><p class="tag">For the person taking part · piloter 1 · keep this copy</p><h3>Before we start</h3>
+<p><strong>What this is.</strong> You are about to try a research prototype called Prism. It is a browser demo that lets you run commands — going back a page, opening a link, and so on — by drawing short strokes with the pointer instead of using a menu. I am a student researcher, and I am testing two things: whether the strokes are easier to use when the prototype shows you which ones are available, and what happens when a stroke means different things depending on what you point at.</p>
+<p><strong>What you will do.</strong> You will work through four short blocks. In each one the screen names a command, you draw the stroke you think runs it, and the next prompt appears. After each block there are six quick rating questions, and at the very end there is one ten-item questionnaire about the prototype overall. <strong>The whole session takes about 35 minutes.</strong> There is nothing to prepare and nothing you need to know beforehand.</p>
+<p><strong>One request for afterwards.</strong> Please don't describe the strokes to anyone who might still take part — it would change what they experience.</p>
+<p><strong>Taking part is your choice.</strong> You do not have to do this. Nothing depends on it — not a grade, not course credit, not anyone's opinion of you. <strong>You can stop at any moment, for any reason or for no reason</strong>, by saying so, by closing the window, or by getting up and leaving. You do not have to explain, and I will not ask why.</p>
+<p><strong>What is recorded.</strong> While you draw a stroke, the prototype records the path the pointer traces on the page and the times the stroke starts and ends. For each trial it records which command was asked for, which one ran, and whether the two matched. It stores your answers to the six rating questions after each block, and your answers to the final questionnaire. That is the entire list.</p>
+<p><strong>What is not recorded.</strong> No name. No email address, no student number, no date of birth, no course, no department — <strong>nothing that identifies you is collected at any point, on screen or on paper.</strong> There is no screen recording, no camera, no microphone, no keystroke logging, no browsing history, and nothing at all from any other tab, window, or application. Your session is stored under a code number only — P-01, P-02, and so on, typed in by me after this screen, in the order people sit down. No list exists, here or anywhere else, that connects a code number to a person, so once you leave the room even I cannot tell which session was yours.</p>
+<p><strong>Where the data goes.</strong> Nowhere. <strong>It stays on this computer.</strong> It sits in this browser during the session, and at the end I save it as a file on this machine's own drive. It is not uploaded, not sent to a server, not synced to any cloud account, and no analytics service or other third party is involved. The files are used for a course project write-up. Anything that appears there is either an average across all participants or the results of one anonymous code number.</p>
+<p><strong>If you stop part-way.</strong> What you have already done stays in the file under your code number. If you would rather it did not, <strong>tell me before you leave and I will delete that file while you watch.</strong> After you leave I cannot find it for you, because nothing in it points back to you.</p>
+<p><strong>Risks and benefits.</strong> There are no anticipated risks beyond the ordinary tiredness of using a computer for half an hour. You can pause between trials whenever you like — just say so. There is no payment and no course credit for taking part.</p>
+<p><strong>Questions.</strong> Ask me anything before we start. During the session I may answer with <em>"I can answer that fully at the end"</em> — that is only so the task stays identical for everyone, and I will answer at the end. Afterwards, or if you think of something later, you can reach me at <strong>Manush Patel, Department of Computer Science, Stony Brook University — manushsachin.patel@stonybrook.edu</strong>, or the course instructor at <strong>Prof. Xiaojun Bi — xiaojun@cs.stonybrook.edu</strong>.</p>
+<hr>
+<p><strong>This session cannot start until you tick the box below.</strong> Ticking it is how you give consent; there is nothing to sign.</p>
+<p>☐ &nbsp;<strong>I have read all of the above. I am taking part voluntarily, I know I can stop at any time, and I agree to my session being recorded in the way described here.</strong></p>
+<p>[ <strong>Start session</strong> ] &nbsp;&nbsp; [ <strong>I do not want to take part</strong> ]</p></section>
+<section class="page"><h2>Piloter 1 · run order <span class="who">operator</span></h2>
+<table class="run"><tr><th>Before anyone arrives</th><td>Run <code>npm run session:smoke</code>. Do the bench check (PILOT-DAY.md step 2) with participant index <b>16</b>, ordering <b>4</b>. Close that Chrome window. Delete the files the terminal lists in <code>data\smoke\</code>.</td></tr><tr><th>1 · Start</th><td>Run <code>npm run session:pilot</code>. Chrome opens maximised on the testbed. <b>Piloter 1 only:</b> press F12 → Network → tick <i>Preserve log</i>, before consent.</td></tr><tr><th>2 · Consent</th><td>Hand them page 1 (consent, theirs to keep). Say only: <i>"Please read this and confirm if you agree; the session can't start otherwise."</i> They tick and press Start themselves.</td></tr><tr><th>3 · Index</th><td>Participant index = <b>piloter number (1–4)</b>. Write the block order shown on screen on sheet 6.1.</td></tr><tr><th>4 · Script</th><td>Read 5.1 aloud verbatim (≤ 5:00). Demonstrate one single and one two-direction stroke. Never state a distance.</td></tr><tr><th>5 · Blocks 1–4</th><td>Per block: select the condition (next letter of the block order), read 5.2, practice <b>4</b>, then logged block (24). Ratings appear by themselves (read 5.3). Press <b>Export session JSON</b> after every block. No renaming: the launcher does it.</td></tr><tr><th>6 · Final</th><td>After block 4: final questionnaire (read 5.4), then <b>Export session JSON</b> once more.</td></tr><tr><th>7 · Probes</th><td>No block running: 7.2 trackpad probe (condition D), 7.5 two-token probe (D, then C).</td></tr><tr><th>8 · Debrief</th><td>Section 9, in order, their words. Then explain the study and the closing request.</td></tr><tr><th>9 · Close</th><td><b>Piloter 1 only:</b> Network list → right-click → <i>Save all as HAR with content</i> → <code>data\pilot\PILOT-1_network.har</code>. Then <b>close the Chrome window</b>. Read the terminal summary; if anything failed, stop.</td></tr><tr><th>10 · Tell Claude</th><td><i>"Piloter n done."</i> Claude runs the §8 checks on <code>data\pilot\P-0n_final.json</code> and records the numbers.</td></tr></table>
+<h3>Standing rules (5.5)</h3><ul class="list"><li>Never state whether a trial was correct.</li><li>Never name a stroke-to-command mapping before the debrief.</li><li>Answer condition questions with <em>"I can answer that fully at the end of the session."</em></li><li>During <strong>practice only</strong> you may answer procedural questions ("where do I start the stroke?") but not vocabulary questions ("what stroke is <em>back</em>?").</li><li><strong>Practice ends after 4 trials regardless of how they went.</strong> Do not extend it to get someone to succeed.</li><li>Do not touch their pointer during logged trials.</li><li>If they want to stop, they stop — immediately, mid-trial if need be. Offer once, neutrally, to delete their session: <em>"Would you like me to delete your session now? Either answer is fine."</em> No clear answer counts as yes. If yes, delete every <code>PILOT-n_*.json</code> file while they watch and discard the Chrome profile.</li></ul></section>
+
+<section class="page"><h2>Piloter 1 · scripts to read <span class="who">operator</span></h2>
+<h3>5.1 Familiarisation — read aloud, verbatim</h3><div class="script"><p>Thanks for coming in. This session takes about an hour, and you can stop at any point, for any reason.</p>
+<p>You'll be using a research prototype that lets you run browser commands by drawing short strokes with the pointer instead of using a menu. Here's how a stroke works: you put the pointer on whatever you want to act on, and you press and hold down the <strong>right</strong> button — the secondary one, the one that normally opens the little pop-up menu. Keep it held down, and while it's down, move the pointer in a straight direction — up, down, left, or right. Then let go of the right button, and the command runs. The button has to stay down the whole time — moving the pointer while it is held is what makes it a stroke. A stroke can be one direction, like down, or two directions, like down-then-right. Only those four directions matter; the prototype doesn't care how neat your line is, only which way you moved.</p>
+<p>A normal right-click still works the way you expect. If you press the right button and let go again without really moving, you'll get the browser's usual menu — that's not a mistake, and nothing breaks. Just close it with Escape or by clicking somewhere else, and carry on. It only becomes a stroke if you move while the button is held down.</p>
+<p>If you change your mind in the middle of a stroke, you can move somewhere that doesn't mean anything and let go without committing. No command runs, and we move on to the next prompt.</p>
+<p>Some of these commands are things a web page isn't allowed to really do, like closing a tab. When you run one of those, the page will show you that it happened instead of actually doing it. That's intentional. What I'm measuring is which command you chose, not what it did to the browser.</p>
+<p>The session has four blocks. In each block, the screen shows you one command at a time, along with the kind of thing to start the stroke on — the page itself, a link, an image, or some text you've selected. Find something of that kind on the page, start the stroke there, and draw what you think runs that command. Then the next prompt appears.</p>
+<p>Two things change between blocks. Sometimes the strokes mean the same command everywhere on the page, and sometimes what a stroke means depends on what you started it on. And sometimes, if you hold still for a moment in the middle of a stroke, the prototype will show you which strokes are available from where you are; other times it won't. I'll tell you before each block which kind it is, and you'll get a few practice trials to feel it out.</p>
+<p>Please work at a comfortable pace — I'm recording both what you choose and how long it takes, so don't rush, but don't linger either. I won't tell you whether a trial was right or wrong, and that's not a hint that you're doing badly. If a command doesn't seem to exist for what you're looking at, make your best guess, or let go without committing, and we'll move on.</p>
+<p>After each block I'll ask you six short rating questions about how that block felt, and at the very end there's one short questionnaire about the prototype overall. Nothing you do here is recorded under your name — the data is stored under a code number only.</p>
+<p>Do you have any questions before we start? <strong>Demonstrate the distance — never state it.</strong> Perform each stroke in full, slowly enough for them to watch the pointer travel: press and hold, move far enough that it registers, release. Say nothing about how far: no measurement, no number in pixels or centimetres, and no "far enough is about this much". A quoted figure anchors them to the minimum and leaves every stroke of theirs sitting marginal — which would manufacture the very dead-band problem Q-A is trying to measure. If their practice strokes don't register, <strong>demonstrate again</strong> rather than naming a distance.</p></div>
+<h3>5.2 Before each block</h3><div class="script"><p>This block is: strokes mean <strong>[the same command everywhere on the page / something different depending on what you start on]</strong>, and the prototype <strong>[will / would not]</strong> show you the available strokes if you pause mid-stroke. You'll do <strong>four practice trials</strong> first; those aren't part of the results. Ready?</p></div>
+<p class="note">A = same everywhere / will not · B = same everywhere / will · C = depends / will not · D = depends / will.</p>
+<h3>5.3 Ratings</h3><div class="script"><p>Six quick ratings about the block you just finished — not the session overall, just that block. There's no right answer.</p></div>
+<h3>5.4 Final questionnaire</h3><div class="script"><p>Last thing: ten statements about the prototype as a whole. Answer for the whole session, not one block.</p></div></section>
+
+<section class="page"><h2>Piloter 1 · 6.1 session record · 6.2 dead-band tally <span class="who">operator</span></h2>
+<pre class="form">PILOTER  n = ____     date ____________      operator ______________
+participant index ____   ordering index ____   block order  ___ ___ ___ ___
+device used for the session:   MOUSE  /  trackpad     (see §7.2 — normally MOUSE)
+browser build ____________________   OS build ____________________
+window size at start  ______ x ______
+
+              started    finished   minutes
+consent        ______     ______     ____
+script         ______     ______     ____   (must be &lt;= 5:00)
+block 1        ______     ______     ____
+block 2        ______     ______     ____
+block 3        ______     ______     ____
+block 4        ______     ______     ____
+SESSION TOTAL (consent -&gt; final export): ________ minutes    target ~34
+
+pauses taken (when, how long, why): ________________________________________
+
+console errors seen:   none  /  ____________________________________________
+anything the operator had to intervene in: _________________________________</pre><pre class="form">                                                 block 1   block 2   block 3   block 4
+menu opened normally (a short right-press)       ______    ______    ______    ______
+NOTHING HAPPENED AT ALL (dead band)              ______    ______    ______    ______
+piloter said something about it? (quote)  ______________________________________________
+                                          ______________________________________________
+did they repeat the stroke immediately?   yes / no / sometimes
+did they look at you, or at the screen?   ______________________________________________</pre></section>
+
+<section class="page half"><h2>Piloter 1 · 6.3 block 1 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 1 · 6.3 block 2 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 1 · 6.3 block 3 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 1 · 6.3 block 4 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 1 · during the session: 7.3 and 7.4 <span class="who">operator</span></h2>
+<pre class="form">SIMULATION OBSERVATIONS
+did they ever look confused after a SIMULATED banner?          ________________
+did they ever check whether the tab had really closed / a new
+  tab had really opened / a file had really downloaded?        ________________
+did they ever laugh at, comment on, or dismiss the curtain?    ________________
+did they seem to treat simulated commands as less "real", e.g.
+  faster, more careless, less checked?                         ________________
+did they ever say "did that work?"                             ________________</pre><pre class="form">COPY-NAMING TALLY                              block 1  block 2  block 3  block 4
+"Copy"      prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy link" prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy image" prompt, started on the wrong kind  ______   ______   ______   ______
+visible hesitation on a Copy... prompt          ______   ______   ______   ______</pre></section>
+
+<section class="page"><h2>Piloter 1 · probes after the final export: 7.2 and 7.5 <span class="who">operator</span></h2>
+<h3>7.2 Trackpad, condition D, no block running</h3><ol class="list"><li>body text, <strong>down</strong> → Scroll to bottom</li><li>body text, <strong>up</strong> → Scroll to top</li><li>a link, <strong>down</strong> → Open in background tab</li><li>a link, <strong>left</strong> → Copy link</li><li>an image, <strong>down</strong> → Save image</li><li>select a few words, then <strong>left</strong> inside the highlight → Copy</li><li>body text, <strong>down then right</strong> → Close tab</li><li>body text, <strong>up then right</strong> → New tab</li></ol><pre class="form">TRACKPAD PROBE
+strokes that worked first time:        ___ of 8
+strokes that needed a second attempt:  ___ of 8
+strokes that never worked:             ___ of 8
+"nothing happened at all" (dead band): ___
+the two-token strokes (7 and 8) on the trackpad:  both fine / one failed / both failed
+did the right-press itself give them trouble (two-finger tap, corner, ctrl-click)?
+  ____________________________________________________________________
+
+ASK:  "Which of the two would you rather do this on, and why?"
+  ____________________________________________________________________</pre>
+<h3>7.5 Two-token strokes</h3><ul class="list"><li>Ask them to press on body text, <strong>hold still without moving</strong>, and tell you what they see. <em>(Expect six plates: <code>D</code> Scroll to bottom, <code>D,R</code> Close tab, <code>U</code> Scroll to top, <code>U,R</code> New tab, <code>L</code> Back, <code>R</code> Forward.)</em></li><li><strong><code>↓→</code> — Close tab.</strong> <em>"Using what's on screen, run Close tab."</em> Watch: do they follow the <code>D,R</code> plate? Do they pause again after the <code>D</code> to re-read? Do they see <code>Close tab</code> change to <code>release now</code>?</li><li><strong><code>↑→</code> — New tab.</strong> Same.</li><li>Now select condition <strong>C</strong> (guide off) and ask for <strong>Close tab</strong> again — from memory. new tab    ok / needed 2+ tries / failed</li></ul><pre class="form">TWO-TOKEN PROBE
+with the guide:      close tab  ok / needed 2+ tries / failed
+                     new tab    ok / needed 2+ tries / failed
+did they pause mid-stroke to re-read the guide after the first direction?  yes / no
+did they notice the plate change to "release now"?                         yes / no
+without the guide (condition C), close tab from memory:  ok / failed / gave up
+what they said about the corner / second direction:
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 1 · 9 debrief, in this order <span class="who">operator</span></h2>
+<div class="q"><p><strong>1.</strong> <em>"Was there ever a moment where you pressed and nothing happened at all — no menu, no message, nothing?"</em> → if yes: <em>"What did you think had gone wrong?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>2.</strong> <em>"Some of the commands showed you a message instead of actually doing the thing — closing a tab, saving an image. Did those feel like they'd worked?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>3.</strong> <em>"Did you ever treat those differently — less carefully, or faster, because nothing real was going to happen?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>4.</strong> <em>"There were three commands with similar names — Copy, Copy link, Copy image. Did those get mixed up?"</em> → then: <em>"What would you have called them?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>5.</strong> <em>"You did most of this on the mouse and a bit on the trackpad. Which would you pick, and why?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>6.</strong> <em>"Anything that annoyed you, or that you'd change?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>7.</strong> <em>"Anything you expected to be there that wasn't?"</em></p><div class="lines"></div></div>
+<h3>Then</h3><p>Explain the study: what changed between blocks, what the guide was for, why you never said right or wrong. Answer anything you deferred. Thank them.</p>
+<div class="script"><p><em>"One last thing — please don't describe the strokes to anyone who might still take part; it would change what they experience."</em></p></div></section></div>
+<div class="packet" data-n="2"><section class="page consent"><p class="tag">For the person taking part · piloter 2 · keep this copy</p><h3>Before we start</h3>
+<p><strong>What this is.</strong> You are about to try a research prototype called Prism. It is a browser demo that lets you run commands — going back a page, opening a link, and so on — by drawing short strokes with the pointer instead of using a menu. I am a student researcher, and I am testing two things: whether the strokes are easier to use when the prototype shows you which ones are available, and what happens when a stroke means different things depending on what you point at.</p>
+<p><strong>What you will do.</strong> You will work through four short blocks. In each one the screen names a command, you draw the stroke you think runs it, and the next prompt appears. After each block there are six quick rating questions, and at the very end there is one ten-item questionnaire about the prototype overall. <strong>The whole session takes about 35 minutes.</strong> There is nothing to prepare and nothing you need to know beforehand.</p>
+<p><strong>One request for afterwards.</strong> Please don't describe the strokes to anyone who might still take part — it would change what they experience.</p>
+<p><strong>Taking part is your choice.</strong> You do not have to do this. Nothing depends on it — not a grade, not course credit, not anyone's opinion of you. <strong>You can stop at any moment, for any reason or for no reason</strong>, by saying so, by closing the window, or by getting up and leaving. You do not have to explain, and I will not ask why.</p>
+<p><strong>What is recorded.</strong> While you draw a stroke, the prototype records the path the pointer traces on the page and the times the stroke starts and ends. For each trial it records which command was asked for, which one ran, and whether the two matched. It stores your answers to the six rating questions after each block, and your answers to the final questionnaire. That is the entire list.</p>
+<p><strong>What is not recorded.</strong> No name. No email address, no student number, no date of birth, no course, no department — <strong>nothing that identifies you is collected at any point, on screen or on paper.</strong> There is no screen recording, no camera, no microphone, no keystroke logging, no browsing history, and nothing at all from any other tab, window, or application. Your session is stored under a code number only — P-01, P-02, and so on, typed in by me after this screen, in the order people sit down. No list exists, here or anywhere else, that connects a code number to a person, so once you leave the room even I cannot tell which session was yours.</p>
+<p><strong>Where the data goes.</strong> Nowhere. <strong>It stays on this computer.</strong> It sits in this browser during the session, and at the end I save it as a file on this machine's own drive. It is not uploaded, not sent to a server, not synced to any cloud account, and no analytics service or other third party is involved. The files are used for a course project write-up. Anything that appears there is either an average across all participants or the results of one anonymous code number.</p>
+<p><strong>If you stop part-way.</strong> What you have already done stays in the file under your code number. If you would rather it did not, <strong>tell me before you leave and I will delete that file while you watch.</strong> After you leave I cannot find it for you, because nothing in it points back to you.</p>
+<p><strong>Risks and benefits.</strong> There are no anticipated risks beyond the ordinary tiredness of using a computer for half an hour. You can pause between trials whenever you like — just say so. There is no payment and no course credit for taking part.</p>
+<p><strong>Questions.</strong> Ask me anything before we start. During the session I may answer with <em>"I can answer that fully at the end"</em> — that is only so the task stays identical for everyone, and I will answer at the end. Afterwards, or if you think of something later, you can reach me at <strong>Manush Patel, Department of Computer Science, Stony Brook University — manushsachin.patel@stonybrook.edu</strong>, or the course instructor at <strong>Prof. Xiaojun Bi — xiaojun@cs.stonybrook.edu</strong>.</p>
+<hr>
+<p><strong>This session cannot start until you tick the box below.</strong> Ticking it is how you give consent; there is nothing to sign.</p>
+<p>☐ &nbsp;<strong>I have read all of the above. I am taking part voluntarily, I know I can stop at any time, and I agree to my session being recorded in the way described here.</strong></p>
+<p>[ <strong>Start session</strong> ] &nbsp;&nbsp; [ <strong>I do not want to take part</strong> ]</p></section>
+<section class="page"><h2>Piloter 2 · run order <span class="who">operator</span></h2>
+<table class="run"><tr><th>Before anyone arrives</th><td>Run <code>npm run session:smoke</code>. Do the bench check (PILOT-DAY.md step 2) with participant index <b>16</b>, ordering <b>4</b>. Close that Chrome window. Delete the files the terminal lists in <code>data\smoke\</code>.</td></tr><tr><th>1 · Start</th><td>Run <code>npm run session:pilot</code>. Chrome opens maximised on the testbed. <b>Piloter 1 only:</b> press F12 → Network → tick <i>Preserve log</i>, before consent.</td></tr><tr><th>2 · Consent</th><td>Hand them page 1 (consent, theirs to keep). Say only: <i>"Please read this and confirm if you agree; the session can't start otherwise."</i> They tick and press Start themselves.</td></tr><tr><th>3 · Index</th><td>Participant index = <b>piloter number (1–4)</b>. Write the block order shown on screen on sheet 6.1.</td></tr><tr><th>4 · Script</th><td>Read 5.1 aloud verbatim (≤ 5:00). Demonstrate one single and one two-direction stroke. Never state a distance.</td></tr><tr><th>5 · Blocks 1–4</th><td>Per block: select the condition (next letter of the block order), read 5.2, practice <b>4</b>, then logged block (24). Ratings appear by themselves (read 5.3). Press <b>Export session JSON</b> after every block. No renaming: the launcher does it.</td></tr><tr><th>6 · Final</th><td>After block 4: final questionnaire (read 5.4), then <b>Export session JSON</b> once more.</td></tr><tr><th>7 · Probes</th><td>No block running: 7.2 trackpad probe (condition D), 7.5 two-token probe (D, then C).</td></tr><tr><th>8 · Debrief</th><td>Section 9, in order, their words. Then explain the study and the closing request.</td></tr><tr><th>9 · Close</th><td><b>Piloter 1 only:</b> Network list → right-click → <i>Save all as HAR with content</i> → <code>data\pilot\PILOT-1_network.har</code>. Then <b>close the Chrome window</b>. Read the terminal summary; if anything failed, stop.</td></tr><tr><th>10 · Tell Claude</th><td><i>"Piloter n done."</i> Claude runs the §8 checks on <code>data\pilot\P-0n_final.json</code> and records the numbers.</td></tr></table>
+<h3>Standing rules (5.5)</h3><ul class="list"><li>Never state whether a trial was correct.</li><li>Never name a stroke-to-command mapping before the debrief.</li><li>Answer condition questions with <em>"I can answer that fully at the end of the session."</em></li><li>During <strong>practice only</strong> you may answer procedural questions ("where do I start the stroke?") but not vocabulary questions ("what stroke is <em>back</em>?").</li><li><strong>Practice ends after 4 trials regardless of how they went.</strong> Do not extend it to get someone to succeed.</li><li>Do not touch their pointer during logged trials.</li><li>If they want to stop, they stop — immediately, mid-trial if need be. Offer once, neutrally, to delete their session: <em>"Would you like me to delete your session now? Either answer is fine."</em> No clear answer counts as yes. If yes, delete every <code>PILOT-n_*.json</code> file while they watch and discard the Chrome profile.</li></ul></section>
+
+<section class="page"><h2>Piloter 2 · scripts to read <span class="who">operator</span></h2>
+<h3>5.1 Familiarisation — read aloud, verbatim</h3><div class="script"><p>Thanks for coming in. This session takes about an hour, and you can stop at any point, for any reason.</p>
+<p>You'll be using a research prototype that lets you run browser commands by drawing short strokes with the pointer instead of using a menu. Here's how a stroke works: you put the pointer on whatever you want to act on, and you press and hold down the <strong>right</strong> button — the secondary one, the one that normally opens the little pop-up menu. Keep it held down, and while it's down, move the pointer in a straight direction — up, down, left, or right. Then let go of the right button, and the command runs. The button has to stay down the whole time — moving the pointer while it is held is what makes it a stroke. A stroke can be one direction, like down, or two directions, like down-then-right. Only those four directions matter; the prototype doesn't care how neat your line is, only which way you moved.</p>
+<p>A normal right-click still works the way you expect. If you press the right button and let go again without really moving, you'll get the browser's usual menu — that's not a mistake, and nothing breaks. Just close it with Escape or by clicking somewhere else, and carry on. It only becomes a stroke if you move while the button is held down.</p>
+<p>If you change your mind in the middle of a stroke, you can move somewhere that doesn't mean anything and let go without committing. No command runs, and we move on to the next prompt.</p>
+<p>Some of these commands are things a web page isn't allowed to really do, like closing a tab. When you run one of those, the page will show you that it happened instead of actually doing it. That's intentional. What I'm measuring is which command you chose, not what it did to the browser.</p>
+<p>The session has four blocks. In each block, the screen shows you one command at a time, along with the kind of thing to start the stroke on — the page itself, a link, an image, or some text you've selected. Find something of that kind on the page, start the stroke there, and draw what you think runs that command. Then the next prompt appears.</p>
+<p>Two things change between blocks. Sometimes the strokes mean the same command everywhere on the page, and sometimes what a stroke means depends on what you started it on. And sometimes, if you hold still for a moment in the middle of a stroke, the prototype will show you which strokes are available from where you are; other times it won't. I'll tell you before each block which kind it is, and you'll get a few practice trials to feel it out.</p>
+<p>Please work at a comfortable pace — I'm recording both what you choose and how long it takes, so don't rush, but don't linger either. I won't tell you whether a trial was right or wrong, and that's not a hint that you're doing badly. If a command doesn't seem to exist for what you're looking at, make your best guess, or let go without committing, and we'll move on.</p>
+<p>After each block I'll ask you six short rating questions about how that block felt, and at the very end there's one short questionnaire about the prototype overall. Nothing you do here is recorded under your name — the data is stored under a code number only.</p>
+<p>Do you have any questions before we start? <strong>Demonstrate the distance — never state it.</strong> Perform each stroke in full, slowly enough for them to watch the pointer travel: press and hold, move far enough that it registers, release. Say nothing about how far: no measurement, no number in pixels or centimetres, and no "far enough is about this much". A quoted figure anchors them to the minimum and leaves every stroke of theirs sitting marginal — which would manufacture the very dead-band problem Q-A is trying to measure. If their practice strokes don't register, <strong>demonstrate again</strong> rather than naming a distance.</p></div>
+<h3>5.2 Before each block</h3><div class="script"><p>This block is: strokes mean <strong>[the same command everywhere on the page / something different depending on what you start on]</strong>, and the prototype <strong>[will / would not]</strong> show you the available strokes if you pause mid-stroke. You'll do <strong>four practice trials</strong> first; those aren't part of the results. Ready?</p></div>
+<p class="note">A = same everywhere / will not · B = same everywhere / will · C = depends / will not · D = depends / will.</p>
+<h3>5.3 Ratings</h3><div class="script"><p>Six quick ratings about the block you just finished — not the session overall, just that block. There's no right answer.</p></div>
+<h3>5.4 Final questionnaire</h3><div class="script"><p>Last thing: ten statements about the prototype as a whole. Answer for the whole session, not one block.</p></div></section>
+
+<section class="page"><h2>Piloter 2 · 6.1 session record · 6.2 dead-band tally <span class="who">operator</span></h2>
+<pre class="form">PILOTER  n = ____     date ____________      operator ______________
+participant index ____   ordering index ____   block order  ___ ___ ___ ___
+device used for the session:   MOUSE  /  trackpad     (see §7.2 — normally MOUSE)
+browser build ____________________   OS build ____________________
+window size at start  ______ x ______
+
+              started    finished   minutes
+consent        ______     ______     ____
+script         ______     ______     ____   (must be &lt;= 5:00)
+block 1        ______     ______     ____
+block 2        ______     ______     ____
+block 3        ______     ______     ____
+block 4        ______     ______     ____
+SESSION TOTAL (consent -&gt; final export): ________ minutes    target ~34
+
+pauses taken (when, how long, why): ________________________________________
+
+console errors seen:   none  /  ____________________________________________
+anything the operator had to intervene in: _________________________________</pre><pre class="form">                                                 block 1   block 2   block 3   block 4
+menu opened normally (a short right-press)       ______    ______    ______    ______
+NOTHING HAPPENED AT ALL (dead band)              ______    ______    ______    ______
+piloter said something about it? (quote)  ______________________________________________
+                                          ______________________________________________
+did they repeat the stroke immediately?   yes / no / sometimes
+did they look at you, or at the screen?   ______________________________________________</pre></section>
+
+<section class="page half"><h2>Piloter 2 · 6.3 block 1 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 2 · 6.3 block 2 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 2 · 6.3 block 3 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 2 · 6.3 block 4 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 2 · during the session: 7.3 and 7.4 <span class="who">operator</span></h2>
+<pre class="form">SIMULATION OBSERVATIONS
+did they ever look confused after a SIMULATED banner?          ________________
+did they ever check whether the tab had really closed / a new
+  tab had really opened / a file had really downloaded?        ________________
+did they ever laugh at, comment on, or dismiss the curtain?    ________________
+did they seem to treat simulated commands as less "real", e.g.
+  faster, more careless, less checked?                         ________________
+did they ever say "did that work?"                             ________________</pre><pre class="form">COPY-NAMING TALLY                              block 1  block 2  block 3  block 4
+"Copy"      prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy link" prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy image" prompt, started on the wrong kind  ______   ______   ______   ______
+visible hesitation on a Copy... prompt          ______   ______   ______   ______</pre></section>
+
+<section class="page"><h2>Piloter 2 · probes after the final export: 7.2 and 7.5 <span class="who">operator</span></h2>
+<h3>7.2 Trackpad, condition D, no block running</h3><ol class="list"><li>body text, <strong>down</strong> → Scroll to bottom</li><li>body text, <strong>up</strong> → Scroll to top</li><li>a link, <strong>down</strong> → Open in background tab</li><li>a link, <strong>left</strong> → Copy link</li><li>an image, <strong>down</strong> → Save image</li><li>select a few words, then <strong>left</strong> inside the highlight → Copy</li><li>body text, <strong>down then right</strong> → Close tab</li><li>body text, <strong>up then right</strong> → New tab</li></ol><pre class="form">TRACKPAD PROBE
+strokes that worked first time:        ___ of 8
+strokes that needed a second attempt:  ___ of 8
+strokes that never worked:             ___ of 8
+"nothing happened at all" (dead band): ___
+the two-token strokes (7 and 8) on the trackpad:  both fine / one failed / both failed
+did the right-press itself give them trouble (two-finger tap, corner, ctrl-click)?
+  ____________________________________________________________________
+
+ASK:  "Which of the two would you rather do this on, and why?"
+  ____________________________________________________________________</pre>
+<h3>7.5 Two-token strokes</h3><ul class="list"><li>Ask them to press on body text, <strong>hold still without moving</strong>, and tell you what they see. <em>(Expect six plates: <code>D</code> Scroll to bottom, <code>D,R</code> Close tab, <code>U</code> Scroll to top, <code>U,R</code> New tab, <code>L</code> Back, <code>R</code> Forward.)</em></li><li><strong><code>↓→</code> — Close tab.</strong> <em>"Using what's on screen, run Close tab."</em> Watch: do they follow the <code>D,R</code> plate? Do they pause again after the <code>D</code> to re-read? Do they see <code>Close tab</code> change to <code>release now</code>?</li><li><strong><code>↑→</code> — New tab.</strong> Same.</li><li>Now select condition <strong>C</strong> (guide off) and ask for <strong>Close tab</strong> again — from memory. new tab    ok / needed 2+ tries / failed</li></ul><pre class="form">TWO-TOKEN PROBE
+with the guide:      close tab  ok / needed 2+ tries / failed
+                     new tab    ok / needed 2+ tries / failed
+did they pause mid-stroke to re-read the guide after the first direction?  yes / no
+did they notice the plate change to "release now"?                         yes / no
+without the guide (condition C), close tab from memory:  ok / failed / gave up
+what they said about the corner / second direction:
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 2 · 9 debrief, in this order <span class="who">operator</span></h2>
+<div class="q"><p><strong>1.</strong> <em>"Was there ever a moment where you pressed and nothing happened at all — no menu, no message, nothing?"</em> → if yes: <em>"What did you think had gone wrong?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>2.</strong> <em>"Some of the commands showed you a message instead of actually doing the thing — closing a tab, saving an image. Did those feel like they'd worked?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>3.</strong> <em>"Did you ever treat those differently — less carefully, or faster, because nothing real was going to happen?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>4.</strong> <em>"There were three commands with similar names — Copy, Copy link, Copy image. Did those get mixed up?"</em> → then: <em>"What would you have called them?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>5.</strong> <em>"You did most of this on the mouse and a bit on the trackpad. Which would you pick, and why?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>6.</strong> <em>"Anything that annoyed you, or that you'd change?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>7.</strong> <em>"Anything you expected to be there that wasn't?"</em></p><div class="lines"></div></div>
+<h3>Then</h3><p>Explain the study: what changed between blocks, what the guide was for, why you never said right or wrong. Answer anything you deferred. Thank them.</p>
+<div class="script"><p><em>"One last thing — please don't describe the strokes to anyone who might still take part; it would change what they experience."</em></p></div></section></div>
+<div class="packet" data-n="3"><section class="page consent"><p class="tag">For the person taking part · piloter 3 · keep this copy</p><h3>Before we start</h3>
+<p><strong>What this is.</strong> You are about to try a research prototype called Prism. It is a browser demo that lets you run commands — going back a page, opening a link, and so on — by drawing short strokes with the pointer instead of using a menu. I am a student researcher, and I am testing two things: whether the strokes are easier to use when the prototype shows you which ones are available, and what happens when a stroke means different things depending on what you point at.</p>
+<p><strong>What you will do.</strong> You will work through four short blocks. In each one the screen names a command, you draw the stroke you think runs it, and the next prompt appears. After each block there are six quick rating questions, and at the very end there is one ten-item questionnaire about the prototype overall. <strong>The whole session takes about 35 minutes.</strong> There is nothing to prepare and nothing you need to know beforehand.</p>
+<p><strong>One request for afterwards.</strong> Please don't describe the strokes to anyone who might still take part — it would change what they experience.</p>
+<p><strong>Taking part is your choice.</strong> You do not have to do this. Nothing depends on it — not a grade, not course credit, not anyone's opinion of you. <strong>You can stop at any moment, for any reason or for no reason</strong>, by saying so, by closing the window, or by getting up and leaving. You do not have to explain, and I will not ask why.</p>
+<p><strong>What is recorded.</strong> While you draw a stroke, the prototype records the path the pointer traces on the page and the times the stroke starts and ends. For each trial it records which command was asked for, which one ran, and whether the two matched. It stores your answers to the six rating questions after each block, and your answers to the final questionnaire. That is the entire list.</p>
+<p><strong>What is not recorded.</strong> No name. No email address, no student number, no date of birth, no course, no department — <strong>nothing that identifies you is collected at any point, on screen or on paper.</strong> There is no screen recording, no camera, no microphone, no keystroke logging, no browsing history, and nothing at all from any other tab, window, or application. Your session is stored under a code number only — P-01, P-02, and so on, typed in by me after this screen, in the order people sit down. No list exists, here or anywhere else, that connects a code number to a person, so once you leave the room even I cannot tell which session was yours.</p>
+<p><strong>Where the data goes.</strong> Nowhere. <strong>It stays on this computer.</strong> It sits in this browser during the session, and at the end I save it as a file on this machine's own drive. It is not uploaded, not sent to a server, not synced to any cloud account, and no analytics service or other third party is involved. The files are used for a course project write-up. Anything that appears there is either an average across all participants or the results of one anonymous code number.</p>
+<p><strong>If you stop part-way.</strong> What you have already done stays in the file under your code number. If you would rather it did not, <strong>tell me before you leave and I will delete that file while you watch.</strong> After you leave I cannot find it for you, because nothing in it points back to you.</p>
+<p><strong>Risks and benefits.</strong> There are no anticipated risks beyond the ordinary tiredness of using a computer for half an hour. You can pause between trials whenever you like — just say so. There is no payment and no course credit for taking part.</p>
+<p><strong>Questions.</strong> Ask me anything before we start. During the session I may answer with <em>"I can answer that fully at the end"</em> — that is only so the task stays identical for everyone, and I will answer at the end. Afterwards, or if you think of something later, you can reach me at <strong>Manush Patel, Department of Computer Science, Stony Brook University — manushsachin.patel@stonybrook.edu</strong>, or the course instructor at <strong>Prof. Xiaojun Bi — xiaojun@cs.stonybrook.edu</strong>.</p>
+<hr>
+<p><strong>This session cannot start until you tick the box below.</strong> Ticking it is how you give consent; there is nothing to sign.</p>
+<p>☐ &nbsp;<strong>I have read all of the above. I am taking part voluntarily, I know I can stop at any time, and I agree to my session being recorded in the way described here.</strong></p>
+<p>[ <strong>Start session</strong> ] &nbsp;&nbsp; [ <strong>I do not want to take part</strong> ]</p></section>
+<section class="page"><h2>Piloter 3 · run order <span class="who">operator</span></h2>
+<table class="run"><tr><th>Before anyone arrives</th><td>Run <code>npm run session:smoke</code>. Do the bench check (PILOT-DAY.md step 2) with participant index <b>16</b>, ordering <b>4</b>. Close that Chrome window. Delete the files the terminal lists in <code>data\smoke\</code>.</td></tr><tr><th>1 · Start</th><td>Run <code>npm run session:pilot</code>. Chrome opens maximised on the testbed. <b>Piloter 1 only:</b> press F12 → Network → tick <i>Preserve log</i>, before consent.</td></tr><tr><th>2 · Consent</th><td>Hand them page 1 (consent, theirs to keep). Say only: <i>"Please read this and confirm if you agree; the session can't start otherwise."</i> They tick and press Start themselves.</td></tr><tr><th>3 · Index</th><td>Participant index = <b>piloter number (1–4)</b>. Write the block order shown on screen on sheet 6.1.</td></tr><tr><th>4 · Script</th><td>Read 5.1 aloud verbatim (≤ 5:00). Demonstrate one single and one two-direction stroke. Never state a distance.</td></tr><tr><th>5 · Blocks 1–4</th><td>Per block: select the condition (next letter of the block order), read 5.2, practice <b>4</b>, then logged block (24). Ratings appear by themselves (read 5.3). Press <b>Export session JSON</b> after every block. No renaming: the launcher does it.</td></tr><tr><th>6 · Final</th><td>After block 4: final questionnaire (read 5.4), then <b>Export session JSON</b> once more.</td></tr><tr><th>7 · Probes</th><td>No block running: 7.2 trackpad probe (condition D), 7.5 two-token probe (D, then C).</td></tr><tr><th>8 · Debrief</th><td>Section 9, in order, their words. Then explain the study and the closing request.</td></tr><tr><th>9 · Close</th><td><b>Piloter 1 only:</b> Network list → right-click → <i>Save all as HAR with content</i> → <code>data\pilot\PILOT-1_network.har</code>. Then <b>close the Chrome window</b>. Read the terminal summary; if anything failed, stop.</td></tr><tr><th>10 · Tell Claude</th><td><i>"Piloter n done."</i> Claude runs the §8 checks on <code>data\pilot\P-0n_final.json</code> and records the numbers.</td></tr></table>
+<h3>Standing rules (5.5)</h3><ul class="list"><li>Never state whether a trial was correct.</li><li>Never name a stroke-to-command mapping before the debrief.</li><li>Answer condition questions with <em>"I can answer that fully at the end of the session."</em></li><li>During <strong>practice only</strong> you may answer procedural questions ("where do I start the stroke?") but not vocabulary questions ("what stroke is <em>back</em>?").</li><li><strong>Practice ends after 4 trials regardless of how they went.</strong> Do not extend it to get someone to succeed.</li><li>Do not touch their pointer during logged trials.</li><li>If they want to stop, they stop — immediately, mid-trial if need be. Offer once, neutrally, to delete their session: <em>"Would you like me to delete your session now? Either answer is fine."</em> No clear answer counts as yes. If yes, delete every <code>PILOT-n_*.json</code> file while they watch and discard the Chrome profile.</li></ul></section>
+
+<section class="page"><h2>Piloter 3 · scripts to read <span class="who">operator</span></h2>
+<h3>5.1 Familiarisation — read aloud, verbatim</h3><div class="script"><p>Thanks for coming in. This session takes about an hour, and you can stop at any point, for any reason.</p>
+<p>You'll be using a research prototype that lets you run browser commands by drawing short strokes with the pointer instead of using a menu. Here's how a stroke works: you put the pointer on whatever you want to act on, and you press and hold down the <strong>right</strong> button — the secondary one, the one that normally opens the little pop-up menu. Keep it held down, and while it's down, move the pointer in a straight direction — up, down, left, or right. Then let go of the right button, and the command runs. The button has to stay down the whole time — moving the pointer while it is held is what makes it a stroke. A stroke can be one direction, like down, or two directions, like down-then-right. Only those four directions matter; the prototype doesn't care how neat your line is, only which way you moved.</p>
+<p>A normal right-click still works the way you expect. If you press the right button and let go again without really moving, you'll get the browser's usual menu — that's not a mistake, and nothing breaks. Just close it with Escape or by clicking somewhere else, and carry on. It only becomes a stroke if you move while the button is held down.</p>
+<p>If you change your mind in the middle of a stroke, you can move somewhere that doesn't mean anything and let go without committing. No command runs, and we move on to the next prompt.</p>
+<p>Some of these commands are things a web page isn't allowed to really do, like closing a tab. When you run one of those, the page will show you that it happened instead of actually doing it. That's intentional. What I'm measuring is which command you chose, not what it did to the browser.</p>
+<p>The session has four blocks. In each block, the screen shows you one command at a time, along with the kind of thing to start the stroke on — the page itself, a link, an image, or some text you've selected. Find something of that kind on the page, start the stroke there, and draw what you think runs that command. Then the next prompt appears.</p>
+<p>Two things change between blocks. Sometimes the strokes mean the same command everywhere on the page, and sometimes what a stroke means depends on what you started it on. And sometimes, if you hold still for a moment in the middle of a stroke, the prototype will show you which strokes are available from where you are; other times it won't. I'll tell you before each block which kind it is, and you'll get a few practice trials to feel it out.</p>
+<p>Please work at a comfortable pace — I'm recording both what you choose and how long it takes, so don't rush, but don't linger either. I won't tell you whether a trial was right or wrong, and that's not a hint that you're doing badly. If a command doesn't seem to exist for what you're looking at, make your best guess, or let go without committing, and we'll move on.</p>
+<p>After each block I'll ask you six short rating questions about how that block felt, and at the very end there's one short questionnaire about the prototype overall. Nothing you do here is recorded under your name — the data is stored under a code number only.</p>
+<p>Do you have any questions before we start? <strong>Demonstrate the distance — never state it.</strong> Perform each stroke in full, slowly enough for them to watch the pointer travel: press and hold, move far enough that it registers, release. Say nothing about how far: no measurement, no number in pixels or centimetres, and no "far enough is about this much". A quoted figure anchors them to the minimum and leaves every stroke of theirs sitting marginal — which would manufacture the very dead-band problem Q-A is trying to measure. If their practice strokes don't register, <strong>demonstrate again</strong> rather than naming a distance.</p></div>
+<h3>5.2 Before each block</h3><div class="script"><p>This block is: strokes mean <strong>[the same command everywhere on the page / something different depending on what you start on]</strong>, and the prototype <strong>[will / would not]</strong> show you the available strokes if you pause mid-stroke. You'll do <strong>four practice trials</strong> first; those aren't part of the results. Ready?</p></div>
+<p class="note">A = same everywhere / will not · B = same everywhere / will · C = depends / will not · D = depends / will.</p>
+<h3>5.3 Ratings</h3><div class="script"><p>Six quick ratings about the block you just finished — not the session overall, just that block. There's no right answer.</p></div>
+<h3>5.4 Final questionnaire</h3><div class="script"><p>Last thing: ten statements about the prototype as a whole. Answer for the whole session, not one block.</p></div></section>
+
+<section class="page"><h2>Piloter 3 · 6.1 session record · 6.2 dead-band tally <span class="who">operator</span></h2>
+<pre class="form">PILOTER  n = ____     date ____________      operator ______________
+participant index ____   ordering index ____   block order  ___ ___ ___ ___
+device used for the session:   MOUSE  /  trackpad     (see §7.2 — normally MOUSE)
+browser build ____________________   OS build ____________________
+window size at start  ______ x ______
+
+              started    finished   minutes
+consent        ______     ______     ____
+script         ______     ______     ____   (must be &lt;= 5:00)
+block 1        ______     ______     ____
+block 2        ______     ______     ____
+block 3        ______     ______     ____
+block 4        ______     ______     ____
+SESSION TOTAL (consent -&gt; final export): ________ minutes    target ~34
+
+pauses taken (when, how long, why): ________________________________________
+
+console errors seen:   none  /  ____________________________________________
+anything the operator had to intervene in: _________________________________</pre><pre class="form">                                                 block 1   block 2   block 3   block 4
+menu opened normally (a short right-press)       ______    ______    ______    ______
+NOTHING HAPPENED AT ALL (dead band)              ______    ______    ______    ______
+piloter said something about it? (quote)  ______________________________________________
+                                          ______________________________________________
+did they repeat the stroke immediately?   yes / no / sometimes
+did they look at you, or at the screen?   ______________________________________________</pre></section>
+
+<section class="page half"><h2>Piloter 3 · 6.3 block 1 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 3 · 6.3 block 2 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 3 · 6.3 block 3 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 3 · 6.3 block 4 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 3 · during the session: 7.3 and 7.4 <span class="who">operator</span></h2>
+<pre class="form">SIMULATION OBSERVATIONS
+did they ever look confused after a SIMULATED banner?          ________________
+did they ever check whether the tab had really closed / a new
+  tab had really opened / a file had really downloaded?        ________________
+did they ever laugh at, comment on, or dismiss the curtain?    ________________
+did they seem to treat simulated commands as less "real", e.g.
+  faster, more careless, less checked?                         ________________
+did they ever say "did that work?"                             ________________</pre><pre class="form">COPY-NAMING TALLY                              block 1  block 2  block 3  block 4
+"Copy"      prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy link" prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy image" prompt, started on the wrong kind  ______   ______   ______   ______
+visible hesitation on a Copy... prompt          ______   ______   ______   ______</pre></section>
+
+<section class="page"><h2>Piloter 3 · probes after the final export: 7.2 and 7.5 <span class="who">operator</span></h2>
+<h3>7.2 Trackpad, condition D, no block running</h3><ol class="list"><li>body text, <strong>down</strong> → Scroll to bottom</li><li>body text, <strong>up</strong> → Scroll to top</li><li>a link, <strong>down</strong> → Open in background tab</li><li>a link, <strong>left</strong> → Copy link</li><li>an image, <strong>down</strong> → Save image</li><li>select a few words, then <strong>left</strong> inside the highlight → Copy</li><li>body text, <strong>down then right</strong> → Close tab</li><li>body text, <strong>up then right</strong> → New tab</li></ol><pre class="form">TRACKPAD PROBE
+strokes that worked first time:        ___ of 8
+strokes that needed a second attempt:  ___ of 8
+strokes that never worked:             ___ of 8
+"nothing happened at all" (dead band): ___
+the two-token strokes (7 and 8) on the trackpad:  both fine / one failed / both failed
+did the right-press itself give them trouble (two-finger tap, corner, ctrl-click)?
+  ____________________________________________________________________
+
+ASK:  "Which of the two would you rather do this on, and why?"
+  ____________________________________________________________________</pre>
+<h3>7.5 Two-token strokes</h3><ul class="list"><li>Ask them to press on body text, <strong>hold still without moving</strong>, and tell you what they see. <em>(Expect six plates: <code>D</code> Scroll to bottom, <code>D,R</code> Close tab, <code>U</code> Scroll to top, <code>U,R</code> New tab, <code>L</code> Back, <code>R</code> Forward.)</em></li><li><strong><code>↓→</code> — Close tab.</strong> <em>"Using what's on screen, run Close tab."</em> Watch: do they follow the <code>D,R</code> plate? Do they pause again after the <code>D</code> to re-read? Do they see <code>Close tab</code> change to <code>release now</code>?</li><li><strong><code>↑→</code> — New tab.</strong> Same.</li><li>Now select condition <strong>C</strong> (guide off) and ask for <strong>Close tab</strong> again — from memory. new tab    ok / needed 2+ tries / failed</li></ul><pre class="form">TWO-TOKEN PROBE
+with the guide:      close tab  ok / needed 2+ tries / failed
+                     new tab    ok / needed 2+ tries / failed
+did they pause mid-stroke to re-read the guide after the first direction?  yes / no
+did they notice the plate change to "release now"?                         yes / no
+without the guide (condition C), close tab from memory:  ok / failed / gave up
+what they said about the corner / second direction:
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 3 · 9 debrief, in this order <span class="who">operator</span></h2>
+<div class="q"><p><strong>1.</strong> <em>"Was there ever a moment where you pressed and nothing happened at all — no menu, no message, nothing?"</em> → if yes: <em>"What did you think had gone wrong?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>2.</strong> <em>"Some of the commands showed you a message instead of actually doing the thing — closing a tab, saving an image. Did those feel like they'd worked?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>3.</strong> <em>"Did you ever treat those differently — less carefully, or faster, because nothing real was going to happen?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>4.</strong> <em>"There were three commands with similar names — Copy, Copy link, Copy image. Did those get mixed up?"</em> → then: <em>"What would you have called them?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>5.</strong> <em>"You did most of this on the mouse and a bit on the trackpad. Which would you pick, and why?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>6.</strong> <em>"Anything that annoyed you, or that you'd change?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>7.</strong> <em>"Anything you expected to be there that wasn't?"</em></p><div class="lines"></div></div>
+<h3>Then</h3><p>Explain the study: what changed between blocks, what the guide was for, why you never said right or wrong. Answer anything you deferred. Thank them.</p>
+<div class="script"><p><em>"One last thing — please don't describe the strokes to anyone who might still take part; it would change what they experience."</em></p></div></section></div>
+<div class="packet" data-n="4"><section class="page consent"><p class="tag">For the person taking part · piloter 4 · keep this copy</p><h3>Before we start</h3>
+<p><strong>What this is.</strong> You are about to try a research prototype called Prism. It is a browser demo that lets you run commands — going back a page, opening a link, and so on — by drawing short strokes with the pointer instead of using a menu. I am a student researcher, and I am testing two things: whether the strokes are easier to use when the prototype shows you which ones are available, and what happens when a stroke means different things depending on what you point at.</p>
+<p><strong>What you will do.</strong> You will work through four short blocks. In each one the screen names a command, you draw the stroke you think runs it, and the next prompt appears. After each block there are six quick rating questions, and at the very end there is one ten-item questionnaire about the prototype overall. <strong>The whole session takes about 35 minutes.</strong> There is nothing to prepare and nothing you need to know beforehand.</p>
+<p><strong>One request for afterwards.</strong> Please don't describe the strokes to anyone who might still take part — it would change what they experience.</p>
+<p><strong>Taking part is your choice.</strong> You do not have to do this. Nothing depends on it — not a grade, not course credit, not anyone's opinion of you. <strong>You can stop at any moment, for any reason or for no reason</strong>, by saying so, by closing the window, or by getting up and leaving. You do not have to explain, and I will not ask why.</p>
+<p><strong>What is recorded.</strong> While you draw a stroke, the prototype records the path the pointer traces on the page and the times the stroke starts and ends. For each trial it records which command was asked for, which one ran, and whether the two matched. It stores your answers to the six rating questions after each block, and your answers to the final questionnaire. That is the entire list.</p>
+<p><strong>What is not recorded.</strong> No name. No email address, no student number, no date of birth, no course, no department — <strong>nothing that identifies you is collected at any point, on screen or on paper.</strong> There is no screen recording, no camera, no microphone, no keystroke logging, no browsing history, and nothing at all from any other tab, window, or application. Your session is stored under a code number only — P-01, P-02, and so on, typed in by me after this screen, in the order people sit down. No list exists, here or anywhere else, that connects a code number to a person, so once you leave the room even I cannot tell which session was yours.</p>
+<p><strong>Where the data goes.</strong> Nowhere. <strong>It stays on this computer.</strong> It sits in this browser during the session, and at the end I save it as a file on this machine's own drive. It is not uploaded, not sent to a server, not synced to any cloud account, and no analytics service or other third party is involved. The files are used for a course project write-up. Anything that appears there is either an average across all participants or the results of one anonymous code number.</p>
+<p><strong>If you stop part-way.</strong> What you have already done stays in the file under your code number. If you would rather it did not, <strong>tell me before you leave and I will delete that file while you watch.</strong> After you leave I cannot find it for you, because nothing in it points back to you.</p>
+<p><strong>Risks and benefits.</strong> There are no anticipated risks beyond the ordinary tiredness of using a computer for half an hour. You can pause between trials whenever you like — just say so. There is no payment and no course credit for taking part.</p>
+<p><strong>Questions.</strong> Ask me anything before we start. During the session I may answer with <em>"I can answer that fully at the end"</em> — that is only so the task stays identical for everyone, and I will answer at the end. Afterwards, or if you think of something later, you can reach me at <strong>Manush Patel, Department of Computer Science, Stony Brook University — manushsachin.patel@stonybrook.edu</strong>, or the course instructor at <strong>Prof. Xiaojun Bi — xiaojun@cs.stonybrook.edu</strong>.</p>
+<hr>
+<p><strong>This session cannot start until you tick the box below.</strong> Ticking it is how you give consent; there is nothing to sign.</p>
+<p>☐ &nbsp;<strong>I have read all of the above. I am taking part voluntarily, I know I can stop at any time, and I agree to my session being recorded in the way described here.</strong></p>
+<p>[ <strong>Start session</strong> ] &nbsp;&nbsp; [ <strong>I do not want to take part</strong> ]</p></section>
+<section class="page"><h2>Piloter 4 · run order <span class="who">operator</span></h2>
+<table class="run"><tr><th>Before anyone arrives</th><td>Run <code>npm run session:smoke</code>. Do the bench check (PILOT-DAY.md step 2) with participant index <b>16</b>, ordering <b>4</b>. Close that Chrome window. Delete the files the terminal lists in <code>data\smoke\</code>.</td></tr><tr><th>1 · Start</th><td>Run <code>npm run session:pilot</code>. Chrome opens maximised on the testbed. <b>Piloter 1 only:</b> press F12 → Network → tick <i>Preserve log</i>, before consent.</td></tr><tr><th>2 · Consent</th><td>Hand them page 1 (consent, theirs to keep). Say only: <i>"Please read this and confirm if you agree; the session can't start otherwise."</i> They tick and press Start themselves.</td></tr><tr><th>3 · Index</th><td>Participant index = <b>piloter number (1–4)</b>. Write the block order shown on screen on sheet 6.1.</td></tr><tr><th>4 · Script</th><td>Read 5.1 aloud verbatim (≤ 5:00). Demonstrate one single and one two-direction stroke. Never state a distance.</td></tr><tr><th>5 · Blocks 1–4</th><td>Per block: select the condition (next letter of the block order), read 5.2, practice <b>4</b>, then logged block (24). Ratings appear by themselves (read 5.3). Press <b>Export session JSON</b> after every block. No renaming: the launcher does it.</td></tr><tr><th>6 · Final</th><td>After block 4: final questionnaire (read 5.4), then <b>Export session JSON</b> once more.</td></tr><tr><th>7 · Probes</th><td>No block running: 7.2 trackpad probe (condition D), 7.5 two-token probe (D, then C).</td></tr><tr><th>8 · Debrief</th><td>Section 9, in order, their words. Then explain the study and the closing request.</td></tr><tr><th>9 · Close</th><td><b>Piloter 1 only:</b> Network list → right-click → <i>Save all as HAR with content</i> → <code>data\pilot\PILOT-1_network.har</code>. Then <b>close the Chrome window</b>. Read the terminal summary; if anything failed, stop.</td></tr><tr><th>10 · Tell Claude</th><td><i>"Piloter n done."</i> Claude runs the §8 checks on <code>data\pilot\P-0n_final.json</code> and records the numbers.</td></tr></table>
+<h3>Standing rules (5.5)</h3><ul class="list"><li>Never state whether a trial was correct.</li><li>Never name a stroke-to-command mapping before the debrief.</li><li>Answer condition questions with <em>"I can answer that fully at the end of the session."</em></li><li>During <strong>practice only</strong> you may answer procedural questions ("where do I start the stroke?") but not vocabulary questions ("what stroke is <em>back</em>?").</li><li><strong>Practice ends after 4 trials regardless of how they went.</strong> Do not extend it to get someone to succeed.</li><li>Do not touch their pointer during logged trials.</li><li>If they want to stop, they stop — immediately, mid-trial if need be. Offer once, neutrally, to delete their session: <em>"Would you like me to delete your session now? Either answer is fine."</em> No clear answer counts as yes. If yes, delete every <code>PILOT-n_*.json</code> file while they watch and discard the Chrome profile.</li></ul></section>
+
+<section class="page"><h2>Piloter 4 · scripts to read <span class="who">operator</span></h2>
+<h3>5.1 Familiarisation — read aloud, verbatim</h3><div class="script"><p>Thanks for coming in. This session takes about an hour, and you can stop at any point, for any reason.</p>
+<p>You'll be using a research prototype that lets you run browser commands by drawing short strokes with the pointer instead of using a menu. Here's how a stroke works: you put the pointer on whatever you want to act on, and you press and hold down the <strong>right</strong> button — the secondary one, the one that normally opens the little pop-up menu. Keep it held down, and while it's down, move the pointer in a straight direction — up, down, left, or right. Then let go of the right button, and the command runs. The button has to stay down the whole time — moving the pointer while it is held is what makes it a stroke. A stroke can be one direction, like down, or two directions, like down-then-right. Only those four directions matter; the prototype doesn't care how neat your line is, only which way you moved.</p>
+<p>A normal right-click still works the way you expect. If you press the right button and let go again without really moving, you'll get the browser's usual menu — that's not a mistake, and nothing breaks. Just close it with Escape or by clicking somewhere else, and carry on. It only becomes a stroke if you move while the button is held down.</p>
+<p>If you change your mind in the middle of a stroke, you can move somewhere that doesn't mean anything and let go without committing. No command runs, and we move on to the next prompt.</p>
+<p>Some of these commands are things a web page isn't allowed to really do, like closing a tab. When you run one of those, the page will show you that it happened instead of actually doing it. That's intentional. What I'm measuring is which command you chose, not what it did to the browser.</p>
+<p>The session has four blocks. In each block, the screen shows you one command at a time, along with the kind of thing to start the stroke on — the page itself, a link, an image, or some text you've selected. Find something of that kind on the page, start the stroke there, and draw what you think runs that command. Then the next prompt appears.</p>
+<p>Two things change between blocks. Sometimes the strokes mean the same command everywhere on the page, and sometimes what a stroke means depends on what you started it on. And sometimes, if you hold still for a moment in the middle of a stroke, the prototype will show you which strokes are available from where you are; other times it won't. I'll tell you before each block which kind it is, and you'll get a few practice trials to feel it out.</p>
+<p>Please work at a comfortable pace — I'm recording both what you choose and how long it takes, so don't rush, but don't linger either. I won't tell you whether a trial was right or wrong, and that's not a hint that you're doing badly. If a command doesn't seem to exist for what you're looking at, make your best guess, or let go without committing, and we'll move on.</p>
+<p>After each block I'll ask you six short rating questions about how that block felt, and at the very end there's one short questionnaire about the prototype overall. Nothing you do here is recorded under your name — the data is stored under a code number only.</p>
+<p>Do you have any questions before we start? <strong>Demonstrate the distance — never state it.</strong> Perform each stroke in full, slowly enough for them to watch the pointer travel: press and hold, move far enough that it registers, release. Say nothing about how far: no measurement, no number in pixels or centimetres, and no "far enough is about this much". A quoted figure anchors them to the minimum and leaves every stroke of theirs sitting marginal — which would manufacture the very dead-band problem Q-A is trying to measure. If their practice strokes don't register, <strong>demonstrate again</strong> rather than naming a distance.</p></div>
+<h3>5.2 Before each block</h3><div class="script"><p>This block is: strokes mean <strong>[the same command everywhere on the page / something different depending on what you start on]</strong>, and the prototype <strong>[will / would not]</strong> show you the available strokes if you pause mid-stroke. You'll do <strong>four practice trials</strong> first; those aren't part of the results. Ready?</p></div>
+<p class="note">A = same everywhere / will not · B = same everywhere / will · C = depends / will not · D = depends / will.</p>
+<h3>5.3 Ratings</h3><div class="script"><p>Six quick ratings about the block you just finished — not the session overall, just that block. There's no right answer.</p></div>
+<h3>5.4 Final questionnaire</h3><div class="script"><p>Last thing: ten statements about the prototype as a whole. Answer for the whole session, not one block.</p></div></section>
+
+<section class="page"><h2>Piloter 4 · 6.1 session record · 6.2 dead-band tally <span class="who">operator</span></h2>
+<pre class="form">PILOTER  n = ____     date ____________      operator ______________
+participant index ____   ordering index ____   block order  ___ ___ ___ ___
+device used for the session:   MOUSE  /  trackpad     (see §7.2 — normally MOUSE)
+browser build ____________________   OS build ____________________
+window size at start  ______ x ______
+
+              started    finished   minutes
+consent        ______     ______     ____
+script         ______     ______     ____   (must be &lt;= 5:00)
+block 1        ______     ______     ____
+block 2        ______     ______     ____
+block 3        ______     ______     ____
+block 4        ______     ______     ____
+SESSION TOTAL (consent -&gt; final export): ________ minutes    target ~34
+
+pauses taken (when, how long, why): ________________________________________
+
+console errors seen:   none  /  ____________________________________________
+anything the operator had to intervene in: _________________________________</pre><pre class="form">                                                 block 1   block 2   block 3   block 4
+menu opened normally (a short right-press)       ______    ______    ______    ______
+NOTHING HAPPENED AT ALL (dead band)              ______    ______    ______    ______
+piloter said something about it? (quote)  ______________________________________________
+                                          ______________________________________________
+did they repeat the stroke immediately?   yes / no / sometimes
+did they look at you, or at the screen?   ______________________________________________</pre></section>
+
+<section class="page half"><h2>Piloter 4 · 6.3 block 1 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 4 · 6.3 block 2 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 4 · 6.3 block 3 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+<section class="page half"><h2>Piloter 4 · 6.3 block 4 of 4 <span class="who">operator</span></h2><pre class="form">block __ of 4     condition  A / B / C / D     started ______
+guide expected:  ON (B, D)  /  OFF (A, C)      guide actually seen?  yes / no
+
+guide questions — only for B and D:
+  did it appear when they paused?              yes / no / not once
+  roughly how many trials did they pause on?   ______ of 24
+  did they read it, or glance and move on?     _______________________________
+  did it ever appear somewhere unhelpful (off-screen, over the thing
+    they were looking at, on top of the prompt band)?  ______________________
+  did plates disappear as they added a direction?      yes / no / didn't see
+
+for A and C only:
+  did anything at all get drawn during a pause?        NO / YES  &lt;- YES is a defect, stop
+
+trials where they seemed to hunt for the right target: ______
+trials where they gave up and released on nothing:     ______
+anything they said out loud (quote it):
+  ____________________________________________________________________
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 4 · during the session: 7.3 and 7.4 <span class="who">operator</span></h2>
+<pre class="form">SIMULATION OBSERVATIONS
+did they ever look confused after a SIMULATED banner?          ________________
+did they ever check whether the tab had really closed / a new
+  tab had really opened / a file had really downloaded?        ________________
+did they ever laugh at, comment on, or dismiss the curtain?    ________________
+did they seem to treat simulated commands as less "real", e.g.
+  faster, more careless, less checked?                         ________________
+did they ever say "did that work?"                             ________________</pre><pre class="form">COPY-NAMING TALLY                              block 1  block 2  block 3  block 4
+"Copy"      prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy link" prompt, started on the wrong kind   ______   ______   ______   ______
+"Copy image" prompt, started on the wrong kind  ______   ______   ______   ______
+visible hesitation on a Copy... prompt          ______   ______   ______   ______</pre></section>
+
+<section class="page"><h2>Piloter 4 · probes after the final export: 7.2 and 7.5 <span class="who">operator</span></h2>
+<h3>7.2 Trackpad, condition D, no block running</h3><ol class="list"><li>body text, <strong>down</strong> → Scroll to bottom</li><li>body text, <strong>up</strong> → Scroll to top</li><li>a link, <strong>down</strong> → Open in background tab</li><li>a link, <strong>left</strong> → Copy link</li><li>an image, <strong>down</strong> → Save image</li><li>select a few words, then <strong>left</strong> inside the highlight → Copy</li><li>body text, <strong>down then right</strong> → Close tab</li><li>body text, <strong>up then right</strong> → New tab</li></ol><pre class="form">TRACKPAD PROBE
+strokes that worked first time:        ___ of 8
+strokes that needed a second attempt:  ___ of 8
+strokes that never worked:             ___ of 8
+"nothing happened at all" (dead band): ___
+the two-token strokes (7 and 8) on the trackpad:  both fine / one failed / both failed
+did the right-press itself give them trouble (two-finger tap, corner, ctrl-click)?
+  ____________________________________________________________________
+
+ASK:  "Which of the two would you rather do this on, and why?"
+  ____________________________________________________________________</pre>
+<h3>7.5 Two-token strokes</h3><ul class="list"><li>Ask them to press on body text, <strong>hold still without moving</strong>, and tell you what they see. <em>(Expect six plates: <code>D</code> Scroll to bottom, <code>D,R</code> Close tab, <code>U</code> Scroll to top, <code>U,R</code> New tab, <code>L</code> Back, <code>R</code> Forward.)</em></li><li><strong><code>↓→</code> — Close tab.</strong> <em>"Using what's on screen, run Close tab."</em> Watch: do they follow the <code>D,R</code> plate? Do they pause again after the <code>D</code> to re-read? Do they see <code>Close tab</code> change to <code>release now</code>?</li><li><strong><code>↑→</code> — New tab.</strong> Same.</li><li>Now select condition <strong>C</strong> (guide off) and ask for <strong>Close tab</strong> again — from memory. new tab    ok / needed 2+ tries / failed</li></ul><pre class="form">TWO-TOKEN PROBE
+with the guide:      close tab  ok / needed 2+ tries / failed
+                     new tab    ok / needed 2+ tries / failed
+did they pause mid-stroke to re-read the guide after the first direction?  yes / no
+did they notice the plate change to "release now"?                         yes / no
+without the guide (condition C), close tab from memory:  ok / failed / gave up
+what they said about the corner / second direction:
+  ____________________________________________________________________</pre></section>
+
+<section class="page"><h2>Piloter 4 · 9 debrief, in this order <span class="who">operator</span></h2>
+<div class="q"><p><strong>1.</strong> <em>"Was there ever a moment where you pressed and nothing happened at all — no menu, no message, nothing?"</em> → if yes: <em>"What did you think had gone wrong?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>2.</strong> <em>"Some of the commands showed you a message instead of actually doing the thing — closing a tab, saving an image. Did those feel like they'd worked?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>3.</strong> <em>"Did you ever treat those differently — less carefully, or faster, because nothing real was going to happen?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>4.</strong> <em>"There were three commands with similar names — Copy, Copy link, Copy image. Did those get mixed up?"</em> → then: <em>"What would you have called them?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>5.</strong> <em>"You did most of this on the mouse and a bit on the trackpad. Which would you pick, and why?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>6.</strong> <em>"Anything that annoyed you, or that you'd change?"</em></p><div class="lines"></div></div>
+<div class="q"><p><strong>7.</strong> <em>"Anything you expected to be there that wasn't?"</em></p><div class="lines"></div></div>
+<h3>Then</h3><p>Explain the study: what changed between blocks, what the guide was for, why you never said right or wrong. Answer anything you deferred. Thank them.</p>
+<div class="script"><p><em>"One last thing — please don't describe the strokes to anyone who might still take part; it would change what they experience."</em></p></div></section></div>
+</main>
+<script>
+const sel=document.getElementById('who');
+const show=()=>document.querySelectorAll('.packet').forEach(p=>{p.style.display=(sel.value==='all'||p.dataset.n===sel.value)?'':'none'});
+sel.addEventListener('change',show);document.getElementById('print').addEventListener('click',()=>{show();window.print()});
+</script></body></html>

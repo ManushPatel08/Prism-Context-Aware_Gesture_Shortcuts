@@ -1157,3 +1157,19 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   rebuilt at 13:10 with the link, so it is no longer the package the Store has under review.
 - **Resubmitted as 1.1.1** (student cancelled the 1.1.0 review and uploaded `dist/prism-extension-1.1.1.zip`,
   2026-11-17). Public policy now says "Applies to … 1.1.1". 1.0.2 stays live until approval.
+
+---
+
+# 2026-11-23 — P5 the pilot: started (prep)
+
+- Student said "let's start the pilot". Lead prep: `docs/pipeline/PILOT-DAY.md` (the day's run order;
+  it supersedes only the *mechanics* of PILOT-GUIDE — launcher, `data\pilot\`, content-based naming,
+  983 tests — and defers to the guide on everything said, watched and recorded) and
+  `docs/pipeline/pilot-packet.html` (printable per-piloter packet: consent §2 to keep, run order,
+  scripts 5.1–5.4, rules 5.5, sheets 6.1–6.3, probes 7.2–7.5, debrief §9 — all extracted verbatim from
+  PILOT-GUIDE.md and CONSENT.md by a script, so nothing was retyped).
+- Gate on 2026-11-23: `npm run verify` 983/983 · replay 200/0 diverged · privacy clean · launcher
+  tests 45/45.
+- Division of labour: the student runs the bench check and the sessions; after each, "piloter n done"
+  → lead runs §8.1 (`replay --audit`) and §8.2 (dead band / guide onset / copy confusion) on
+  `data\pilot\P-0n_final.json` and records them; lead writes §10. Threshold rulings are the student's.
