@@ -1,14 +1,15 @@
-# PRISM pilot: the run order for the day (2026-11-23)
+# PRISM pilot: the run order for the day
 
 `docs/protocol/PILOT-GUIDE.md` is still the authority for **what** to say, watch and record. This page
-replaces only its **mechanics**, which the one-command launcher (`npm run session:pilot`, W-T35) has
-made simpler since the guide was written. Where the two differ, this page wins on mechanics and the
-guide wins on everything else.
+replaces only its **mechanics**. Where the two differ, this page wins on mechanics and the guide wins
+on everything else.
 
-**Print:** open `docs/pipeline/pilot-packet.html` in Chrome → choose the piloter → **Print**. Each
-piloter gets 1 consent page (theirs to keep, no signature, nothing to fill in) and about 12 operator
-pages: run order, scripts, sheets 6.1–6.3, the probes and the debrief. All of it is copied verbatim
-from the guide and `CONSENT.md`.
+**The pilot console does the paperwork.** `npm run pilot` opens the session Chrome with the testbed in
+the first tab and the **Pilot console** in the second. The console walks you through guide §5 in
+order. Every script, announcement, probe and debrief question it shows is extracted word for word
+from the guide and `CONSENT.md` at start-up, and it refuses to start if one cannot be read. Nothing
+needs printing except, optionally, the consent copy the piloter keeps (a button on the console's
+first screen).
 
 ## What you need
 
@@ -17,49 +18,109 @@ from the guide and `CONSENT.md`.
 - **A mouse and the laptop's trackpad**, both working. Sessions run on the mouse; the trackpad is
   used in one 5-minute probe afterwards.
 - The laptop on mains power, **Do not disturb on**, other apps closed.
-- The printed packet and a pen.
+
+## The day
+
+1. **Bench check, before anyone arrives (5 min): `npm run pilot:bench`.** You play the piloter. Tick
+   consent on the testbed; then a card at the top of the page tells you each move:
+   - condition D: press, down, hold still, move right, release;
+   - condition C, then A: press, down, hold still for 10 s, release.
+
+   The console checks the guide's §3 step 5 list itself:
+   - the guide blooms at the press point with two plates;
+   - Scroll to bottom goes and Close tab reads *release now*;
+   - SIMULATED Close tab, and the tab stays;
+   - nothing is drawn in C or A;
+   - export works, zero console errors, nothing off the machine.
+
+   **PASS →** press *Delete the bench export*, then *Close Chrome*. **FAIL → run no piloter; tell Claude.**
+2. **Each piloter (75 min): `npm run pilot`.** It takes the next free number (1, 2, 3, 4 → the four
+   block orders). Follow the console from top to bottom:
+
+   | Step | What you do | What the console does |
+   |---|---|---|
+   | Setup | Tick the checklist; print their consent copy if you like | Picks the slot; shows the block order |
+   | Consent | Say the one line; they read on screen, then tick and press Start session themselves | Enters the participant index; checks P-0n, the ordering index and the block order |
+   | Script | Read §5.1 aloud (timer on the right, ≤ 5:00); demonstrate | Times it |
+   | Blocks 1–4 | Read the §5.2 announcement; press **Start practice (4)**; after practice press **Start logged block (24)** in the testbed panel; say the §5.3 / §5.4 lines when the questionnaires appear | Selects the condition and 4 practice trials; exports after every rating set; names, checks and audits each file; comes back by itself |
+   | Final | — | §8.1 completeness on `P-0n_final.json` |
+   | Trackpad probe | Hand them the trackpad; read out each card | Sets condition D; shows the 8 strokes one at a time; scores each (first time / retry / never) |
+   | Two-token probe | Back to the mouse | Hold-still plates, Close tab, New tab, then C from memory; records pauses and *release now* |
+   | Debrief | Ask the 7 questions in order; type their words | Saves as you type |
+   | Review | After they leave: fill what only you saw | Shows §8.2, the press tally, per-block counts, timing |
+
+   **Save the record and close Chrome** writes these to `data\pilot\`:
+   - `P-0n.pilot-record.json` and `.md`;
+   - `P-0n_network.har`, which replaces the F12 HAR, for every piloter;
+   - `PILOT-SUMMARY.md`.
+
+   The terminal then prints the summary.
+3. **After each piloter:** tell Claude **"piloter n done"**. Claude reads the record and checks it.
+4. **After the last piloter:** Claude writes the §10 summary from `PILOT-SUMMARY.md` and the records.
+   **The threshold ruling is the student's, and it comes after the evidence.** If it changes code,
+   every pilot session is void and the pilot re-runs.
+
+**Withdrawal.** *Stop / withdraw* (top right) shows the guide's one neutral question. *Delete
+everything* removes every `P-0n` file in `data\pilot\` and closes Chrome.
+
+## What the console watches, and what it leaves to you
+
+It raises a red **Stop** for every §12 rule a browser can see:
+- any console error;
+- any request off the machine;
+- a real tab opening, or the testbed tab closing;
+- a real download;
+- a page reload;
+- the guide recorded in A or C;
+- an incomplete record;
+- a block in the wrong condition;
+- the participant ID or ordering index not filling in.
+
+It flags a guide-on block with no guide onset for you to judge. It never shows accuracy or dead-band
+numbers while the piloter can see the screen.
+
+**Yours to watch, as before:**
+- the guide following the pointer, or plates not pruning, during the session;
+- a trial that won't advance;
+- everything a person says or does.
+
+The console's press counter sees every right-press, trials and reading alike, so the §6.2 tally is
+filled in. Your job there is what they said and where they looked.
 
 ## What changed from the guide
 
 | Guide says | Now |
 |---|---|
-| §3 steps 1, 3, 6: start the server, open the testbed, fresh Chrome profile | `npm run session:pilot` does all three, maximised (the F-13 fix) |
-| §3 step 2: expect `pass 567` | Expect **983** tests. Claude ran it on 2026-11-23: 983/983, replay 200/0, privacy clean |
-| §3 step 5: the bench check, with index 16 | Same checks, but launched with `npm run session:smoke` so the files go to `data\smoke\` |
-| §5 steps 8 and 13: rename exports to `PILOT-n_…` and move them to `pilot-exports\` | Just press **Export session JSON**. On closing Chrome, the launcher names the files `P-0n_after-block-k.json` / `P-0n_final.json` in **`data\pilot\`**, checks them, and logs them |
-| §5 step 17: discard the profile, relaunch | Close the Chrome window (the launcher deletes the profile); run `npm run session:pilot` again for the next piloter |
-| §5.5 withdrawal: delete `PILOT-n_*.json` | Delete **`data\pilot\P-0n_*.json`** (and, for piloter 1, `PILOT-1_network.har`) while they watch |
-| §8 checks after each piloter | Tell Claude **"piloter n done"**. Claude runs §8.1 and §8.2 on `data\pilot\P-0n_final.json` and records the numbers |
+| §3 steps 1, 3, 6: start the server, open the testbed, fresh Chrome profile | `npm run pilot` does all three, maximised (F-13) |
+| §3 step 2: expect `pass 567` | 999 tests on 2026-11-23 (983 + the console's 16) |
+| §3 step 4 and §8.3: DevTools Network capture, piloter 1 | Recorded through Chrome's debugging pipe for every piloter: `P-0n_network.har` (request list, no bodies) |
+| §3 step 5: the bench check by eye | `npm run pilot:bench`, scored by the console; files to `data\smoke\` |
+| §5 steps 4, 6, 8, 13: enter the index, select the condition, set practice, export and rename | Done by the console; files named by content in `data\pilot\` |
+| §6–§9 paper sheets | The console's fields, saved as you type, written to `P-0n.pilot-record.md` |
+| §8.1, §8.2 in a terminal | Run by the console on every export; shown in Review and the record |
+| §5.5 withdrawal: delete `PILOT-n_*.json` | *Stop / withdraw* deletes every `P-0n` file while they watch |
 
-Pilot files can't mix with study files: the pilot writes to `data\pilot\`, the study to
-`data\study\`, and `data\` is never committed.
+## If the console is not wanted
 
-## The day
+`npm run session:pilot` is the plain launcher. It opens the same clean Chrome on the testbed and files
+the exports when Chrome closes. `docs/pipeline/pilot-packet.html` is the printed packet for that way
+of running it.
 
-1. **Bench check, before anyone arrives (15 min).** `npm run session:smoke`. Tick consent, Start
-   session, **participant index 16**, **ordering index 4**, condition **D**. Then:
-   - Right-press on body text, move about 60 px **down**, then **hold still**. After about a quarter
-     of a second the guide appears **at the press point**, with two plates: *release now — Scroll to
-     bottom* and *R — Close tab*.
-   - Still holding, move **right**. *Scroll to bottom* disappears; *Close tab* becomes *release now*.
-   - Release. The SIMULATED banner appears and **the tab does not close**.
-   - Condition **C**, then **A**: press, move down, hold still for 10 s. **Nothing may be drawn.**
-   - F12 → Console: **zero errors**.
-
-   Any failure → **stop and tell Claude; run no piloter.** Otherwise close the Chrome window and
-   delete the files the terminal lists in `data\smoke\`.
-2. **Each piloter (75 min):** follow the packet's *run order* page. Use index **1** for the first
-   piloter, **2** for the second, and so on (that gives each a different block order).
-   **Piloter 1 only:** open F12 → Network → *Preserve log* before consent, and save the HAR at the end.
-3. **After each piloter:** close Chrome, read the terminal summary, and tell Claude "piloter n done".
-   If the summary reports a failure, stop before the next person.
-4. **After the last piloter:** Claude writes the §10 summary (the four questions Q-A to Q-D, the
-   two-token strokes, timing, completeness, defects). **The threshold ruling is the student's, and it
-   comes after the evidence.** If it changes code, every pilot session is void and the pilot re-runs.
+Before the day you can prove the console works with **`npm run pilot:selftest`** (about 3 minutes, a
+visible Chrome). A synthetic piloter runs all 4 blocks, both probes and the debrief, in a throwaway
+folder that is deleted afterwards. Nothing is written to `data\`.
 
 ## Stop rules (guide §12, unchanged)
 
-The guide appears in A or C · it never appears in B or D after clear pauses · plates don't prune ·
-the guide follows the pointer · a real tab closes or opens or a real file downloads · any console
-error · any non-localhost network request · the audit reports an incomplete record · a trial can't
-be advanced past. **Never adjust a step to make it pass.**
+**Stop the pilot if any of these happens:**
+- the guide appears in A or C;
+- the guide never appears in B or D after clear pauses;
+- plates don't prune;
+- the guide follows the pointer;
+- a real tab closes or opens, or a real file downloads;
+- any console error;
+- any non-localhost network request;
+- the audit reports an incomplete record;
+- a trial can't be advanced past.
+
+**Never adjust a step to make it pass.**

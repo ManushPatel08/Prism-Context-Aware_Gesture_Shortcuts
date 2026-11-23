@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Pilot console</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="console.css" />
+    <script type="module" src="console.js"></script>
+  </head>
+  <body>
+    <header class="topbar" id="topbar">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 18 L12 6 L20 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M12 6 L12 14 L18 14" fill="none" stroke="var(--hue)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span class="brand-name">PRISM pilot</span>
+        <span class="brand-scope" id="scope">starting…</span>
+      </div>
+      <div class="top-facts" id="facts"></div>
+      <div class="top-actions">
+        <button type="button" class="btn secondary" id="show-testbed">Show the testbed</button>
+        <button type="button" class="btn quiet" id="withdraw-open" hidden>Stop / withdraw</button>
+      </div>
+    </header>
+    <div class="strip" id="strip" aria-label="Session time"></div>
+    <div class="layout">
+      <nav class="steps" aria-label="Session steps">
+        <ol id="steps"></ol>
+        <details class="rules" id="rules">
+          <summary>Standing rules (§5.5)</summary>
+          <ul id="rules-list"></ul>
+        </details>
+      </nav>
+      <main class="main" id="main" tabindex="-1">
+        <section id="alerts" class="alerts" aria-live="assertive"></section>
+        <section id="withdraw" class="panel withdraw" hidden>
+          <h2>Withdraw this piloter</h2>
+          <p class="say">Ask once, neutrally: <q>Would you like me to delete your session now? Either answer is fine.</q> No clear answer counts as yes.</p>
+          <p>Deleting removes every file of <b id="withdraw-tag"></b> in the data folder while they watch, then closes Chrome.</p>
+          <div class="actions">
+            <button type="button" class="btn danger" id="withdraw-yes">Delete everything for this piloter</button>
+            <button type="button" class="btn secondary" id="withdraw-no">Keep it and carry on</button>
+          </div>
+        </section>
+        <div id="view"></div>
+      </main>
+      <aside class="live" id="live" aria-label="Testbed, live"></aside>
+    </div>
+    <p class="toast" id="toast" role="status" hidden></p>
+    <div class="print-only" id="print" aria-hidden="true"></div>
+  </body>
+</html>

@@ -678,7 +678,7 @@ function delay(ms) {
  * @param {(line: string) => void} say output
  * @returns {Promise<{ startedByUs: boolean, stop: () => void }>}
  */
-async function ensureServer(url, say) {
+export async function ensureServer(url, say) {
   if (await probe(url)) {
     say(`server       already answering at ${url} (left running at the end)`);
     return { startedByUs: false, stop: () => {} };
@@ -724,7 +724,7 @@ async function ensureServer(url, say) {
  * @param {string} dir the folder
  * @returns {Promise<{ name: string, mtimeMs: number }[]>}
  */
-async function listFiles(dir) {
+export async function listFiles(dir) {
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -794,6 +794,89 @@ export async function applyRenames(dir, renames, stamp) {
     }
   }
   return { done, failed };
+}
+
+/**
+ * After Chrome has closed: sweep stray exports out of Downloads, name every new
+ * export by its content (§9.1, §10.2), validate each, and append the session
+ * line to `data/session-log.csv`. Shared by `runSession` and the pilot console
+ * (`tools/pilot/console.mjs`), which also writes files of its own into the data
+ * folder; `isSessionFile` keeps those out of the export handling.
+ *
+ * @param {object} options
+ * @param {string} options.phase one of `SESSION_PHASES`
+ * @param {string} options.dataRoot the `data/` folder
+ * @param {string} options.dataDir the phase's data folder
+ * @param {number} options.launchedAt launch time, epoch ms
+ * @param {string[]} options.before names in the data folder before launch
+ * @param {string | null} options.downloadsDir the sweep's source folder
+ * @param {(name: string) => boolean} [options.isSessionFile] which new files are
+ *   the session's exports (default: every new file)
+ * @returns {Promise<object>} the files, renames, validations and log path
+ */
+export async function finalizeSession(options) {
+  const {
+    phase,
+    dataRoot,
+    dataDir,
+    launchedAt,
+    before,
+    downloadsDir,
+    isSessionFile = () => true,
+  } = options;
+
+  // New files in the data folder, then the fallback sweep of Downloads.
+  const swept = [];
+  if (downloadsDir !== null && downloadsDir !== undefined) {
+    const stray = selectSweepFiles(await listFiles(downloadsDir), launchedAt);
+    for (const name of stray) {
+      const taken = (await listFiles(dataDir)).map((entry) => entry.name);
+      const target = uniqueFileName(name, taken);
+      await moveExclusive(join(downloadsDir, name), join(dataDir, target));
+      swept.push({ from: name, to: target });
+    }
+  }
+  const listing = await listFiles(dataDir);
+  const fresh = selectNewFiles(listing, launchedAt, before).filter((name) => isSessionFile(name));
+  const incomplete = fresh.filter((name) => name.toLowerCase().endsWith('.crdownload'));
+  const saved = fresh.filter((name) => !incomplete.includes(name));
+
+  // Name every new export by its content (§9.1, §10.2).
+  const mtimes = new Map(listing.map((entry) => [entry.name, entry.mtimeMs]));
+  const exportFacts = [];
+  const notRenamed = [];
+  for (const name of saved.filter((entry) => entry.toLowerCase().endsWith('.json'))) {
+    const facts = readExportFacts(await readFile(join(dataDir, name), 'utf8'));
+    if (facts.ok) exportFacts.push({ name, mtimeMs: mtimes.get(name) ?? 0, ...facts });
+    else notRenamed.push({ name, reason: 'does not parse as a testbed export' });
+  }
+  const plan = planRenames(exportFacts, listing.map((entry) => entry.name));
+  notRenamed.push(...plan.skipped);
+  const applied = await applyRenames(dataDir, plan.renames, launchedAt);
+  notRenamed.push(...applied.failed);
+  const renamedTo = new Map(applied.done.map((move) => [move.from, move.to]));
+  const files = saved.map((name) => renamedTo.get(name) ?? name).sort((a, b) => a.localeCompare(b));
+
+  const validations = [];
+  for (const name of files.filter((entry) => entry.toLowerCase().endsWith('.json'))) {
+    const text = await readFile(join(dataDir, name), 'utf8');
+    validations.push(validateExport(text, name));
+  }
+
+  const logPath = join(dataRoot, SESSION_LOG_NAME);
+  const line = sessionLogLine({ at: new Date(), phase, files, renames: applied.done });
+  const header = existsSync(logPath) ? '' : `${SESSION_LOG_HEADER}\n`;
+  await appendFile(logPath, `${header}${line}\n`, 'utf8');
+
+  return {
+    files,
+    swept,
+    incomplete,
+    renames: applied.done,
+    notRenamed,
+    validations,
+    logPath,
+  };
 }
 
 /**
@@ -887,61 +970,8 @@ export async function runSession(options) {
     await exit;
     say('Chrome closed; checking the files.');
 
-    // New files in the data folder, then the fallback sweep of Downloads.
-    const swept = [];
-    if (downloadsDir !== null) {
-      const stray = selectSweepFiles(await listFiles(downloadsDir), launchedAt);
-      for (const name of stray) {
-        const taken = (await listFiles(dataDir)).map((entry) => entry.name);
-        const target = uniqueFileName(name, taken);
-        await moveExclusive(join(downloadsDir, name), join(dataDir, target));
-        swept.push({ from: name, to: target });
-      }
-    }
-    const listing = await listFiles(dataDir);
-    const fresh = selectNewFiles(listing, launchedAt, before);
-    const incomplete = fresh.filter((name) => name.toLowerCase().endsWith('.crdownload'));
-    const saved = fresh.filter((name) => !incomplete.includes(name));
-
-    // Name every new export by its content (§9.1, §10.2).
-    const mtimes = new Map(listing.map((entry) => [entry.name, entry.mtimeMs]));
-    const exportFacts = [];
-    const notRenamed = [];
-    for (const name of saved.filter((entry) => entry.toLowerCase().endsWith('.json'))) {
-      const facts = readExportFacts(await readFile(join(dataDir, name), 'utf8'));
-      if (facts.ok) exportFacts.push({ name, mtimeMs: mtimes.get(name) ?? 0, ...facts });
-      else notRenamed.push({ name, reason: 'does not parse as a testbed export' });
-    }
-    const plan = planRenames(exportFacts, listing.map((entry) => entry.name));
-    notRenamed.push(...plan.skipped);
-    const applied = await applyRenames(dataDir, plan.renames, launchedAt);
-    notRenamed.push(...applied.failed);
-    const renamedTo = new Map(applied.done.map((move) => [move.from, move.to]));
-    const files = saved.map((name) => renamedTo.get(name) ?? name).sort((a, b) => a.localeCompare(b));
-
-    const validations = [];
-    for (const name of files.filter((entry) => entry.toLowerCase().endsWith('.json'))) {
-      const text = await readFile(join(dataDir, name), 'utf8');
-      validations.push(validateExport(text, name));
-    }
-
-    const logPath = join(dataRoot, SESSION_LOG_NAME);
-    const line = sessionLogLine({ at: new Date(), phase, files, renames: applied.done });
-    const header = existsSync(logPath) ? '' : `${SESSION_LOG_HEADER}\n`;
-    await appendFile(logPath, `${header}${line}\n`, 'utf8');
-
-    return {
-      phase,
-      dataDir,
-      files,
-      swept,
-      incomplete,
-      renames: applied.done,
-      notRenamed,
-      validations,
-      logPath,
-      profileDir,
-    };
+    const checked = await finalizeSession({ phase, dataRoot, dataDir, launchedAt, before, downloadsDir });
+    return { phase, dataDir, ...checked, profileDir };
   } finally {
     process.off('SIGINT', onInterrupt);
     server.stop();

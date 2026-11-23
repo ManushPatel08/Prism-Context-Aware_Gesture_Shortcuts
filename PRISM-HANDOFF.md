@@ -1173,3 +1173,25 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
 - Division of labour: the student runs the bench check and the sessions; after each, "piloter n done"
   → lead runs §8.1 (`replay --audit`) and §8.2 (dead band / guide onset / copy confusion) on
   `data\pilot\P-0n_final.json` and records them; lead writes §10. Threshold rulings are the student's.
+
+## Later the same day — the pilot console (replaces the paper packet)
+
+- Student asked for "the website … it automatically selects everything and record the results and ask
+  questions. Like a full workflow". Built `tools/pilot/` (Node built-ins only, no dependency):
+  `console.mjs` (orchestrator + 127.0.0.1 page server with a per-run token), `observer.js` (isolated-world
+  page observer, listens only), `content.mjs` (scripts/questions extracted verbatim from PILOT-GUIDE.md and
+  CONSENT.md; refuses to start if one is missing), `analysis.mjs` (§8.1/§8.2, press tally with the engine's
+  own 10/34 px thresholds, probe scoring), `forms.mjs` (the human-only questions), `record.mjs` (per-piloter
+  Markdown + `PILOT-SUMMARY.md` under §10's eight headings, no recommendations), `ui/` (the console page,
+  achromatic-ledger style, system fonts, no off-machine request), `selftest.mjs`.
+- Scripts: `npm run pilot` (next free slot 1–4) · `npm run pilot:bench` · `npm run pilot:selftest`.
+- `tools/session/launch.mjs`: post-exit filing split out as `finalizeSession()` (+ `isSessionFile` filter)
+  and `listFiles`/`ensureServer` exported; behaviour unchanged, 45/45. `src/` untouched.
+- Verified 2026-11-23: `npm run verify` 999/999 (16 new in `tests/pilot-console.test.js`), privacy audit
+  clean, `pilot:selftest` PASS (112 records, 5 questionnaires, INCOMPLETE 0, 26 guide onsets, 4 dead-band
+  presses seen, trackpad 8/8, two-token scored, record + HAR + summary written, 0 stop rules) and
+  `pilot:selftest --bench` PASS. Found and fixed on the way: the Copy… family all announce "Copied" (read
+  by start context), a "no command" trial is the string `none`, the testbed's own tab was briefly flagged
+  as a new tab.
+- `docs/pipeline/PILOT-DAY.md` rewritten around the console; `pilot-packet.html` kept as the fallback with
+  `npm run session:pilot`. After each piloter: "piloter n done" → lead reads `P-0n.pilot-record.json`.

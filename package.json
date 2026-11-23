@@ -18,7 +18,10 @@
     "session:pilot": "node tools/session/launch.mjs pilot",
     "session:study": "node tools/session/launch.mjs study",
     "session:smoke": "node tools/session/launch.mjs smoke",
-    "e2e:sites": "node tools/e2e/live-sites.mjs"
+    "e2e:sites": "node tools/e2e/live-sites.mjs",
+    "pilot": "node tools/pilot/console.mjs",
+    "pilot:bench": "node tools/pilot/console.mjs --bench",
+    "pilot:selftest": "node tools/pilot/selftest.mjs"
   },
   "dependencies": {}
 }
