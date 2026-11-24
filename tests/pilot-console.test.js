@@ -28,6 +28,7 @@ import {
   formatGuideCounts,
   guideCounts,
   isOffMachine,
+  isUnstartedRecord,
   nextPiloter,
   planFor,
   probeVerdict,
@@ -205,6 +206,11 @@ test('analysis: slots, files of a piloter, and the network rule', () => {
     'P-01_network.har',
   ]);
   assert.deepEqual(planFor(1), { orderingIndex: 1, order: ['A', 'B', 'D', 'C'] });
+  // A run that closed before consent leaves a record that holds nothing; its slot stays free.
+  assert.equal(isUnstartedRecord({ times: { consent: { started: 1, finished: null } }, exports: [] }), true);
+  assert.equal(isUnstartedRecord({ times: { consent: { started: 1, finished: 2 } }, exports: [] }), false);
+  assert.equal(isUnstartedRecord({ times: { consent: { started: 1, finished: null } }, exports: [{ file: 'x' }] }), false);
+  assert.equal(isUnstartedRecord(null), false);
   assert.equal(isOffMachine('http://localhost:8080/src/testbed/index.html'), false);
   assert.equal(isOffMachine('http://127.0.0.1:5000/x'), false);
   assert.equal(isOffMachine('blob:http://localhost:8080/abc'), false);

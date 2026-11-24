@@ -468,6 +468,19 @@ export function slotUsed(names, slot) {
 }
 
 /**
+ * A pilot record from a run that closed before consent: it holds nothing, so
+ * its slot is still free (the next run of that slot replaces it).
+ * @param {object | null} record a parsed `P-0n.pilot-record.json`
+ * @returns {boolean}
+ */
+export function isUnstartedRecord(record) {
+  if (record === null || typeof record !== 'object') return false;
+  const consented = Number.isFinite(record.times?.consent?.finished);
+  const exported = Array.isArray(record.exports) && record.exports.length > 0;
+  return !consented && !exported;
+}
+
+/**
  * `P-01` for 1.
  * @param {number} index 1–16
  * @returns {string}

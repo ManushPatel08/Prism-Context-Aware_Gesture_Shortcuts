@@ -93,15 +93,15 @@ import {
   formatGuideCounts,
   guideCounts,
   isOffMachine,
+  isUnstartedRecord,
   minutes,
-  nextPiloter,
+  PILOT_SLOTS,
   participantTag,
   pausedAfterFirstDirection,
   planFor,
   pressRan,
   probeVerdict,
   sawReleaseNow,
-  slotUsed,
   splitBlocks,
   tallyByBlock,
   tallyPresses,
@@ -297,17 +297,23 @@ export class PilotConsole {
     if (this.mode === 'bench') {
       this.index = BENCH_INDEX;
     } else if (this.forcedPiloter !== null) {
-      if (slotUsed(names, this.forcedPiloter)) {
+      if (!(await this.slotIsFree(names, this.forcedPiloter))) {
         throw new Error(
-          `${participantTag(this.forcedPiloter)} already has files in ${this.dataDir}. ` +
+          `${participantTag(this.forcedPiloter)} already has a session in ${this.dataDir}. ` +
             'Pick another piloter number, or remove those files first.',
         );
       }
       this.index = this.forcedPiloter;
     } else {
-      this.index = nextPiloter(names);
+      this.index = null;
+      for (const slot of PILOT_SLOTS) {
+        if (await this.slotIsFree(names, slot)) {
+          this.index = slot;
+          break;
+        }
+      }
       if (this.index === null) {
-        throw new Error(`all four pilot slots (P-01 to P-04) already have files in ${this.dataDir}.`);
+        throw new Error(`all four pilot slots (P-01 to P-04) already have sessions in ${this.dataDir}.`);
       }
     }
     this.tag = participantTag(this.index);
@@ -349,6 +355,22 @@ export class PilotConsole {
     }, POLL_MS);
     this.say(`console      ${this.consoleUrl.replace(/#.*/, '')} (second tab)`);
     this.say('Everything happens in the Chrome window. Close it only from the console\'s Finish button.');
+  }
+
+  /**
+   * A slot is free when it has no files, or only the record of a run that
+   * closed before consent (which this run then replaces).
+   */
+  async slotIsFree(names, slot) {
+    const mine = filesOf(names, slot);
+    if (mine.length === 0) return true;
+    const { json } = recordNames(participantTag(slot));
+    if (!mine.every(isConsoleFile) || !mine.includes(json)) return false;
+    try {
+      return isUnstartedRecord(JSON.parse(await readFile(join(this.dataDir, json), 'utf8')));
+    } catch {
+      return false;
+    }
   }
 
   async launchChrome(chrome) {
@@ -1692,6 +1714,8 @@ export class PilotConsole {
 
   async saveRecord(options = {}) {
     if (this.mode === 'bench' || this.withdrawn) return null;
+    // A run that closes before consent has nothing to keep, and must not take the slot.
+    if (!this.times.consentDone) return null;
     const names = recordNames(this.tag);
     const record = this.buildRecord();
     await writeFile(join(this.dataDir, names.json), `${JSON.stringify(record, null, 2)}\n`, 'utf8');
@@ -1713,7 +1737,9 @@ export class PilotConsole {
     const records = [];
     for (const name of names) {
       try {
-        records.push(JSON.parse(await readFile(join(this.dataDir, name), 'utf8')));
+        const record = JSON.parse(await readFile(join(this.dataDir, name), 'utf8'));
+        // A run that closed before consent is not a piloter.
+        if (!isUnstartedRecord(record)) records.push(record);
       } catch {
         // A half-written record is skipped, not fatal.
       }
