@@ -29,6 +29,26 @@ export const TOKEN_PX = DEFAULT_TOKEN_THRESHOLD_PX;
 /** What a complete pilot session holds (PILOT-GUIDE §8.1). */
 export const COMPLETE_SESSION = Object.freeze({ trialRecords: 112, questionnaires: 5, blocks: 4 });
 
+/** One block's records: 4 practice trials and 24 logged ones. */
+export const TRIALS_PER_BLOCK = COMPLETE_SESSION.trialRecords / COMPLETE_SESSION.blocks;
+
+/**
+ * What the final export should hold when some blocks were skipped. The testbed
+ * asks its final questionnaire (SUS) only after four completed blocks, so a
+ * session with a skipped block ends on its last block's ratings and has no SUS.
+ * `extraTrials` are records the skipped blocks left behind (practice run
+ * before the skip), which the file keeps.
+ * @param {{ ran: number, extraTrials?: number }} shape
+ * @returns {{ trialRecords: number, questionnaires: number, blocks: number }}
+ */
+export function expectedSession({ ran, extraTrials = 0 }) {
+  return {
+    trialRecords: ran * TRIALS_PER_BLOCK + extraTrials,
+    questionnaires: ran + (ran === COMPLETE_SESSION.blocks ? 1 : 0),
+    blocks: ran,
+  };
+}
+
 /** The pilot's slots: piloters 1–4 use participant indices 1–4 (guide §2 rule 6). */
 export const PILOT_SLOTS = Object.freeze([1, 2, 3, 4]);
 
@@ -245,6 +265,7 @@ export function blockFindings(block) {
  * @param {string} origin its file name
  * @param {object} [options]
  * @param {boolean} [options.final] hold it to the complete-session numbers
+ * @param {object} [options.expected] `expectedSession()` when blocks were skipped
  * @returns {{ ok: boolean, audit: object, problems: string[], lines: string[] }}
  */
 export function completeness(parsed, origin, options = {}) {
@@ -254,11 +275,13 @@ export function completeness(parsed, origin, options = {}) {
   if (audit.fieldDrift) problems.push('the record fields differ from the testbed schema');
   if (audit.consentAffirmed !== true) problems.push('consent is not recorded as affirmed');
   if (options.final) {
-    if (audit.trialCount !== COMPLETE_SESSION.trialRecords) {
-      problems.push(`${audit.trialCount} trial records (a complete session has ${COMPLETE_SESSION.trialRecords})`);
+    const expected = options.expected ?? COMPLETE_SESSION;
+    const shape = options.expected ? `a session of ${expected.blocks} blocks has` : 'a complete session has';
+    if (audit.trialCount !== expected.trialRecords) {
+      problems.push(`${audit.trialCount} trial records (${shape} ${expected.trialRecords})`);
     }
-    if (audit.questionnaireCount !== COMPLETE_SESSION.questionnaires) {
-      problems.push(`${audit.questionnaireCount} questionnaires (a complete session has ${COMPLETE_SESSION.questionnaires})`);
+    if (audit.questionnaireCount !== expected.questionnaires) {
+      problems.push(`${audit.questionnaireCount} questionnaires (${shape} ${expected.questionnaires})`);
     }
     if (audit.trialCount > 0 && audit.conditionalEmpty >= audit.trialCount) {
       problems.push(`guideOnsetAt null on ${audit.conditionalEmpty} of ${audit.trialCount} — the guide was never recorded`);

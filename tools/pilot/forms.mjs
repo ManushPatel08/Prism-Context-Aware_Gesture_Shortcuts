@@ -94,25 +94,26 @@ export const TWO_TOKEN_FIELDS = Object.freeze([
   { key: 'twotoken.said', label: 'What they said about the corner / second direction', type: 'long' },
 ]);
 
-/** Setup — the one thing the console cannot detect is which device is in use. */
+/** The one thing the console cannot detect is which device is in use. */
 export const SETUP_FIELDS = Object.freeze([
   { key: 'setup.device', label: 'Device used for the session', type: 'choice', options: ['MOUSE', 'trackpad'], hint: 'Guide §7.2: normally MOUSE' },
 ]);
 
-/** The setup checklist (guide §1 and PILOT-DAY). Ticks, not data. */
-export const SETUP_CHECKLIST = Object.freeze([
-  'A mouse is plugged in and works; the trackpad works too',
-  'The laptop is on mains power',
-  'Do not disturb is on; other apps are closed',
-  'The piloter has never seen PRISM and will never be a study participant',
-]);
+/**
+ * A guide-off block the operator skipped (student's ruling, 2026-11-24): why.
+ * @param {number} k 1–4
+ * @returns {Field[]}
+ */
+export function skipFields(k) {
+  return [{ key: `b${k}.skipWhy`, label: 'Why you skipped it: what you saw', type: 'long' }];
+}
 
 /** Every human field, for the record writer. */
 export function allFields() {
   return [
     ...SETUP_FIELDS,
     ...SESSION_FIELDS,
-    ...[1, 2, 3, 4].flatMap((k) => blockFields(k)),
+    ...[1, 2, 3, 4].flatMap((k) => [...blockFields(k), ...skipFields(k)]),
     ...DEAD_BAND_FIELDS,
     ...SIMULATION_FIELDS,
     ...TRACKPAD_FIELDS,
@@ -128,6 +129,5 @@ export function allFields() {
  */
 export function isKnownKey(key) {
   if (/^debrief\.[1-7]$/.test(key)) return true;
-  if (/^checklist\.[0-9]$/.test(key)) return true;
   return allFields().some((field) => field.key === key);
 }

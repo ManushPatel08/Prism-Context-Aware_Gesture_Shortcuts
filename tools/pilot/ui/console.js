@@ -6,12 +6,12 @@
 import {
   DEAD_BAND_FIELDS,
   SESSION_FIELDS,
-  SETUP_CHECKLIST,
   SETUP_FIELDS,
   SIMULATION_FIELDS,
   TRACKPAD_FIELDS,
   TWO_TOKEN_FIELDS,
   blockFields,
+  skipFields,
 } from './forms.mjs';
 
 const token = new URLSearchParams(location.hash.slice(1)).get('k') ?? '';
@@ -20,6 +20,8 @@ let content = null;
 let state = null;
 let clockOffset = 0;
 let lastKey = '';
+// The block whose "skip it?" question is open (asked on this page only).
+let askSkip = null;
 const pendingNotes = new Map();
 const noteTimers = new Map();
 
@@ -54,6 +56,10 @@ const mmss = (ms) => {
 };
 const condLabel = (id) => content?.conditions?.[id]?.replace(/^[A-D]\s+/, '') ?? id;
 const guideOn = (id) => id === 'B' || id === 'D';
+const skipped = (block) => block.status === 'skipped';
+const nextToRun = (k) => state.blocks.find((block) => block.k > k && !skipped(block)) ?? null;
+// The testbed counts only the blocks it completed, so after a skip its number runs behind.
+const testbedNumber = (block) => 1 + state.blocks.filter((other) => other.k < block.k && other.status === 'done').length;
 
 async function api(path, body) {
   const response = await fetch(path, {
@@ -143,7 +149,6 @@ function blockHints(block) {
 function stepList() {
   if (state.mode === 'bench') {
     return [
-      { id: 'setup', label: 'Before you start' },
       { id: 'consent', label: 'Consent (you tick it)' },
       { id: 'bench', label: 'The three checks' },
       { id: 'done', label: 'Result' },
@@ -153,14 +158,12 @@ function stepList() {
     id: 'block',
     k: block.k,
     label: `Block ${block.k} · ${block.condition}`,
-    sub: condLabel(block.condition),
+    sub: skipped(block) ? 'skipped' : condLabel(block.condition),
   }));
   return [
-    { id: 'setup', label: 'Setup' },
     { id: 'consent', label: 'Consent' },
-    { id: 'script', label: 'Script and demo' },
     ...blocks,
-    { id: 'final', label: 'Final questionnaire' },
+    { id: 'final', label: state.blocksToRun === 4 ? 'Final questionnaire' : 'Blocks finished' },
     { id: 'trackpad', label: 'Trackpad probe' },
     { id: 'twotoken', label: 'Two-token probe' },
     { id: 'debrief', label: 'Debrief' },
@@ -174,6 +177,7 @@ function stepState(item) {
   const mine = order.indexOf(item.id);
   if (item.id === 'block') {
     const block = state.blocks[item.k - 1];
+    if (skipped(block)) return 'skipped';
     if (state.step === 'block' && state.current === item.k) return 'now';
     if (block.status === 'done') return 'done';
     return at > mine ? 'done' : '';
@@ -195,11 +199,12 @@ function segments() {
   const t = state.times;
   const b = state.blocks;
   if (state.mode === 'bench') return [];
+  const run = b.filter((block) => !skipped(block));
   const list = [
     { id: 'consent', label: 'Consent', target: 1.5, from: t.consentShown ?? t.consentStart, to: t.consentDone },
-    { id: 'script', label: 'Script', target: 5, from: t.scriptStart, to: t.scriptEnd ?? b[0].practiceAt },
-    ...b.map((block) => ({ id: `block${block.k}`, label: `Block ${block.k}`, target: 6.2, from: block.practiceAt, to: block.ratingsAt ?? block.savedAt })),
-    { id: 'final', label: 'Final', target: 2.5, from: b[3].ratingsAt, to: t.finalSaved },
+    ...run.map((block) => ({ id: `block${block.k}`, label: `Block ${block.k}`, target: 6.2, from: block.practiceAt, to: block.ratingsAt ?? block.savedAt })),
+    // The SUS comes only after four blocks; with a skip there is no final questionnaire.
+    ...(run.length === 4 ? [{ id: 'final', label: 'Final', target: 2.5, from: run[3].ratingsAt, to: t.finalSaved }] : []),
     { id: 'probes', label: 'Probes', target: 12, from: t.trackpadStart, to: t.twotokenEnd },
     { id: 'debrief', label: 'Debrief', target: 8, from: t.debriefStart, to: t.debriefEnd },
   ];
@@ -231,7 +236,10 @@ function renderTop() {
   const healthy = h.offMachine.length === 0 && h.consoleErrorCount === 0 && h.unexpectedTabs.length === 0 && h.unexpectedDownloads.length === 0 && h.testbedOpen;
   const start = state.times.consentShown ?? state.times.consentStart;
   const facts = [];
-  if (state.mode === 'pilot') facts.push(`<span class="fact">Order <b>${state.plan.order.join(' ')}</b></span>`);
+  if (state.mode === 'pilot') {
+    const order = state.blocks.map((block) => (skipped(block) ? `<s title="skipped">${block.condition}</s>` : block.condition)).join(' ');
+    facts.push(`<span class="fact">Order <b>${order}</b></span>`);
+  }
   facts.push(`<span class="fact">Session <b>${start ? mmss(now() - start) : '—'}</b></span>`);
   facts.push(`<span class="fact"><span class="dot ${healthy ? '' : 'bad'}"></span>${healthy ? 'Stop rules clear' : '<b>Stop rule tripped</b>'}</span>`);
   facts.push(`<span class="fact">Requests <b>${h.requests}</b> · off machine <b>${h.offMachine.length}</b></span>`);
@@ -269,13 +277,6 @@ function renderLive() {
   } else {
     parts.push('<section class="panel"><h2>Testbed now</h2><p class="muted">Loading the testbed…</p></section>');
   }
-  if (state.step === 'script') {
-    const start = state.times.scriptStart;
-    const end = state.times.scriptEnd;
-    const ms = start ? (end ?? now()) - start : 0;
-    parts.push(`<section class="panel"><h2>Script timer</h2><p class="timer ${ms > 300000 ? 'over' : ''}">${mmss(ms)} <span class="muted" style="font-size:14px;font-weight:400">of 5:00</span></p>
-      <div class="actions" style="margin-top:6px">${!start || end ? '<button type="button" class="btn secondary" data-act="script-start">Start the timer</button>' : '<button type="button" class="btn secondary" data-act="script-stop">Stop</button>'}</div></section>`);
-  }
   const checks = [
     ['Requests off the machine', h.offMachine.length],
     ['Console errors', h.consoleErrorCount],
@@ -297,61 +298,38 @@ function renderLive() {
 
 // --- the steps -------------------------------------------------------------------
 
-function viewSetup() {
-  if (state.mode === 'bench') {
-    return `<div class="panel"><div class="head"><h1>Bench check — before anyone arrives</h1>
-      <p class="lede">You play the piloter, as P-16 in condition D, then C, then A. The console checks what the guide asks you to check in §3 step 5 and says pass or fail. Its files go to <code>data\\smoke</code>.</p></div>
-      <ol class="next"><li>Press the button below. The testbed comes to the front with its consent box.</li><li>Tick it and press <b>Start session</b> yourself.</li><li>A card at the top of the testbed tells you each move. Follow it.</li></ol>
-      <div class="actions"><button type="button" class="btn primary big" data-act="setup-done" data-then="consent-open">Show the consent box</button></div></div>`;
-  }
-  const order = state.plan.order
-    .map((id, i) => `<span class="cond"><b>${i + 1}</b>${id} · ${e(condLabel(id))}</span>`)
+function orderChips(currentK = null) {
+  return state.blocks
+    .map((block) => {
+      const tone = skipped(block) ? 'skipped' : block.k === currentK ? 'now' : block.status === 'done' ? 'done' : '';
+      return `<span class="cond ${tone}" ${skipped(block) ? 'title="skipped"' : ''}><b>${block.k}</b>${block.condition}${currentK === null ? ` · ${e(condLabel(block.condition))}` : ''}</span>`;
+    })
     .join('');
-  const ticks = SETUP_CHECKLIST.map(
-    (item, i) => `<li><label><input type="checkbox" data-key="checklist.${i}" ${noteValue(`checklist.${i}`) === true ? 'checked' : ''}><span>${e(item)}</span></label></li>`,
-  ).join('');
-  const gate = state.gate;
-  const gateLine = !gate
-    ? '<span class="muted">Optional; Claude ran it this morning. Takes about a minute.</span>'
-    : gate.running
-      ? '<span class="pill now">Running npm run verify…</span>'
-      : gate.ok
-        ? `<span class="pill ok">Gate passed — ${gate.pass} tests, 0 failed</span>`
-        : `<span class="pill bad">Gate failed — exit ${gate.code}, ${Number.isFinite(gate.fail) ? gate.fail : '?'} failed</span>`;
-  const vp = state.snapshot?.viewport;
-  return `<div class="panel"><div class="head"><h1>Piloter ${state.index} — ${e(state.tag)}</h1>
-      <p class="lede">Participant index <b>${state.index}</b> and ordering index <b>${state.plan.orderingIndex}</b> go in by themselves after consent. The blocks run in this order:</p>
-      <div class="order">${order}</div></div>
-      <h2>Before they sit down</h2><ul class="checklist">${ticks}</ul>
-      <div style="margin-top:18px">${fieldsHtml(SETUP_FIELDS)}</div>
-      <h3>Machine</h3><dl class="kv"><dt>Browser</dt><dd>${e(state.health.browser ?? '—')}</dd><dt>Testbed window</dt><dd>${vp ? `${vp.innerWidth} × ${vp.innerHeight}` : '—'}</dd><dt>Network log</dt><dd>On for every piloter, saved as <code>${e(state.tag)}_network.har</code> (replaces the F12 HAR)</dd></dl>
-      <div class="actions" style="align-items:center"><button type="button" class="btn secondary" data-act="run-gate" ${gate?.running ? 'disabled' : ''}>Run the test gate</button>${gateLine}</div>
-      <div class="actions"><button type="button" class="btn secondary" data-print="consent">Print their consent copy</button><span class="muted" style="align-self:center">CONSENT.md: §2 is theirs to read and keep; nothing to sign.</span></div>
-      <div class="actions"><button type="button" class="btn primary big" data-act="setup-done">The piloter is seated — consent</button></div></div>`;
 }
 
 function viewConsent() {
   if (state.mode === 'bench') {
-    return `<div class="panel"><h1>Tick the consent box on the testbed</h1><p class="lede">Then press <b>Start session</b>. The console enters P-16, ordering 4 and condition D, and starts the first check.</p>
-      <div class="actions"><button type="button" class="btn primary" data-act="consent-open">Show the testbed</button></div></div>`;
+    const done = Boolean(state.times.consentDone);
+    return `<div class="panel"><div class="head"><h1>Bench check — before anyone arrives</h1>
+      <p class="lede">You play the piloter, as P-16 in condition D, then C, then A. The console checks what the guide asks you to check in §3 step 5 and says pass or fail. Its files go to <code>data\\smoke</code>.</p></div>
+      <ol class="next"><li>Press the button below. The testbed comes to the front with its consent box.</li><li>Tick it and press <b>Start session</b> yourself.</li><li>A card at the top of the testbed tells you each move. Follow it.</li></ol>
+      <div class="actions"><button type="button" class="btn primary big" data-act="consent-open" ${done ? 'disabled' : ''}>Show the consent box</button></div></div>`;
   }
   const done = Boolean(state.times.consentDone);
-  return `<div class="panel"><div class="head"><h1>Consent</h1>
+  const started = state.blocks.some((block) => block.practiceAt !== null || block.loggedAt !== null);
+  const offSkipped = state.blocks.filter((block) => !guideOn(block.condition)).every(skipped);
+  const skipChoice = started
+    ? ''
+    : `<div class="skip-box"><ul class="checklist"><li><label><input type="checkbox" data-skip-up-front ${offSkipped ? 'checked' : ''}><span><b>Skip both guide-off blocks (A and C) for this piloter.</b> Only B and D run. The testbed asks its final questionnaire only after four blocks, so there will be none.</span></label></li></ul>
+        <p class="note" style="margin:10px 0 0">Or leave it, and decide when you reach each one: a guide-off block can be skipped before it starts or after its four practice trials.</p></div>`;
+  return `<div class="panel"><div class="head"><h1>Piloter ${state.index} — ${e(state.tag)}</h1>
+      <p class="lede">The participant index (${state.index}) and the ordering index (${state.plan.orderingIndex}) go in by themselves once they have agreed. The blocks run in this order:</p>
+      <div class="order">${orderChips()}</div>${skipChoice}</div>
+      <h2>Consent</h2>
       <p class="say">Say only: <q>Please read this and confirm if you agree; the session can't start otherwise.</q></p>
-      <p class="note">Let them read the text below at their own pace. They tick the box and press <b>Start session</b> on the testbed themselves — never do it for them. The participant index goes in as soon as they have.</p></div>
-      <div class="actions" style="margin:0 0 18px"><button type="button" class="btn primary big" data-act="consent-open" ${done ? 'disabled' : ''}>${done ? 'Consent recorded' : 'They have read it — show the consent box'}</button></div>
+      <p class="note">Let them read the text below at their own pace. They tick the box and press <b>Start session</b> on the testbed themselves — never do it for them. Block 1 follows straight after: there is no script and no demonstration.</p>
+      <div class="actions" style="margin:0 0 18px"><button type="button" class="btn primary big" data-act="consent-open" ${done ? 'disabled' : ''}>${done ? 'Consent recorded' : 'They have read it — show the consent box'}</button><button type="button" class="btn secondary" data-print="consent">Print their consent copy</button></div>
       <div class="read">${md(content.consentText)}</div></div>`;
-}
-
-function viewScript() {
-  const first = state.blocks[0];
-  return `<div class="panel"><div class="head"><h1>Read this aloud, word for word</h1>
-      <p class="lede">At most five minutes; the timer is on the right. Then demonstrate. Their first block is <b>${first.condition}</b> (${e(condLabel(first.condition))}), which the testbed has already selected.</p></div>
-      <div class="actions" style="margin:0 0 18px">${state.times.scriptStart ? '' : '<button type="button" class="btn secondary" data-act="script-start">Start the 5-minute timer</button>'}</div>
-      <div class="read">${md(content.script)}</div>
-      <h2 style="margin-top:22px">Then demonstrate</h2>
-      <div class="note"><p>${inline(content.demonstration)}</p>${md(content.distanceRule)}</div>
-      <div class="actions"><button type="button" class="btn secondary" data-act="demo">Demonstrate on the testbed</button><button type="button" class="btn primary big" data-act="blocks-begin">Script and demo done — block 1</button></div></div>`;
 }
 
 const BLOCK_STATUS = {
@@ -362,50 +340,94 @@ const BLOCK_STATUS = {
   ratings: ['now', 'Rating questions'],
   'ended-early': ['warn', 'Ended before its last trial'],
   done: ['ok', 'Saved'],
+  skipped: ['neutral', 'Skipped'],
 };
+
+const SKIPPABLE = ['ready', 'practice-done', 'ended-early'];
+
+function skipBoxHtml(block) {
+  if (guideOn(block.condition)) return '';
+  if (!SKIPPABLE.includes(block.status)) {
+    return block.status === 'practice'
+      ? '<p class="note" style="margin-top:16px">Guide off: you can skip this block once the four practice trials are over.</p>'
+      : '';
+  }
+  const next = nextToRun(block.k);
+  const after = next
+    ? `Block ${next.k} (${next.condition}) comes next.`
+    : 'That ends the blocks: the probes come next.';
+  if (askSkip !== block.k) {
+    return `<div class="skip-box"><h3>Guide off: skip this block?</h3>
+      <p class="note">If they can't make anything of the strokes without the guide, you can skip it${block.status === 'practice-done' ? ' now, instead of the 24 logged trials' : ''}. ${e(after)}</p>
+      <div class="actions"><button type="button" class="btn quiet" data-ask-skip="${block.k}">Skip block ${block.k}…</button></div></div>`;
+  }
+  return `<div class="skip-box"><h3>Skip block ${block.k} (${block.condition})?</h3>
+    <p>It runs nothing more, and this can't be undone. ${e(after)} With a block skipped, the testbed asks no final questionnaire: it asks that only after four blocks.</p>
+    ${fieldsHtml(skipFields(block.k))}
+    <div class="actions"><button type="button" class="btn danger" data-act="skip-block" data-k="${block.k}">Yes, skip block ${block.k}</button><button type="button" class="btn secondary" data-ask-skip="">Keep it</button></div></div>`;
+}
 
 function viewBlock() {
   const block = state.blocks[state.current - 1];
   const [tone, words] = BLOCK_STATUS[block.status] ?? ['neutral', block.status];
-  const order = state.blocks
-    .map((b) => `<span class="cond ${b.k === block.k ? 'now' : b.status === 'done' ? 'done' : ''}"><b>${b.k}</b>${b.condition}</span>`)
-    .join('');
+  const order = orderChips(block.k);
+  const next = nextToRun(block.k);
+  const last = next === null;
+  const susFollows = last && state.blocksToRun === 4;
+  const number = testbedNumber(block);
+  const counted = number !== block.k ? ` <span class="muted">(the testbed calls it block ${number})</span>` : '';
+  if (skipped(block)) {
+    return `<div class="panel"><div class="head"><h1>Block ${block.k} of 4 was skipped</h1>
+        <p class="lede">Condition ${block.condition}, guide off.</p><div class="order">${order}</div></div>
+        <div class="actions">${
+          next
+            ? `<button type="button" class="btn primary big" data-act="next-block">Next: block ${next.k} · ${next.condition}</button>`
+            : state.final
+              ? '<button type="button" class="btn primary big" data-goto="final">Continue</button>'
+              : '<span class="muted">Waiting for the last export…</span>'
+        }</div></div>`;
+  }
   if (block.status === 'done') {
-    const last = block.k === 4;
     const audit = block.completeness;
     return `<div class="panel"><div class="head"><h1>Block ${block.k} of 4 is done</h1>
-        <p class="lede">${last ? 'The final questionnaire comes next on the testbed.' : 'Let them rest a moment. Thank them; say nothing about how it went.'}</p><div class="order">${order}</div></div>
+        <p class="lede">${susFollows ? 'The final questionnaire comes next on the testbed.' : last ? 'That was the last block to run. The probes come next.' : 'Let them rest a moment. Thank them; say nothing about how it went.'}</p><div class="order">${order}</div></div>
         <p><span class="pill ok">Saved ${e(block.exportFile ?? '')}</span> ${audit ? `<span class="pill ${audit.ok ? 'ok' : 'bad'}">Audit: ${audit.ok ? '0 incomplete' : audit.problems.join('; ')}</span>` : ''}</p>
         <div class="actions">${
           last
             ? state.final
-              ? '<button type="button" class="btn primary big" data-goto="final">Final questionnaire saved — continue</button>'
+              ? `<button type="button" class="btn primary big" data-goto="final">${susFollows ? 'Final questionnaire saved — continue' : 'Continue'}</button>`
               : '<button type="button" class="btn secondary" data-act="show" data-target="testbed">Show the testbed</button>'
-            : `<button type="button" class="btn primary big" data-act="next-block">Next: block ${block.k + 1} · ${state.blocks[block.k].condition}</button>`
+            : `<button type="button" class="btn primary big" data-act="next-block">Next: block ${next.k} · ${next.condition}</button>`
         }</div>
         <details class="more"><summary>Your notes for block ${block.k} (optional now — you can finish them in Review)</summary>${fieldsHtml(blockFieldsFor(block))}</details></div>`;
   }
   const running = ['practice', 'logged', 'ratings'].includes(block.status);
   const rating = `<q>${inline(content.ratingScript)}</q>`;
-  return `<div class="panel"><div class="head"><h1>Block ${block.k} of 4 — condition ${block.condition}</h1>
+  return `<div class="panel"><div class="head"><h1>Block ${block.k} of 4 — condition ${block.condition}${counted}</h1>
       <p class="lede">${e(condLabel(block.condition))}. <span class="pill ${tone}">${e(words)}</span></p><div class="order">${order}</div></div>
       <h2>Read this aloud</h2><p class="say">${inline(content.announcements[block.condition])}</p>
       <h2>Then</h2><ol class="next">
         <li>Press <b>Start practice (4)</b> below. The testbed comes to the front with the condition and the four practice trials set.</li>
         <li>After the fourth practice trial, press <b>Start logged block (24)</b> in the testbed's panel. Practice ends after 4, however it went.</li>
         <li>When the six rating questions appear, say: ${rating} Do not read the items aloud.</li>
-        ${block.k === 4 ? `<li>When the final questionnaire appears, say: <q>${inline(content.finalScript)}</q></li>` : ''}
-        <li>The console exports the file and comes back by itself${block.k === 4 ? ' once the last questionnaire is saved' : ''}.</li></ol>
+        ${susFollows ? `<li>When the final questionnaire appears, say: <q>${inline(content.finalScript)}</q></li>` : ''}
+        <li>The console exports the file and comes back by itself${susFollows ? ' once the last questionnaire is saved' : ''}.</li></ol>
       <div class="actions"><button type="button" class="btn primary big" data-act="start-practice" ${running ? 'disabled' : ''}>Start practice (4)</button>
         <button type="button" class="btn secondary" data-act="start-logged" ${running ? 'disabled' : ''}>Start logged block (24)</button>
         <button type="button" class="btn quiet" data-act="show" data-target="testbed">Show the testbed</button></div>
-      ${block.status === 'ended-early' ? '<p class="note">The block ended early. Re-run the logged block from its first trial (guide §9.2) with <b>Start logged block (24)</b>; note it under Review → anything you had to intervene in.</p>' : ''}</div>`;
+      ${block.status === 'ended-early' ? '<p class="note">The block ended early. Re-run the logged block from its first trial (guide §9.2) with <b>Start logged block (24)</b>; note it under Review → anything you had to intervene in.</p>' : ''}
+      ${skipBoxHtml(block)}</div>`;
 }
 
 function viewFinal() {
   const f = state.final;
+  const skippedList = state.blocks.filter(skipped);
+  const noSus = skippedList.length > 0
+    ? `<p class="note">${skippedList.map((block) => `Block ${block.k} (${block.condition})`).join(' and ')} skipped, so there was no final questionnaire: the testbed asks it only after four blocks. The last block's export is this session's last record, and §8.1 is held to the ${state.blocksToRun} blocks that ran.</p>`
+    : '';
   return `<div class="panel"><div class="head"><h1>The session part is complete</h1>
       <p class="lede">${f ? `Saved <b>${e(f.file)}</b>.` : 'Waiting for the final export…'} Next, with no block running: the trackpad probe, then the two-token probe.</p></div>
+      ${noSus}
       ${f ? `<p><span class="pill ${f.completeness.ok ? 'ok' : 'bad'}">§8.1 ${f.completeness.ok ? 'complete' : 'not complete'}</span> <span class="muted">${e(f.completeness.lines.join(' · '))}</span></p>` : ''}
       <h2>Now</h2><p class="say">Hand them the trackpad. The testbed shows each stroke in a card at the top; read each one out as it appears.</p>
       <div class="actions"><button type="button" class="btn primary big" data-act="probe-start" data-kind="trackpad">Begin the trackpad probe</button></div></div>`;
@@ -476,13 +498,26 @@ function viewReview() {
   const blocksTable = state.blocks
     .map((block) => {
       const x = block.findings;
+      if (skipped(block)) return `<tr><td>${block.k} · ${block.condition}</td><td colspan="4" class="muted">skipped</td></tr>`;
       return `<tr><td>${block.k} · ${block.condition}</td><td class="num">${x ? `${x.guideOnsets} / ${x.trials}` : '—'}</td><td class="num">${x ? x.noCommand : '—'}</td><td class="num">${x ? `${x.copyWrong.copy} · ${x.copyWrong['copy-link']} · ${x.copyWrong['copy-image']}` : '—'}</td><td class="num">${x ? x.deadBand : '—'}</td></tr>`;
     })
     .join('');
   const byBlock = state.presses.byBlock.map((group) => tallyRow(group.block === null ? 'Between blocks' : `Block ${group.block}`, group.tally)).join('');
   const blockNotes = state.blocks
-    .map((block) => `<h3>Block ${block.k} — ${block.condition} (guide ${guideOn(block.condition) ? 'on' : 'off'})</h3>${fieldsHtml(blockFieldsFor(block), blockHints(block))}`)
+    .map((block) =>
+      skipped(block)
+        ? `<h3>Block ${block.k} — ${block.condition} (guide off) — skipped</h3>${fieldsHtml(skipFields(block.k))}`
+        : `<h3>Block ${block.k} — ${block.condition} (guide ${guideOn(block.condition) ? 'on' : 'off'})</h3>${fieldsHtml(blockFieldsFor(block), blockHints(block))}`,
+    )
     .join('');
+  const gate = state.gate;
+  const gateLine = !gate
+    ? '<span class="muted">Guide §8.4: once, after the last piloter. About a minute.</span>'
+    : gate.running
+      ? '<span class="pill now">Running npm run verify…</span>'
+      : gate.ok
+        ? `<span class="pill ok">Gate passed — ${gate.pass} tests, 0 failed</span>`
+        : `<span class="pill bad">Gate failed — exit ${gate.code}, ${Number.isFinite(gate.fail) ? gate.fail : '?'} failed</span>`;
   return `<div class="panel"><div class="head"><h1>Review — after they have left</h1>
       <p class="lede">The numbers below are the console's; the questions are the parts of sheets 6.1–6.3 and 7.3 only you saw. Everything saves as you type. Then save and close.</p></div>
       <h2>§8.1 completeness and §8.2 counts</h2>
@@ -491,10 +526,12 @@ function viewReview() {
       <table><thead><tr><th></th><th class="num">Presses</th><th class="num">Menu opened</th><th class="num">Nothing · dead band</th><th class="num">Nothing · past 34 px</th><th class="num">Ran a command</th></tr></thead><tbody>${byBlock}${tallyRow('All', state.presses.overall)}</tbody></table>
       <h2 style="margin-top:20px">Per block, from the exports (§6.3, §7.4)</h2>
       <table><thead><tr><th>Block</th><th class="num">Guide onsets</th><th class="num">No command</th><th class="num">Copy… wrong kind (copy · link · image)</th><th class="num">Dead band</th></tr></thead><tbody>${blocksTable}</tbody></table>
-      <h2 style="margin-top:20px">§6.1 Session</h2>${fieldsHtml(SESSION_FIELDS)}
+      <h2 style="margin-top:20px">§6.1 Session</h2>${fieldsHtml([...SETUP_FIELDS, ...SESSION_FIELDS])}
       <h2 style="margin-top:20px">§6.2 The dead band</h2>${fieldsHtml(DEAD_BAND_FIELDS)}
       <h2 style="margin-top:20px">§6.3 Per block</h2>${blockNotes}
       <h2 style="margin-top:20px">§7.3 The simulations</h2>${fieldsHtml(SIMULATION_FIELDS)}
+      <h2 style="margin-top:20px">Test gate</h2>
+      <div class="actions" style="align-items:center;margin-top:0"><button type="button" class="btn secondary" data-act="run-gate" ${gate?.running ? 'disabled' : ''}>Run the test gate</button>${gateLine}</div>
       <div class="actions"><button type="button" class="btn primary big" data-act="finish">Save the record and close Chrome</button></div>
       <p class="note">Writes <code>${e(state.tag)}.pilot-record.json</code>, <code>.md</code>, <code>${e(state.tag)}_network.har</code> and <code>PILOT-SUMMARY.md</code> to <code>data\\pilot</code>, closes Chrome, and prints the summary in the terminal. Then tell Claude <q>piloter ${state.index} done</q>.</p></div>`;
 }
@@ -525,7 +562,7 @@ function viewFinishing() {
   return `<div class="panel"><h1>Saved</h1><p class="lede">${state.files ? `Wrote ${state.files.map((f) => `<code>${e(f)}</code>`).join(', ')}.` : ''} Chrome closes in a moment; the terminal prints the summary.</p></div>`;
 }
 
-const VIEWS = { setup: viewSetup, consent: viewConsent, script: viewScript, block: viewBlock, final: viewFinal, trackpad: viewTrackpad, twotoken: viewTwoToken, debrief: viewDebrief, review: viewReview, bench: viewBench, done: viewDone };
+const VIEWS = { consent: viewConsent, block: viewBlock, final: viewFinal, trackpad: viewTrackpad, twotoken: viewTwoToken, debrief: viewDebrief, review: viewReview, bench: viewBench, done: viewDone };
 
 function viewKey() {
   const block = state.blocks?.[state.current - 1];
@@ -540,9 +577,9 @@ function viewKey() {
     state.gate,
     state.finishing,
     state.withdrawn,
-    state.step === 'setup' ? state.snapshot?.viewport?.innerWidth : null,
+    state.blocks?.map((b) => b.status),
+    askSkip,
     state.step === 'review' ? state.presses.overall.presses : null,
-    Boolean(state.times.scriptStart),
     Boolean(state.times.consentDone),
     state.probeResults.bench?.summary ? 1 : 0,
   ]);
@@ -555,7 +592,7 @@ function renderView(force = false) {
   const activeKey = active?.dataset?.key;
   const caret = active && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
   lastKey = key;
-  $('view').innerHTML = state.finishing ? viewFinishing() : (VIEWS[state.step] ?? viewSetup)();
+  $('view').innerHTML = state.finishing ? viewFinishing() : (VIEWS[state.step] ?? viewConsent)();
   if (activeKey) {
     const again = $('view').querySelector(`[data-key="${CSS.escape(activeKey)}"]:not([type="radio"])`);
     if (again) {
@@ -604,6 +641,11 @@ document.addEventListener('click', async (event) => {
     return act('withdraw', { confirm: true });
   }
   if (target.dataset.dismiss) return act('dismiss', { id: target.dataset.dismiss });
+  if ('askSkip' in target.dataset) {
+    askSkip = target.dataset.askSkip ? Number(target.dataset.askSkip) : null;
+    renderView(true);
+    return;
+  }
   if (target.dataset.print === 'consent') {
     $('print').innerHTML = `<div class="read">${md(content.consentText)}</div>`;
     window.print();
@@ -619,8 +661,15 @@ document.addEventListener('click', async (event) => {
   const extra = {};
   if (target.dataset.kind) extra.kind = target.dataset.kind;
   if (target.dataset.target) extra.target = target.dataset.target;
+  if (type === 'skip-block') {
+    extra.k = Number(target.dataset.k);
+    extra.confirm = true;
+  }
   const ok = await act(type, extra);
-  if (ok && target.dataset.then) await act(target.dataset.then);
+  if (ok && type === 'skip-block') {
+    askSkip = null;
+    renderView(true);
+  }
   target.disabled = false;
 });
 
@@ -631,6 +680,10 @@ document.addEventListener('input', (event) => {
   saveNote(key, value);
 });
 document.addEventListener('change', (event) => {
+  if (event.target.matches?.('[data-skip-up-front]')) {
+    act('skip-guide-off', { on: event.target.checked });
+    return;
+  }
   const key = event.target.dataset?.key;
   if (!key) return;
   if (event.target.type === 'radio') saveNote(key, event.target.value, true);

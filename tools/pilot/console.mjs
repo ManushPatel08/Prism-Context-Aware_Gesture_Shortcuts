@@ -11,8 +11,17 @@
  * testbed in the first tab and this console in the second, and then walks the
  * operator through PILOT-GUIDE §5 in order:
  *
- *   setup → consent → script → blocks 1–4 → final questionnaire →
+ *   consent → blocks 1–4 → final questionnaire →
  *   §7.2 trackpad probe → §7.5 two-token probe → §9 debrief → review → finish
+ *
+ * STUDENT'S RULINGS, 2026-11-24 (docs/pipeline/PILOT-DAY.md). The pilot runs
+ * with no setup screen, no §5.1 familiarisation script and no demonstration:
+ * the piloter gets the consent text and each block's §5.2 announcement, and
+ * nothing else. The guide-off blocks (A, C) stay, and the operator may skip
+ * either of them, before it starts or after its practice. A skipped block
+ * runs nothing more; the testbed asks its final questionnaire (SUS) only after
+ * four completed blocks, so a session with a skip ends on its last block's
+ * ratings, and §8.1 is held to the blocks that ran.
  *
  * WHAT IT DOES BY ITSELF. Picks the next piloter number (1–4) and enters it as
  * the participant index once consent is recorded; checks the participant ID,
@@ -70,6 +79,7 @@ import {
 } from '../session/launch.mjs';
 import {
   COMPLETE_SESSION,
+  GUIDE_ON,
   LABELS,
   PAGE_PLATES,
   PROBE_ATTEMPTS,
@@ -78,6 +88,7 @@ import {
   checkProbePlan,
   classifyTravel,
   completeness,
+  expectedSession,
   filesOf,
   formatGuideCounts,
   guideCounts,
@@ -210,8 +221,16 @@ const STATIC_FILES = Object.freeze({
 });
 
 /** The pilot steps in order. */
-export const PILOT_STEPS = Object.freeze(['setup', 'consent', 'script', 'block', 'final', 'trackpad', 'twotoken', 'debrief', 'review', 'done']);
-export const BENCH_STEPS = Object.freeze(['setup', 'consent', 'bench', 'done']);
+export const PILOT_STEPS = Object.freeze(['consent', 'block', 'final', 'trackpad', 'twotoken', 'debrief', 'review', 'done']);
+export const BENCH_STEPS = Object.freeze(['consent', 'bench', 'done']);
+
+/** The block states a guide-off block may be skipped from (with no block running). */
+export const SKIPPABLE = Object.freeze(['ready', 'practice-done', 'ended-early']);
+
+/** Only a guide-off block may be skipped (student's ruling, 2026-11-24). */
+export function canSkipCondition(condition) {
+  return !GUIDE_ON.includes(condition);
+}
 
 /**
  * One console run: one Chrome, one piloter (or the bench check).
@@ -239,7 +258,7 @@ export class PilotConsole {
 
     this.token = randomBytes(16).toString('hex');
     this.steps = this.mode === 'bench' ? BENCH_STEPS : PILOT_STEPS;
-    this.step = 'setup';
+    this.step = 'consent';
     this.current = 1;
     this.notes = {};
     this.times = {};
@@ -303,6 +322,8 @@ export class PilotConsole {
       ratingsAt: null,
       savedAt: null,
       doneAt: null,
+      skippedAt: null,
+      skippedAfter: null,
       exportFile: null,
       completeness: null,
       findings: null,
@@ -321,6 +342,7 @@ export class PilotConsole {
     this.before = names;
     this.launchedAt = Date.now();
     this.times.launch = this.launchedAt;
+    this.times.consentStart = this.launchedAt;
     await this.launchChrome(chrome);
     this.pollTimer = setInterval(() => {
       this.tick().catch((error) => this.note('warn', 'poll', `could not read the testbed: ${error.message}`));
@@ -478,7 +500,7 @@ export class PilotConsole {
   publicState() {
     const s = this.snapshot;
     const now = Date.now();
-    const pressAll = tallyPresses(this.presses.filter((press) => !press.tag));
+    const trialPresses = this.trialPresses();
     return {
       mode: this.mode,
       phase: this.phase,
@@ -524,7 +546,8 @@ export class PilotConsole {
       alerts: this.alerts,
       exports: this.exports.map(({ file, at, rtlx, sus }) => ({ file, at, rtlx, sus })),
       final: this.final,
-      presses: { overall: pressAll, byBlock: tallyByBlock(this.presses.filter((press) => !press.tag)) },
+      presses: { overall: tallyPresses(trialPresses), byBlock: tallyByBlock(trialPresses) },
+      blocksToRun: this.runBlocks().length,
       probe: this.probe ? this.publicProbe() : null,
       probeResults: this.probeResults,
       notes: this.notes,
@@ -568,29 +591,9 @@ export class PilotConsole {
         this.enterStep(input.step);
         return;
       }
-      case 'setup-done':
-        this.times.setupDone = Date.now();
-        this.enterStep('consent');
-        return;
       case 'consent-open':
         this.times.consentShown ??= Date.now();
         await this.activate('testbed');
-        return;
-      case 'script-start':
-        this.times.scriptStart = Date.now();
-        this.times.scriptEnd = null;
-        return;
-      case 'script-stop':
-        this.times.scriptEnd = Date.now();
-        return;
-      case 'demo':
-        this.times.demoAt ??= Date.now();
-        if (this.times.scriptStart && !this.times.scriptEnd) this.times.scriptEnd = Date.now();
-        await this.activate('testbed');
-        return;
-      case 'blocks-begin':
-        if (this.times.scriptStart && !this.times.scriptEnd) this.times.scriptEnd = Date.now();
-        this.enterStep('block');
         return;
       case 'start-practice':
         await this.startPractice();
@@ -598,10 +601,20 @@ export class PilotConsole {
       case 'start-logged':
         await this.startLogged();
         return;
-      case 'next-block':
-        if (this.blocks[this.current - 1].status !== 'done') throw new Error('this block is not finished yet');
-        if (this.current < 4) this.current += 1;
+      case 'next-block': {
+        const status = this.blocks[this.current - 1].status;
+        if (status !== 'done' && status !== 'skipped') throw new Error('this block is not finished yet');
+        const next = this.nextRunnable(this.current);
+        if (next) this.current = next.k;
         this.scheduleSave();
+        return;
+      }
+      case 'skip-block':
+        if (input.confirm !== true) throw new Error('skipping a block needs confirm: true');
+        await this.skipBlock(Number(input.k));
+        return;
+      case 'skip-guide-off':
+        this.skipGuideOffUpFront(input.on === true);
         return;
       case 'export-now':
         await this.requestExport(null);
@@ -647,6 +660,131 @@ export class PilotConsole {
       this.times.reviewStart ??= now;
     }
     this.scheduleSave();
+  }
+
+  // --- the block plan, with skips -------------------------------------------------------
+
+  /** The blocks that will run: every block not skipped. */
+  runBlocks() {
+    return this.blocks.filter((block) => block.status !== 'skipped');
+  }
+
+  /** The next block after block k that will run, or null. */
+  nextRunnable(k) {
+    return this.blocks.find((block) => block.k > k && block.status !== 'skipped') ?? null;
+  }
+
+  /** No block after this one will run. */
+  isLastToRun(block) {
+    return this.nextRunnable(block.k) === null;
+  }
+
+  /**
+   * The testbed's own number for a block. It counts only the blocks it
+   * completed, so after a skip its "block n of 4" runs behind the console's k.
+   */
+  ordinalOf(block) {
+    return 1 + this.blocks.filter((other) => other.k < block.k && other.status === 'done').length;
+  }
+
+  /** The block the testbed's RTLX count n belongs to: the n-th block that ran. */
+  blockByOrdinal(n) {
+    return this.runBlocks()[n - 1] ?? null;
+  }
+
+  /** Every non-probe press, numbered by the console's block (each condition runs once). */
+  trialPresses() {
+    return this.presses
+      .filter((press) => !press.tag)
+      .map((press) => {
+        if (!Number.isInteger(press.block)) return press;
+        const block = this.blocks.find((candidate) => candidate.condition === press.condition);
+        return block ? { ...press, block: block.k } : press;
+      });
+  }
+
+  /**
+   * Skip one guide-off block (student's ruling, 2026-11-24): before it starts,
+   * after its practice, or after it ended early. It runs nothing more.
+   * @param {number} k 1–4
+   */
+  async skipBlock(k) {
+    if (this.mode !== 'pilot') throw new Error('only a pilot session skips blocks');
+    const block = this.blocks[k - 1];
+    if (!block) throw new Error(`no block ${k}`);
+    if (!canSkipCondition(block.condition)) throw new Error(`block ${k} is guide on (${block.condition}); only guide-off blocks can be skipped`);
+    if (block.status === 'skipped') return;
+    if (k < this.current) throw new Error(`block ${k} is already behind you`);
+    if (k === this.current) {
+      if (this.snapshot?.block?.block !== null && this.snapshot?.block?.block !== undefined) {
+        throw new Error('a block is running on the testbed; let it end (practice is only 4 trials), then skip');
+      }
+      if (this.snapshot?.questionnaireOpen) throw new Error('the rating questions are open on the testbed');
+      if (!SKIPPABLE.includes(block.status)) throw new Error(`block ${k} cannot be skipped now (${block.status})`);
+    } else if (block.status !== 'ready') {
+      throw new Error(`block ${k} has already started`);
+    }
+    block.skippedAfter = block.status;
+    block.status = 'skipped';
+    block.skippedAt = Date.now();
+    this.say(`skipped      block ${k} (${block.condition}, guide off)${block.skippedAfter === 'ready' ? '' : ` after ${block.skippedAfter}`}`);
+    const current = this.blocks[this.current - 1];
+    if (current.status === 'skipped') {
+      const next = this.nextRunnable(this.current);
+      if (next) this.current = next.k;
+    }
+    await this.closeBlocksIfOver();
+    this.scheduleSave();
+  }
+
+  /**
+   * Skip (or un-skip) both guide-off blocks before any block has started —
+   * the up-front choice on the consent screen.
+   * @param {boolean} on
+   */
+  skipGuideOffUpFront(on) {
+    if (this.mode !== 'pilot') throw new Error('only a pilot session skips blocks');
+    if (this.blocks.some((block) => block.practiceAt !== null || block.loggedAt !== null)) {
+      throw new Error('a block has already started; skip the remaining guide-off blocks one at a time');
+    }
+    for (const block of this.blocks) {
+      if (!canSkipCondition(block.condition)) continue;
+      if (on && block.status === 'ready') {
+        block.status = 'skipped';
+        block.skippedAfter = 'ready';
+        block.skippedAt = Date.now();
+      } else if (!on && block.status === 'skipped') {
+        block.status = 'ready';
+        block.skippedAfter = null;
+        block.skippedAt = null;
+      }
+    }
+    this.current = this.blocks.find((block) => block.status !== 'skipped')?.k ?? 1;
+    this.scheduleSave();
+  }
+
+  /**
+   * When every block that will run is done, the session part is over. With a
+   * skip there is no SUS, so the latest export is the session's last record.
+   */
+  async closeBlocksIfOver() {
+    const left = this.runBlocks().filter((block) => block.status !== 'done');
+    if (left.length > 0 || this.runBlocks().length === COMPLETE_SESSION.blocks) return;
+    const latest = this.lastExport;
+    if (latest && this.trialCount() > (latest.parsed.trials ?? []).length) {
+      // Trials ran after the last export (the skipped block's practice): export
+      // once more, so the session's last file holds every record.
+      await this.requestExport(null);
+      for (let wait = 0; wait < 60 && this.lastExport === latest; wait += 1) await delay(250);
+      if (this.lastExport === latest) {
+        this.note('warn', 'skip-export', 'The export after the skip has not landed. Press Export session JSON in the panel.');
+      }
+    }
+    if (!this.final && this.lastExport) this.analyseFinal(this.lastExport.parsed, this.lastExport.entry);
+    if (this.final && this.step === 'block' && !this.snapshot?.questionnaireOpen) {
+      this.enterStep('final');
+      await this.activate('console');
+    }
   }
 
   // --- the page ----------------------------------------------------------------------
@@ -834,6 +972,23 @@ export class PilotConsole {
     return match ? Number(match[1]) : 0;
   }
 
+  /** The trial records the testbed would export now ("60 trials · 2 questionnaire records …"). */
+  trialCount() {
+    const match = /(\d+) trials?\b/.exec(this.snapshot?.exportCounts ?? '');
+    return match ? Number(match[1]) : 0;
+  }
+
+  /** A file the console has recorded was renamed: follow it everywhere. */
+  renameReferences(from, to) {
+    for (const entry of this.exports) if (entry.file === from) entry.file = to;
+    for (const block of this.blocks) if (block.exportFile === from) block.exportFile = to;
+    if (this.lastExport?.entry.file === from) this.lastExport.entry.file = to;
+    if (this.final?.file === from) {
+      this.final.file = to;
+      this.final.countLines = formatGuideCounts(to, this.final.counts);
+    }
+  }
+
   async requestExport(count) {
     this.requestedExport = { count, at: Date.now() };
     try {
@@ -868,8 +1023,20 @@ export class PilotConsole {
     }
     const base = exportBaseName(facts) ?? `${this.tag}_unnamed`;
     const names = new Set((await listFiles(this.dataDir)).map((entry) => entry.name.toLowerCase()));
-    let target = `${base}.json`;
-    for (let n = 1; names.has(target.toLowerCase()); n += 1) target = `${base}_dup${n}.json`;
+    const target = `${base}.json`;
+    if (names.has(target.toLowerCase())) {
+      // The launcher's rule (planRenames): the newest export of a name takes the
+      // plain name and older ones step down to _dup1, _dup2 … — so its rename at
+      // wrap-up finds them in place and the record's file names stay true.
+      let top = 1;
+      while (names.has(`${base}_dup${top}.json`.toLowerCase())) top += 1;
+      for (let i = top; i >= 1; i -= 1) {
+        const older = i === 1 ? target : `${base}_dup${i - 1}.json`;
+        const moved = `${base}_dup${i}.json`;
+        await rename(join(this.dataDir, older), join(this.dataDir, moved));
+        this.renameReferences(older, moved);
+      }
+    }
     await rename(from, join(this.dataDir, target));
     this.downloads.delete(guid);
     const parsed = parseSessionExport(text.replace(/^﻿/, ''));
@@ -888,21 +1055,14 @@ export class PilotConsole {
       return;
     }
     if (entry.sus > 0) {
-      const check = completeness(parsed, entry.file, { final: true });
-      const counts = guideCounts(parsed);
-      const findings = logged.map((block) => blockFindings(block));
-      this.final = { file: entry.file, completeness: check, counts, countLines: formatGuideCounts(entry.file, counts), findings };
-      this.times.finalSaved = entry.at;
-      for (const problem of check.problems) this.note('stop', `final-${problem}`, `Final export: ${problem}`);
-      findings.forEach((found, i) => {
-        if (this.blocks[i]) this.blocks[i].findings = found;
-        for (const defect of found.defects) this.note('stop', `defect-${i}-${defect}`, `Block ${i + 1}: ${defect}`);
-      });
+      this.analyseFinal(parsed, entry);
       return;
     }
-    const k = entry.rtlx;
-    const block = this.blocks[k - 1];
+    this.lastExport = { parsed, entry };
+    // The RTLX count is the testbed's block number, which skips skipped blocks.
+    const block = this.blockByOrdinal(entry.rtlx);
     if (!block) return;
+    const k = block.k;
     block.exportFile = entry.file;
     block.savedAt = entry.at;
     block.completeness = completeness(parsed, entry.file);
@@ -914,6 +1074,48 @@ export class PilotConsole {
     for (const problem of block.completeness.problems) this.note('stop', `audit-${k}-${problem}`, `Block ${k} export: ${problem}`);
     for (const defect of block.findings?.defects ?? []) this.note('stop', `defect-${k}-${defect}`, `Block ${k}: ${defect}`);
     for (const warning of block.findings?.warnings ?? []) this.note('warn', `warn-${k}-${warning}`, `Block ${k}: ${warning}`);
+    // With a block skipped there is no SUS: the last block's export is the final one.
+    const skipped = this.blocks.length - this.runBlocks().length;
+    if (skipped > 0 && this.isLastToRun(block)) this.analyseFinal(parsed, entry);
+  }
+
+  /**
+   * §8.1 and §8.2 on the session's last export: the `_final` file after the SUS,
+   * or, when a block was skipped, the last block's export (held to the blocks
+   * that ran).
+   */
+  analyseFinal(parsed, entry) {
+    const skipped = this.blocks.filter((block) => block.status === 'skipped');
+    const ran = this.runBlocks().length;
+    const options = { final: true };
+    if (skipped.length > 0) {
+      const gone = new Set(skipped.map((block) => block.condition));
+      const extraTrials = (parsed.trials ?? []).filter((trial) => gone.has(trial.condition)).length;
+      options.expected = expectedSession({ ran, extraTrials });
+    }
+    const check = completeness(parsed, entry.file, options);
+    const counts = guideCounts(parsed);
+    const runs = splitBlocks(parsed.trials).filter((run) => run.phase === 'test');
+    const findings = runs.map((run) => blockFindings(run));
+    this.final = {
+      file: entry.file,
+      completeness: check,
+      counts,
+      countLines: formatGuideCounts(entry.file, counts),
+      findings,
+      blocksRun: ran,
+      skipped: skipped.map((block) => ({ k: block.k, condition: block.condition })),
+      noSus: entry.sus === 0,
+    };
+    this.times.finalSaved = entry.at;
+    for (const problem of check.problems) this.note('stop', `final-${problem}`, `Final export: ${problem}`);
+    // Each condition runs once, so a logged run belongs to the block of its condition.
+    runs.forEach((run, i) => {
+      const block = this.blocks.find((candidate) => candidate.condition === run.condition);
+      if (block && block.status !== 'skipped') block.findings = findings[i];
+      const label = block ? `Block ${block.k}` : `Logged run ${i + 1}`;
+      for (const defect of findings[i].defects) this.note('stop', `defect-${block?.k ?? `r${i}`}-${defect}`, `${label}: ${defect}`);
+    });
   }
 
   // --- the poll -------------------------------------------------------------------------
@@ -976,8 +1178,9 @@ export class PilotConsole {
       if (this.mode === 'bench') {
         this.enterStep('bench');
         await this.startProbe('bench');
-      } else if (this.step === 'setup' || this.step === 'consent') {
-        this.enterStep('script');
+      } else if (this.step === 'consent') {
+        // No script and no demonstration (student's ruling, 2026-11-24): block 1 is next.
+        this.enterStep('block');
         await this.activate('console');
       }
       return;
@@ -1002,15 +1205,22 @@ export class PilotConsole {
     const s = this.snapshot;
     let block = this.blocks[this.current - 1];
     const running = s.block;
-    if (running.block !== null && running.block > block.k && block.status === 'done') {
-      this.current = Math.min(running.block, 4);
-      block = this.blocks[this.current - 1];
+    if (running.block !== null && (block.status === 'done' || block.status === 'skipped')) {
+      // The operator started the next block from the testbed's panel.
+      const next = this.nextRunnable(block.k);
+      if (next && running.block === this.ordinalOf(next)) {
+        this.current = next.k;
+        block = next;
+      }
     }
+    if (block.status === 'skipped') return;
+    const ordinal = this.ordinalOf(block);
+    const last = this.isLastToRun(block);
     const now = Date.now();
-    if (running.block === block.k && running.phase === 'practice') {
+    if (running.block === ordinal && running.phase === 'practice') {
       block.practiceAt ??= now;
       block.status = 'practice';
-    } else if (running.block === block.k && running.phase === 'test') {
+    } else if (running.block === ordinal && running.phase === 'test') {
       block.loggedAt ??= now;
       if (block.status !== 'logged') block.loggedRuns = (block.loggedRuns ?? 0) + 1;
       block.status = 'logged';
@@ -1028,26 +1238,34 @@ export class PilotConsole {
         }
       }
     }
-    if (block.status === 'ratings' && (s.questionnaireStored || this.questionnaireCount() >= block.k)) block.ratingsAt ??= now;
-    if (block.k === 4 && this.final && block.status !== 'done') {
+    if (block.status === 'ratings' && (s.questionnaireStored || this.questionnaireCount() >= ordinal)) block.ratingsAt ??= now;
+    if (last && this.final && block.status !== 'done' && block.status !== 'ready') {
       block.status = 'done';
       block.ratingsAt ??= now;
       block.doneAt = now;
     }
     const watching = this.step === 'block';
+    // After the fourth block's ratings the SUS follows at once, so that block is
+    // done while a questionnaire is still open; any other block waits for it to close.
+    const susFollows = last && this.runBlocks().length === COMPLETE_SESSION.blocks;
     if (block.status === 'ratings' && block.exportFile) {
-      if (block.k < 4 && !s.questionnaireOpen) {
+      if (susFollows) {
         block.status = 'done';
         block.doneAt = now;
-        if (watching) await this.activate('console');
-      } else if (block.k === 4) {
+      } else if (!s.questionnaireOpen) {
         block.status = 'done';
         block.doneAt = now;
+        if (watching && !last) await this.activate('console');
       }
     }
-    if (watching && block.k === 4 && block.status === 'done' && this.final && !s.questionnaireOpen) {
-      this.enterStep('final');
-      await this.activate('console');
+    if (watching && last && block.status === 'done' && !s.questionnaireOpen) {
+      if (this.final) {
+        this.enterStep('final');
+        await this.activate('console');
+      } else {
+        // The blocks after this one were skipped after its export landed.
+        await this.closeBlocksIfOver();
+      }
     }
     if (block.status !== this.lastBlockStatus) {
       this.lastBlockStatus = block.status;
@@ -1061,6 +1279,7 @@ export class PilotConsole {
     if (s.block.block !== null) throw new Error('a block is already running');
     const block = this.blocks[this.current - 1];
     if (block.status === 'done') throw new Error(`block ${block.k} is finished — press Next block first`);
+    if (block.status === 'skipped') throw new Error(`block ${block.k} was skipped`);
     if (s.condition !== block.condition) await this.act('selectCondition', block.condition);
     await this.act('setPractice', 4);
     await this.act('click', 'start-practice');
@@ -1090,6 +1309,7 @@ export class PilotConsole {
     if (s.block.block !== null) throw new Error('a block is already running');
     const block = this.blocks[this.current - 1];
     if (block.status === 'done') throw new Error(`block ${block.k} is finished — press Next block first`);
+    if (block.status === 'skipped') throw new Error(`block ${block.k} was skipped`);
     if (s.condition !== block.condition) await this.act('selectCondition', block.condition);
     await this.act('click', 'start-block');
     await this.expectRunning('test');
@@ -1395,18 +1615,22 @@ export class PilotConsole {
   }
 
   buildRecord() {
-    const trialPresses = this.presses.filter((press) => !press.tag);
+    const trialPresses = this.trialPresses();
     const t = this.times;
     const blockTimes = this.blocks.map((block) => ({
       k: block.k,
       condition: block.condition,
+      skipped: block.status === 'skipped',
       started: block.practiceAt,
-      finished: block.ratingsAt ?? block.savedAt,
-      minutes: minutes(block.practiceAt, block.ratingsAt ?? block.savedAt),
+      finished: block.status === 'skipped' ? block.skippedAt : (block.ratingsAt ?? block.savedAt),
+      minutes: minutes(block.practiceAt, block.status === 'skipped' ? block.skippedAt : (block.ratingsAt ?? block.savedAt)),
     }));
     return {
       schema: 'prism-pilot-record',
-      version: 1,
+      version: 2,
+      // Student's rulings, 2026-11-24: no setup, no §5.1 script, no demonstration;
+      // guide-off blocks may be skipped.
+      protocol: { familiarisation: 'none (no script, no demonstration)', skippable: ['A', 'C'] },
       participant: this.tag,
       participantIndex: this.index,
       orderingIndex: this.plan.orderingIndex,
@@ -1418,7 +1642,6 @@ export class PilotConsole {
       identityOnScreen: this.identity ?? null,
       times: {
         consent: { started: t.consentShown ?? t.consentStart ?? null, finished: t.consentDone ?? null, minutes: minutes(t.consentShown ?? t.consentStart, t.consentDone) },
-        script: { started: t.scriptStart ?? null, finished: t.scriptEnd ?? null, minutes: minutes(t.scriptStart, t.scriptEnd) },
         blocks: blockTimes,
         sessionMinutes: minutes(t.consentShown ?? t.consentStart, t.finalSaved),
         probes: { trackpad: minutes(t.trackpadStart, t.trackpadEnd), twotoken: minutes(t.twotokenStart, t.twotokenEnd) },
@@ -1427,11 +1650,24 @@ export class PilotConsole {
       },
       exports: this.exports.map(({ file, at }) => ({ file, at })),
       final: this.final
-        ? { file: this.final.file, completeness: { ok: this.final.completeness.ok, lines: this.final.completeness.lines, problems: this.final.completeness.problems }, counts: this.final.counts, countLines: this.final.countLines }
+        ? {
+            file: this.final.file,
+            completeness: { ok: this.final.completeness.ok, lines: this.final.completeness.lines, problems: this.final.completeness.problems },
+            counts: this.final.counts,
+            countLines: this.final.countLines,
+            blocksRun: this.final.blocksRun,
+            skipped: this.final.skipped,
+            noSus: this.final.noSus,
+          }
         : null,
+      skipped: this.blocks
+        .filter((block) => block.status === 'skipped')
+        .map((block) => ({ k: block.k, condition: block.condition, after: block.skippedAfter, at: block.skippedAt })),
       blocks: this.blocks.map((block) => ({
         k: block.k,
         condition: block.condition,
+        status: block.status,
+        skippedAfter: block.skippedAfter,
         exportFile: block.exportFile,
         loggedRuns: block.loggedRuns ?? 0,
         audit: block.completeness ? { ok: block.completeness.ok, lines: block.completeness.lines, problems: block.completeness.problems } : null,
@@ -1569,6 +1805,10 @@ export class PilotConsole {
       return out;
     }
     out.push(`  Pilot record: ${recordNames(this.tag).json}, ${recordNames(this.tag).md}, ${recordNames(this.tag).har}`);
+    const skipped = this.blocks.filter((block) => block.status === 'skipped');
+    if (skipped.length > 0) {
+      out.push(`  Skipped (guide off): ${skipped.map((block) => `block ${block.k} (${block.condition})`).join(', ')} — no final questionnaire (SUS) this session.`);
+    }
     if (this.final) {
       out.push(`  §8.1 ${this.final.completeness.ok ? 'OK' : 'NOT OK'} — ${this.final.completeness.lines.join(' · ')}`);
       for (const line of this.final.countLines) out.push(`  §8.2 ${line}`);

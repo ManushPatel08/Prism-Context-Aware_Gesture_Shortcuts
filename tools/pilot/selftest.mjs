@@ -3,6 +3,8 @@
  * PRISM pilot console — self-test (operator tool, Node built-ins only).
  *
  *   npm run pilot:selftest            a whole synthetic pilot session
+ *   npm run pilot:selftest -- --skip  the same, skipping both guide-off blocks
+ *                                     (A before it starts, C after its practice)
  *   npm run pilot:selftest -- --bench the bench check
  *
  * Runs the real console against the real testbed in a visible Chrome, with a
@@ -25,6 +27,7 @@ import { join } from 'node:path';
 import { PilotConsole } from './console.mjs';
 
 const BENCH = process.argv.includes('--bench');
+const SKIP = process.argv.includes('--skip');
 const KEEP = process.argv.includes('--keep');
 // --hold=DIR pauses on each console screen (for screenshots) until DIR/go-<screen> exists.
 const HOLD = process.argv.find((arg) => arg.startsWith('--hold='))?.slice('--hold='.length) ?? null;
@@ -142,10 +145,14 @@ async function fillQuestionnaire() {
 async function trials(condition, { deadBandFirst = false } = {}) {
   const guide = condition === 'B' || condition === 'D';
   let n = 0;
+  let stuck = 0;
   let firstPress = deadBandFirst;
   for (;;) {
     const snap = (await state()).snapshot;
     if (snap.block.block === null) return n;
+    if (stuck >= 12) {
+      throw new Error(`no trial advanced for 12 strokes in ${condition} (${snap.statusBlock} · ${snap.statusTrial} · panel: ${snap.panelMessage || '—'})`);
+    }
     const before = snap.statusTrial;
     const { x, y } = await pointFor('page');
     if (firstPress) {
@@ -160,8 +167,10 @@ async function trials(condition, { deadBandFirst = false } = {}) {
         return s.statusTrial !== before || s.block.block === null;
       }, 2500);
       n += 1;
+      stuck = 0;
     } catch {
       // A dead-band press may not advance the trial; the next stroke will.
+      stuck += 1;
     }
     await delay(120);
   }
@@ -169,22 +178,34 @@ async function trials(condition, { deadBandFirst = false } = {}) {
 
 async function pilot() {
   await until('the testbed', async () => (await state()).snapshot?.ready === true);
-  await pause('setup');
-  await api('setup-done');
-  await pause('consent');
+  let s = await state();
+  check(s.step === 'consent', `the console opens on consent, with no setup screen (${s.step})`);
+  if (SKIP) {
+    s = await api('skip-guide-off', { on: true });
+    const marked = s.blocks.filter((block) => block.status === 'skipped').map((block) => block.condition).sort().join('');
+    check(marked === 'AC' && s.current === 2, `skipping both guide-off blocks up front marks A and C and starts at block 2 (${marked}, block ${s.current})`);
+    await pause('consent');
+    s = await api('skip-guide-off', { on: false });
+    check(s.blocks.every((block) => block.status === 'ready') && s.current === 1, 'the up-front skip can be undone before block 1');
+  } else {
+    await pause('consent');
+  }
   await api('consent-open');
   await page(`document.getElementById('consent-affirm').click(); document.getElementById('consent-start').click();`);
-  await until('the script step', async () => (await state()).step === 'script');
-  await pause('script');
-  let s = await state();
+  await until('block 1, straight after consent', async () => (await state()).step === 'block');
+  s = await state();
   check(s.snapshot.participantId === run.tag, `participant ID filled in as ${run.tag} (${s.snapshot.participantId})`);
   check(Number(s.snapshot.orderingIndex) === run.plan.orderingIndex, `ordering index ${run.plan.orderingIndex}`);
-  await api('script-start');
-  await api('blocks-begin');
   await pause('block');
 
   for (let k = 1; k <= 4; k += 1) {
     const condition = run.plan.order[k - 1];
+    if (SKIP && condition === 'A') {
+      // Skipped before it starts.
+      s = await api('skip-block', { k, confirm: true });
+      check(s.blocks[k - 1].status === 'skipped' && s.current === k + 1, `block ${k} (A) skipped before it started; block ${s.current} is next`);
+      continue;
+    }
     await api('start-practice');
     await until('practice to show', async () => (await state()).snapshot.block.phase === 'practice', 5000).catch(() => {});
     s = await state();
@@ -192,6 +213,15 @@ async function pilot() {
     const practiced = await trials(condition);
     check(practiced === 4, `block ${k}: 4 practice trials (${practiced})`);
     await until('the panel to settle', async () => (await state()).blocks[k - 1].status === 'practice-done');
+    if (SKIP && condition === 'C') {
+      // Skipped after its practice: the last block, so the blocks are over.
+      await pause('skip');
+      await api('note', { key: `b${k}.skipWhy`, value: '(self-test: skipped after practice)' });
+      s = await api('skip-block', { k, confirm: true });
+      check(s.blocks[k - 1].status === 'skipped', `block ${k} (C) skipped after its practice`);
+      await until('the final step', async () => (await state()).step === 'final');
+      continue;
+    }
     await api('start-logged');
     await until('the logged block to show', async () => (await state()).snapshot.block.phase === 'test', 5000);
     const logged = await trials(condition, { deadBandFirst: true });
@@ -219,10 +249,19 @@ async function pilot() {
     }
   }
   s = await state();
-  check(s.final.completeness.ok, `§8.1 on the final export: ${s.final.completeness.lines.join(' · ')}`);
-  check(s.final.counts.trials === 112 && s.final.counts.questionnaires === 5, '112 trial records and 5 questionnaires');
+  check(s.final.completeness.ok, `§8.1 on the final export: ${s.final.completeness.lines.join(' · ')}${s.final.completeness.problems.length ? ` — ${s.final.completeness.problems.join('; ')}` : ''}`);
+  if (SKIP) {
+    // B and D ran in full (2 × 28); C's 4 practice trials stay in the file; no SUS.
+    check(s.final.counts.trials === 60 && s.final.counts.questionnaires === 2, `60 trial records and 2 questionnaires (${s.final.counts.trials}, ${s.final.counts.questionnaires})`);
+    check(s.final.noSus === true && s.final.blocksRun === 2, 'the last block\'s export stands as final: 2 blocks ran, no SUS');
+    check(s.blocks.filter((block) => block.findings).map((block) => block.condition).join('') === 'BD', 'findings belong to blocks B and D');
+  } else {
+    check(s.final.counts.trials === 112 && s.final.counts.questionnaires === 5, '112 trial records and 5 questionnaires');
+  }
   check(s.final.counts.guideOnsets > 0, `guide onsets recorded (${s.final.counts.guideOnsets})`);
-  check(s.presses.overall.deadBand >= 4, `the observer saw the dead-band presses (${s.presses.overall.deadBand})`);
+  check(s.presses.overall.deadBand >= (SKIP ? 2 : 4), `the observer saw the dead-band presses (${s.presses.overall.deadBand})`);
+  const ranAny = (b) => b && (b.status === 'done' || (b.status === 'skipped' && b.skippedAfter !== 'ready'));
+  check(s.presses.byBlock.every((group) => group.block === null || ranAny(s.blocks[group.block - 1])), `every press is filed under a block that ran (${s.presses.byBlock.map((group) => group.block).join(', ')})`);
 
   await pause('final');
   // §7.2 — the eight strokes, each first time.
@@ -285,7 +324,6 @@ async function pilot() {
 
 async function bench() {
   await until('the testbed', async () => (await state()).snapshot?.ready === true);
-  await api('setup-done');
   await api('consent-open');
   await page(`document.getElementById('consent-affirm').click(); document.getElementById('consent-start').click();`);
   await until('the bench checks', async () => (await state()).probe?.kind === 'bench');
@@ -331,15 +369,30 @@ if (!crashed) {
     check(names.some((name) => /^bench-check-.*\.json$/.test(name)), 'bench-check file written');
     check(!names.some((name) => name.startsWith('P-16_')), 'bench export deleted on request');
   } else {
-    for (const name of ['P-01_after-block-1.json', 'P-01_after-block-2.json', 'P-01_after-block-3.json', 'P-01_final.json', 'P-01.pilot-record.json', 'P-01.pilot-record.md', 'P-01_network.har', 'PILOT-SUMMARY.md']) {
+    const expected = SKIP
+      ? ['P-01_after-block-1.json', 'P-01_after-block-2.json']
+      : ['P-01_after-block-1.json', 'P-01_after-block-2.json', 'P-01_after-block-3.json', 'P-01_final.json'];
+    for (const name of [...expected, 'P-01.pilot-record.json', 'P-01.pilot-record.md', 'P-01_network.har', 'PILOT-SUMMARY.md']) {
       check(names.includes(name), `wrote ${name}`);
+    }
+    if (SKIP) {
+      check(!names.includes('P-01_final.json'), 'no _final file: no SUS was asked');
+      // C's practice ran after D's export, so the console exported once more: the
+      // newer file takes the plain name, D's own export steps down to _dup1.
+      check(names.includes('P-01_after-block-2_dup1.json'), 'the export taken after the skip keeps the earlier one as _dup1');
+      check(run.final?.file === 'P-01_after-block-2.json', `the final record is the newest export (${run.final?.file})`);
     }
     check(report.validations.every((result) => result.ok), 'the launcher validation passes every export');
     const record = JSON.parse(await readFile(join(run.dataDir, 'P-01.pilot-record.json'), 'utf8'));
     check(record.complete === true, 'the record says complete');
     check(record.health.offMachine.length === 0, 'no request left the machine');
+    check(record.times.script === undefined, 'the record has no script timing');
+    if (SKIP) {
+      check(record.skipped.map((block) => `${block.condition}:${block.after}`).join(' ') === 'A:ready C:practice-done', `the record lists the skips (${record.skipped.map((block) => `${block.condition}:${block.after}`).join(' ')})`);
+    }
     const markdown = await readFile(join(run.dataDir, 'P-01.pilot-record.md'), 'utf8');
     check(markdown.includes('(self-test answer 4)') && markdown.includes('## Q-A'), 'the Markdown record carries the answers');
+    if (SKIP) check(markdown.includes('**skipped**') && markdown.includes('(self-test: skipped after practice)'), 'the Markdown record shows the skipped blocks and why');
   }
   const stops = run.alerts.filter((alert) => alert.level === 'stop');
   check(stops.length === 0, `no stop rule tripped${stops.length ? `: ${stops.map((alert) => alert.text).join(' | ')}` : ''}`);

@@ -542,3 +542,29 @@ implementation applied §2.2 rule 3's pinwheel offset everywhere. The rules are 
 timing or threshold), and it makes the code match its own baselined design, the same precedent as W-T31
 (plate width). A guide that misleads about which label is which would depress the guide-on conditions for a
 reason unrelated to the technique. No VRM row changes. FR-11 and FR-12 evidence is re-run by W-T41's tests.
+
+---
+
+## 2026-11-24 — The pilot runs without familiarisation; guide-off blocks may be skipped
+
+**The student's rulings, for the pilot only:**
+1. **No setup screen, no §5.1 familiarisation script and no demonstration.** The piloter gets the
+   consent text and each block's §5.2 announcement, and block 1 follows consent.
+2. **The guide-off blocks (A, C) stay, with a way to skip them.** The operator may skip either one before
+   it starts, after its four practice trials, or after it ended early, or both up front before block 1.
+   B and D always run.
+
+**Raised before the ruling, and recorded so the write-up says it:**
+- The §5.1 script names no stroke-to-command mapping. It is the only place a participant learns *how* to
+  make a stroke (hold the right button, move, release), and the demonstration was the only place a
+  mapping was shown. Without it, piloters start cold in every condition, guide on or off.
+- So the pilot no longer tests the study's familiarisation. NFR-03 is defined "after a familiarization of
+  at most 5 minutes", and the pilot evidence cannot speak to that script's wording or timing.
+- A naive participant guessing in a guide-off block is the study's predicted result ("contextual + no
+  guide fails", handoff §4), not a flaw. The 2×2 is unchanged for the study (handoff §10).
+- The testbed asks its SUS only after four completed blocks, so a piloter with any skip has no SUS.
+  §8.1 is held to the blocks that ran (`expectedSession` in `tools/pilot/analysis.mjs`).
+
+**What changed:** the pilot console only (`tools/pilot/`), `PILOT-DAY.md` and this entry. Nothing under
+`src/` changed. PILOT-GUIDE, SRS, VRM and PLAN are unchanged. If the study's own protocol is to drop the
+script too, that is a separate ruling and touches NFR-03.

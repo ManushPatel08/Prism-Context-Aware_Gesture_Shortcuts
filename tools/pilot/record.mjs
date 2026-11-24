@@ -8,7 +8,16 @@
  * the threshold ruling is the student's (§10 item 1).
  */
 
-import { DEAD_BAND_FIELDS, SESSION_FIELDS, SIMULATION_FIELDS, TRACKPAD_FIELDS, TWO_TOKEN_FIELDS, blockFields } from './forms.mjs';
+import { DEAD_BAND_FIELDS, SESSION_FIELDS, SIMULATION_FIELDS, TRACKPAD_FIELDS, TWO_TOKEN_FIELDS, blockFields, skipFields } from './forms.mjs';
+
+/** "block 4 (C, after practice)" for each skipped block, or null. */
+function skippedText(record) {
+  const list = record.skipped ?? [];
+  if (list.length === 0) return null;
+  return list
+    .map((block) => `block ${block.k} (${block.condition}${block.after && block.after !== 'ready' ? `, after ${block.after === 'practice-done' ? 'practice' : 'it ended early'}` : ''})`)
+    .join(', ');
+}
 
 const RESULT_WORDS = Object.freeze({ first: 'worked first time', retry: 'needed a second attempt', never: 'never worked' });
 
@@ -63,6 +72,8 @@ export function renderRecordMarkdown(record, content) {
   out.push(`| Date | ${cell(record.date)} |`);
   out.push(`| Participant index · ordering index | ${record.participantIndex} · ${record.orderingIndex} |`);
   out.push(`| Block order | ${record.blockOrder.join(' ')} |`);
+  out.push(`| Familiarisation | none: no §5.1 script, no demonstration (student's ruling, 2026-11-24) |`);
+  out.push(`| Blocks skipped (guide off) | ${skippedText(record) ?? 'none'} |`);
   out.push(`| Device for the session | ${cell(notes['setup.device'] ?? 'MOUSE')} |`);
   out.push(`| Browser · OS | ${cell(record.browser)} · ${cell(record.os)} |`);
   const w = record.window;
@@ -75,6 +86,13 @@ export function renderRecordMarkdown(record, content) {
   if (record.final) {
     out.push(`\`${record.final.file}\` — **${record.final.completeness.ok ? 'OK' : 'NOT OK'}**`);
     out.push('');
+    if (record.final.noSus) {
+      out.push(
+        `A block was skipped, so the testbed asked no final questionnaire (it asks the SUS only after four blocks). ` +
+          `This is the last block's export, held to the ${record.final.blocksRun} blocks that ran.`,
+      );
+      out.push('');
+    }
     for (const line of record.final.completeness.lines) out.push(`- ${line}`);
     for (const problem of record.final.completeness.problems) out.push(`- **Problem:** ${problem}`);
   } else {
@@ -97,11 +115,12 @@ export function renderRecordMarkdown(record, content) {
   out.push('|---|---|---|---|');
   const t = record.times;
   out.push(`| Consent | ${clock(t.consent.started)} | ${clock(t.consent.finished)} | ${cell(t.consent.minutes)} |`);
-  out.push(`| Script (≤ 5:00) | ${clock(t.script.started)} | ${clock(t.script.finished)} | ${cell(t.script.minutes)}${t.script.minutes > 5 ? ' **over**' : ''} |`);
   for (const block of t.blocks) {
-    out.push(`| Block ${block.k} (${block.condition}) | ${clock(block.started)} | ${clock(block.finished)} | ${cell(block.minutes)} |`);
+    out.push(
+      `| Block ${block.k} (${block.condition})${block.skipped ? ' **skipped**' : ''} | ${clock(block.started)} | ${clock(block.finished)} | ${block.skipped && block.minutes === null ? 'skipped' : cell(block.minutes)} |`,
+    );
   }
-  out.push(`| **Session total** (consent → final export, target ~34) | | | **${cell(t.sessionMinutes)}** |`);
+  out.push(`| **Session total** (consent → last export; the guide's ~34 assumed a 5-minute script and four blocks) | | | **${cell(t.sessionMinutes)}** |`);
   out.push(`| Trackpad probe · two-token probe | | | ${cell(t.probes.trackpad)} · ${cell(t.probes.twotoken)} |`);
   out.push(`| Debrief | | | ${cell(t.debriefMinutes)} |`);
   out.push('');
@@ -140,6 +159,10 @@ export function renderRecordMarkdown(record, content) {
   out.push('|---|---|---|---|---|---|---|');
   for (const block of record.blocks) {
     const f = block.findings;
+    if (block.status === 'skipped') {
+      out.push(`| ${block.k} | ${block.condition} | skipped | | | | |`);
+      continue;
+    }
     out.push(
       `| ${block.k} | ${block.condition} | ${f ? `${f.guideOnsets} of ${f.trials}` : '—'} | ${f ? f.noCommand : '—'} | ${
         f ? `${f.copyWrong.copy} · ${f.copyWrong['copy-link']} · ${f.copyWrong['copy-image']}` : '—'
@@ -149,6 +172,13 @@ export function renderRecordMarkdown(record, content) {
   out.push('');
   for (const block of record.blocks) {
     const guideOn = block.condition === 'B' || block.condition === 'D';
+    if (block.status === 'skipped') {
+      out.push(`### Block ${block.k} — condition ${block.condition} (guide OFF) — **skipped**`);
+      out.push('');
+      out.push(...fieldLines(skipFields(block.k), notes));
+      out.push('');
+      continue;
+    }
     const fields = blockFields(block.k).filter((field) => !field.when || (field.when === 'guide') === guideOn);
     out.push(`### Block ${block.k} — condition ${block.condition} (guide ${guideOn ? 'ON' : 'OFF'})`);
     out.push('');
@@ -252,6 +282,18 @@ export function renderPilotSummary(records) {
   const untested = [1, 2, 3, 4].filter((n) => !orders.has(n));
   out.push(`Block orders run: ${[...orders].sort().join(', ') || 'none'}${untested.length ? ` · **untested: ${untested.join(', ')}**` : ' · all four'}.`);
   out.push('');
+  out.push(
+    'Run without the §5.1 script or a demonstration (student\'s ruling, 2026-11-24): each piloter had only the consent ' +
+      'text and the §5.2 announcement before each block, so this pilot does not test the study\'s familiarisation (NFR-03).',
+  );
+  const skips = list.filter((r) => skippedText(r));
+  out.push('');
+  out.push(
+    skips.length === 0
+      ? 'Guide-off blocks skipped: none.'
+      : `Guide-off blocks skipped: ${skips.map((r) => `${r.participant} ${skippedText(r)}`).join('; ')}. A piloter with a skip has no final questionnaire (SUS).`,
+  );
+  out.push('');
 
   out.push('## 1. Q-A — the dead band');
   out.push('');
@@ -332,18 +374,20 @@ export function renderPilotSummary(records) {
 
   out.push('## 6. Timing');
   out.push('');
-  out.push('| Piloter | Session (target ~34) | Script (≤ 5) | Block 1 | Block 2 | Block 3 | Block 4 |');
-  out.push('|---|---|---|---|---|---|---|');
+  out.push('| Piloter | Session (consent → last export) | Block 1 | Block 2 | Block 3 | Block 4 |');
+  out.push('|---|---|---|---|---|---|');
   for (const r of list) {
-    const b = r.times.blocks.map((block) => cell(block.minutes));
-    out.push(`| ${r.participant} | ${cell(r.times.sessionMinutes)} | ${cell(r.times.script.minutes)} | ${b.join(' | ')} |`);
+    const b = r.times.blocks.map((block) => (block.skipped ? `skipped (${block.condition})` : cell(block.minutes)));
+    out.push(`| ${r.participant} | ${cell(r.times.sessionMinutes)} | ${b.join(' | ')} |`);
   }
   out.push('');
 
   out.push('## 7. Completeness');
   out.push('');
   for (const r of list) {
-    out.push(`- ${r.participant}: ${r.final ? `${r.final.completeness.ok ? 'OK' : 'NOT OK'} — ${r.final.completeness.lines.join(' · ')}` : 'no final export'}`);
+    out.push(
+      `- ${r.participant}: ${r.final ? `${r.final.completeness.ok ? 'OK' : 'NOT OK'} — ${r.final.completeness.lines.join(' · ')}${r.final.noSus ? ` (${r.final.blocksRun} blocks ran; no SUS)` : ''}` : 'no final export'}`,
+    );
   }
   out.push('');
 

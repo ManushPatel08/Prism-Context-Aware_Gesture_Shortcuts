@@ -1195,3 +1195,21 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   as a new tab.
 - `docs/pipeline/PILOT-DAY.md` rewritten around the console; `pilot-packet.html` kept as the fallback with
   `npm run session:pilot`. After each piloter: "piloter n done" → lead reads `P-0n.pilot-record.json`.
+
+## 2026-11-24 — pilot console: no script or demo; guide-off blocks skippable
+
+- Student's rulings (logged in `docs/pipeline/DECISIONS.md`): the pilot runs with **no setup screen,
+  no §5.1 script and no demonstration**. Block 1 follows consent. **A and C stay**, and the operator
+  may skip either one: up front on the consent screen, or on its block screen (before practice, after
+  practice, or after an early end). B and D always run. Raised first and recorded: the script is the
+  only place a stroke is explained, so the pilot no longer tests familiarisation (NFR-03). The study's
+  2×2 and protocol are unchanged.
+- A skip means **no SUS** (the testbed asks it only after four completed blocks). The console takes
+  the last block's export as final and holds §8.1 to the blocks that ran (`expectedSession`). If
+  trials ran after that export (practice before a skip), it exports once more. Duplicate names
+  now follow the launcher's rule: the newest gets the plain name, older ones step down to `_dupN`.
+  Record schema v2 adds `protocol`, `skipped[]` and per-block `status`; the script timing is gone.
+- Verified: `npm run verify` 1002/1002; `pilot:selftest` PASS (112 · 5); `pilot:selftest -- --skip`
+  PASS (60 records = B + D + C's practice, 2 questionnaires, no `_final`); `--bench` PASS; privacy
+  audit clean; replay 200/0. `src/` untouched. Self-test now fails fast (12 strokes with no advance)
+  instead of hanging; one earlier run hung in block 4 and did not reproduce.

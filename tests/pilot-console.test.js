@@ -12,14 +12,18 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+  COMPLETE_SESSION,
   LABELS,
   MENU_PX,
   TOKEN_PX,
   TRACKPAD_PROBE,
+  TRIALS_PER_BLOCK,
   blockFindings,
   checkProbePlan,
   classifyTravel,
   commandOfPress,
+  completeness,
+  expectedSession,
   filesOf,
   formatGuideCounts,
   guideCounts,
@@ -31,7 +35,17 @@ import {
   splitBlocks,
   tallyPresses,
 } from '../tools/pilot/analysis.mjs';
-import { benchGuideChecks, buildHar, isConsoleFile, parseArgs, recordNames } from '../tools/pilot/console.mjs';
+import {
+  BENCH_STEPS,
+  PILOT_STEPS,
+  SKIPPABLE,
+  benchGuideChecks,
+  buildHar,
+  canSkipCondition,
+  isConsoleFile,
+  parseArgs,
+  recordNames,
+} from '../tools/pilot/console.mjs';
 import { fillAnnouncement, loadPilotContent } from '../tools/pilot/content.mjs';
 import { allFields, isKnownKey } from '../tools/pilot/forms.mjs';
 import { renderPilotSummary, renderRecordMarkdown } from '../tools/pilot/record.mjs';
@@ -163,6 +177,23 @@ test('analysis: the press tally sorts menu, dead band, nothing past 34 px, comma
   assert.deepEqual(tally.deadBandPx, [22]);
 });
 
+test('analysis: a session with skipped blocks is held to the blocks that ran', async () => {
+  assert.equal(TRIALS_PER_BLOCK, 28);
+  assert.deepEqual(expectedSession({ ran: 4 }), COMPLETE_SESSION, 'four blocks is the complete session, SUS included');
+  assert.deepEqual(expectedSession({ ran: 2, extraTrials: 4 }), { trialRecords: 60, questionnaires: 2, blocks: 2 });
+  assert.deepEqual(expectedSession({ ran: 3 }), { trialRecords: 84, questionnaires: 3, blocks: 3 });
+
+  // The fixture is one 24-trial block with no questionnaire: wrong for a whole
+  // session, right for a "session" of 24 records and 0 questionnaires.
+  const parsed = JSON.parse(await readFile(FIXTURE, 'utf8'));
+  const whole = completeness(parsed, 'f.json', { final: true });
+  assert.ok(whole.problems.some((problem) => /a complete session has 112/.test(problem)));
+  const shaped = completeness(parsed, 'f.json', { final: true, expected: { trialRecords: 24, questionnaires: 0, blocks: 1 } });
+  assert.ok(!shaped.problems.some((problem) => /trial records|questionnaires \(/.test(problem)), shaped.problems.join('; '));
+  const short = completeness(parsed, 'f.json', { final: true, expected: expectedSession({ ran: 2 }) });
+  assert.ok(short.problems.some((problem) => /24 trial records \(a session of 2 blocks has 56\)/.test(problem)), short.problems.join('; '));
+});
+
 test('analysis: slots, files of a piloter, and the network rule', () => {
   assert.equal(nextPiloter([]), 1);
   assert.equal(nextPiloter(['P-01_final.json', 'P-02.pilot-record.json']), 3);
@@ -181,6 +212,13 @@ test('analysis: slots, files of a piloter, and the network rule', () => {
 });
 
 // --- the console -----------------------------------------------------------------
+
+test('console: no setup, script or demonstration step; only guide-off blocks can be skipped', () => {
+  assert.deepEqual(PILOT_STEPS, ['consent', 'block', 'final', 'trackpad', 'twotoken', 'debrief', 'review', 'done']);
+  assert.deepEqual(BENCH_STEPS, ['consent', 'bench', 'done']);
+  assert.deepEqual(['A', 'B', 'C', 'D'].filter(canSkipCondition), ['A', 'C']);
+  assert.deepEqual(SKIPPABLE, ['ready', 'practice-done', 'ended-early']);
+});
 
 test('console: arguments, its own files, and the HAR it writes', () => {
   assert.equal(parseArgs([]).mode, 'pilot');
@@ -230,7 +268,9 @@ test('forms: the server stores only the questions it asks, and none asks for a n
   assert.equal(isKnownKey('debrief.1'), true);
   assert.equal(isKnownKey('debrief.8'), false);
   assert.equal(isKnownKey('b3.quotes'), true);
-  assert.equal(isKnownKey('checklist.2'), true);
+  assert.equal(isKnownKey('b4.skipWhy'), true);
+  assert.equal(isKnownKey('setup.device'), true);
+  assert.equal(isKnownKey('checklist.2'), false, 'the setup checklist is gone');
   assert.equal(isKnownKey('participant.name'), false);
   for (const field of allFields()) assert.doesNotMatch(`${field.key} ${field.label}`, /\bname\b|e-?mail|student number/i);
 });
@@ -251,14 +291,14 @@ function sampleRecord(index) {
     identityOnScreen: { participantId: `P-0${index}`, orderingIndex: index, blockOrder: 'A → B' },
     times: {
       consent: { started: 0, finished: 60000, minutes: 1 },
-      script: { started: 60000, finished: 330000, minutes: 4.5 },
-      blocks: [1, 2, 3, 4].map((k) => ({ k, condition: 'A', started: 0, finished: 0, minutes: 6 })),
+      blocks: [1, 2, 3, 4].map((k) => ({ k, condition: 'A', skipped: false, started: 0, finished: 0, minutes: 6 })),
       sessionMinutes: 33.2,
       probes: { trackpad: 4, twotoken: 3 },
       debriefMinutes: 7,
     },
-    final: { file: `P-0${index}_final.json`, completeness: { ok: true, lines: ['INCOMPLETE 0'], problems: [] }, counts, countLines: formatGuideCounts('f', counts) },
-    blocks: [1, 2, 3, 4].map((k) => ({ k, condition: 'D', exportFile: null, findings: { trials: 24, guideOnsets: 8, noCommand: 1, deadBand: 1, copyWrong: { copy: 1, 'copy-link': 0, 'copy-image': 0 }, defects: [], warnings: [] } })),
+    final: { file: `P-0${index}_final.json`, completeness: { ok: true, lines: ['INCOMPLETE 0'], problems: [] }, counts, countLines: formatGuideCounts('f', counts), blocksRun: 4, skipped: [], noSus: false },
+    skipped: [],
+    blocks: [1, 2, 3, 4].map((k) => ({ k, condition: 'D', status: 'done', skippedAfter: null, exportFile: null, findings: { trials: 24, guideOnsets: 8, noCommand: 1, deadBand: 1, copyWrong: { copy: 1, 'copy-link': 0, 'copy-image': 0 }, defects: [], warnings: [] } })),
     presses: { overall: tallyPresses([{ travel: 20, effect: null, menuOpened: false }]), byBlock: [] },
     probes: {
       trackpad: { steps: TRACKPAD_PROBE.map((step, i) => ({ text: content.trackpadStrokes[i], result: i === 6 ? 'retry' : 'first', attempts: i === 6 ? 2 : 1, deadBand: 0, ranInstead: [] })) },
@@ -278,7 +318,46 @@ test('record: one piloter\'s sheet carries every section and their words', () =>
   }
   assert.ok(markdown.includes('> Once, I thought it froze.'));
   assert.ok(markdown.includes('Worked first time **7** of 8'));
+  assert.ok(markdown.includes('| Blocks skipped (guide off) | none |'));
+  assert.doesNotMatch(markdown, /Script/);
   assert.doesNotMatch(markdown, /undefined|NaN|\[object Object\]/);
+});
+
+function skippedRecord(index) {
+  const record = sampleRecord(index);
+  const order = record.blockOrder; // P-01: A B D C
+  record.skipped = [
+    { k: 1, condition: order[0], after: 'ready', at: 0 },
+    { k: 4, condition: order[3], after: 'practice-done', at: 0 },
+  ];
+  record.blocks = record.blocks.map((block, i) => ({
+    ...block,
+    condition: order[i],
+    status: i === 0 || i === 3 ? 'skipped' : 'done',
+    findings: i === 0 || i === 3 ? null : block.findings,
+  }));
+  record.times.blocks = record.times.blocks.map((block, i) => ({ ...block, condition: order[i], skipped: i === 0 || i === 3, minutes: i === 0 ? null : block.minutes }));
+  record.final = { ...record.final, file: `P-0${index}_after-block-2.json`, blocksRun: 2, skipped: [{ k: 1, condition: 'A' }, { k: 4, condition: 'C' }], noSus: true };
+  record.notes['b4.skipWhy'] = 'Gave up on every practice stroke.';
+  return record;
+}
+
+test('record: skipped guide-off blocks are shown as skipped, with why, and no SUS', () => {
+  const markdown = renderRecordMarkdown(skippedRecord(1), content);
+  assert.ok(markdown.includes('| Blocks skipped (guide off) | block 1 (A), block 4 (C, after practice) |'), markdown.split('\n').find((line) => line.includes('skipped (guide')));
+  assert.ok(markdown.includes('### Block 4 — condition C (guide OFF) — **skipped**'));
+  assert.ok(markdown.includes('Gave up on every practice stroke.'));
+  assert.ok(markdown.includes('held to the 2 blocks that ran'));
+  assert.ok(markdown.includes('| Block 1 (A) **skipped** |'));
+  assert.doesNotMatch(markdown, /undefined|NaN|\[object Object\]/);
+
+  const summary = renderPilotSummary([skippedRecord(1), sampleRecord(2)]);
+  assert.match(summary, /Guide-off blocks skipped: P-01 block 1 \(A\), block 4 \(C, after practice\)\./);
+  assert.match(summary, /does not test the study's familiarisation \(NFR-03\)/);
+  assert.match(summary, /\| P-01 \| 33\.2 \| skipped \(A\) \| 6 \| 6 \| skipped \(C\) \|/);
+  assert.match(summary, /2 blocks ran; no SUS/);
+  assert.doesNotMatch(summary, /Script/);
+  assert.doesNotMatch(summary, /undefined|NaN/);
 });
 
 test('record: the summary lays piloters side by side and recommends nothing', () => {
