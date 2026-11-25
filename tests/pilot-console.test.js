@@ -363,6 +363,18 @@ function skippedRecord(index) {
   return record;
 }
 
+test('record: a clarification added after the session sits beside the words of the day', () => {
+  const record = sampleRecord(1);
+  record.notes['trackpad.prefer'] = 'i would right click on trackpad';
+  record.clarifications = { device: { by: 'operator', date: '2026-11-24', text: 'Mouse preferred; on the trackpad a right-click opens the gesture menu.' } };
+  const markdown = renderRecordMarkdown(record, content);
+  assert.ok(markdown.includes('## Added after the session'));
+  assert.ok(markdown.includes('- **Device preference** (operator, 2026-11-24): Mouse preferred'));
+  assert.ok(markdown.includes('i would right click on trackpad'), 'the words of the day stay');
+  const summary = renderPilotSummary([record]);
+  assert.match(summary, /Mouse preferred; on the trackpad a right-click opens the gesture menu\. _\(clarified after the session\)_/);
+});
+
 test('record: skipped guide-off blocks are shown as skipped, with why, and no SUS', () => {
   const markdown = renderRecordMarkdown(skippedRecord(1), content);
   assert.ok(markdown.includes('| Blocks skipped (guide off) | block 1 (A), block 4 (C, after practice) |'), markdown.split('\n').find((line) => line.includes('skipped (guide')));

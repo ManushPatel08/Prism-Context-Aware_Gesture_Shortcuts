@@ -123,7 +123,7 @@ filled in. Your job there is what they said and where they looked.
 | §5 steps 6–11: every block runs in full | A guide-off block (A, C) may be skipped; a skip means no SUS (above) |
 | §1 checklist, §6.1 device line | Checklist in *What you need* above; the device question is in Review |
 | §3 steps 1, 3, 6: start the server, open the testbed, fresh Chrome profile | `npm run pilot` does all three, maximised (F-13) |
-| §3 step 2: expect `pass 567` | 1,003 tests on 2026-11-24 (983 + the console's 20) |
+| §3 step 2: expect `pass 567` | 1,004 tests on 2026-11-24 (983 + the console's 21) |
 | §3 step 4 and §8.3: DevTools Network capture, piloter 1 | Recorded through Chrome's debugging pipe for every piloter: `P-0n_network.har` (request list, no bodies) |
 | §3 step 5: the bench check by eye | `npm run pilot:bench`, scored by the console; files to `data\smoke\` |
 | §5 steps 4, 6, 8, 13: enter the index, select the condition, set practice, export and rename | Done by the console; files named by content in `data\pilot\` |

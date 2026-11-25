@@ -21,6 +21,15 @@ function skippedText(record) {
 
 const RESULT_WORDS = Object.freeze({ first: 'worked first time', retry: 'needed a second attempt', never: 'never worked' });
 
+/**
+ * What can be added to a record after the session, and its heading. A
+ * clarification sits beside the words typed on the day; it never replaces them.
+ */
+const CLARIFIED = Object.freeze({
+  device: 'Device preference',
+  protocol: 'Per-block practice check',
+});
+
 /** A cell or line, with pipes and line breaks made table-safe. */
 function cell(value) {
   if (value === null || value === undefined || value === '') return '—';
@@ -80,6 +89,14 @@ export function renderRecordMarkdown(record, content) {
   out.push(`| Window at start | ${w ? `${w.innerWidth} × ${w.innerHeight} (outer ${w.outerWidth} × ${w.outerHeight}, screen ${w.screenWidth} × ${w.screenHeight}, scale ${w.dpr})` : '—'} |`);
   out.push(`| On screen after consent | ${record.identityOnScreen ? `${cell(record.identityOnScreen.participantId)}, ordering ${record.identityOnScreen.orderingIndex}, ${cell(record.identityOnScreen.blockOrder)}` : '—'} |`);
   out.push('');
+
+  const added = Object.entries(record.clarifications ?? {});
+  if (added.length > 0) {
+    out.push('## Added after the session');
+    out.push('');
+    for (const [key, entry] of added) out.push(`- **${cell(CLARIFIED[key] ?? key)}** (${cell(entry.by)}, ${cell(entry.date)}): ${cell(entry.text)}`);
+    out.push('');
+  }
 
   out.push('## §8.1 Completeness');
   out.push('');
@@ -339,7 +356,9 @@ export function renderPilotSummary(records) {
     const n = (result) => steps.filter((step) => step.result === result).length;
     const two = steps.slice(6).map((step) => step.result);
     out.push(
-      `| ${r.participant} | ${steps.length ? `${n('first')} · ${n('retry')} · ${n('never')}` : 'not run'} | ${two.length ? two.join(', ') : '—'} | ${cell(r.notes?.['trackpad.prefer'] ?? r.notes?.['debrief.5'])} |`,
+      `| ${r.participant} | ${steps.length ? `${n('first')} · ${n('retry')} · ${n('never')}` : 'not run'} | ${two.length ? two.join(', ') : '—'} | ${
+        r.clarifications?.device ? `${cell(r.clarifications.device.text)} _(clarified after the session)_` : cell(r.notes?.['trackpad.prefer'] ?? r.notes?.['debrief.5'])
+      } |`,
     );
   }
   out.push('');

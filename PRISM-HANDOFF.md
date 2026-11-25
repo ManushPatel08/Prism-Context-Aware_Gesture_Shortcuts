@@ -1227,6 +1227,7 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   works only before practice, and *Start logged* only after it. The console warns on a repeat practice
   or a logged start with no practice. Between blocks it keeps the testbed's selected condition on the
   next block to run, since the testbed's own pick is wrong after a skip.
-- Not yet resolved with the student: the P-01 device answers conflict ("i would right click on
-  trackpad" in the probe vs "mouse" in debrief 5); most Review observation fields were left blank.
+- Resolved by the student the same evening: P-01 prefers the **mouse**; on the trackpad a right-click
+  opens the gesture menu fine (added to the record as a clarification; the words of the day stay).
+  Still open: most Review observation fields were left blank.
 - Pilot slots raised from 4 to 15 (the student may get more piloters). 5–8 repeat orders 1–4.
