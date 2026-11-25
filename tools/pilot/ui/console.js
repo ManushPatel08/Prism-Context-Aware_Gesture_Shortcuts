@@ -401,19 +401,21 @@ function viewBlock() {
         }</div>
         <details class="more"><summary>Your notes for block ${block.k} (optional now — you can finish them in Review)</summary>${fieldsHtml(blockFieldsFor(block))}</details></div>`;
   }
-  const running = ['practice', 'logged', 'ratings'].includes(block.status);
+  // Practice once, then the logged block (guide §5 step 6, §5.5): each button works only at its moment.
+  const canPractice = block.status === 'ready';
+  const canLog = block.status === 'practice-done' || block.status === 'ended-early';
   const rating = `<q>${inline(content.ratingScript)}</q>`;
   return `<div class="panel"><div class="head"><h1>Block ${block.k} of 4 — condition ${block.condition}${counted}</h1>
       <p class="lede">${e(condLabel(block.condition))}. <span class="pill ${tone}">${e(words)}</span></p><div class="order">${order}</div></div>
       <h2>Read this aloud</h2><p class="say">${inline(content.announcements[block.condition])}</p>
       <h2>Then</h2><ol class="next">
         <li>Press <b>Start practice (4)</b> below. The testbed comes to the front with the condition and the four practice trials set.</li>
-        <li>After the fourth practice trial, press <b>Start logged block (24)</b> in the testbed's panel. Practice ends after 4, however it went.</li>
+        <li>After the fourth practice trial, press <b>Start logged block (24)</b>, here or in the testbed's panel. Practice runs once and ends after 4, however it went.</li>
         <li>When the six rating questions appear, say: ${rating} Do not read the items aloud.</li>
         ${susFollows ? `<li>When the final questionnaire appears, say: <q>${inline(content.finalScript)}</q></li>` : ''}
         <li>The console exports the file and comes back by itself${susFollows ? ' once the last questionnaire is saved' : ''}.</li></ol>
-      <div class="actions"><button type="button" class="btn primary big" data-act="start-practice" ${running ? 'disabled' : ''}>Start practice (4)</button>
-        <button type="button" class="btn secondary" data-act="start-logged" ${running ? 'disabled' : ''}>Start logged block (24)</button>
+      <div class="actions"><button type="button" class="btn ${canPractice ? 'primary big' : 'secondary'}" data-act="start-practice" ${canPractice ? '' : 'disabled'}>Start practice (4)</button>
+        <button type="button" class="btn ${canLog ? 'primary big' : 'secondary'}" data-act="start-logged" ${canLog ? '' : 'disabled'}>Start logged block (24)</button>
         <button type="button" class="btn quiet" data-act="show" data-target="testbed">Show the testbed</button></div>
       ${block.status === 'ended-early' ? '<p class="note">The block ended early. Re-run the logged block from its first trial (guide §9.2) with <b>Start logged block (24)</b>; note it under Review → anything you had to intervene in.</p>' : ''}
       ${skipBoxHtml(block)}</div>`;

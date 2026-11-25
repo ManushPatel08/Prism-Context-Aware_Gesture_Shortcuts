@@ -23,7 +23,7 @@
  * four completed blocks, so a session with a skip ends on its last block's
  * ratings, and §8.1 is held to the blocks that ran.
  *
- * WHAT IT DOES BY ITSELF. Picks the next piloter number (1–4) and enters it as
+ * WHAT IT DOES BY ITSELF. Picks the next piloter number (1–15) and enters it as
  * the participant index once consent is recorded; checks the participant ID,
  * ordering index and block order filled in; selects each block's condition and
  * sets 4 practice trials; presses Export session JSON after every rating set
@@ -85,6 +85,7 @@ import {
   PROBE_ATTEMPTS,
   TRACKPAD_PROBE,
   blockFindings,
+  blockShape,
   checkProbePlan,
   classifyTravel,
   completeness,
@@ -152,7 +153,7 @@ export function parseArgs(argv) {
     else if (arg === '--help' || arg === '-h') args.help = true;
     else if (arg.startsWith('--piloter=')) {
       const n = Number(arg.slice('--piloter='.length));
-      if (!Number.isInteger(n) || n < 1 || n > 4) return { ...args, error: '--piloter must be 1, 2, 3 or 4' };
+      if (!Number.isInteger(n) || !PILOT_SLOTS.includes(n)) return { ...args, error: `--piloter must be a number from 1 to ${PILOT_SLOTS.length}` };
       args.piloter = n;
     } else if (arg.startsWith('--data-root=')) args.dataRoot = resolve(arg.slice('--data-root='.length));
     else return { ...args, error: `unknown argument ${arg}` };
@@ -239,7 +240,7 @@ export class PilotConsole {
   /**
    * @param {object} options
    * @param {'pilot' | 'bench'} options.mode
-   * @param {number | null} [options.piloter] force a slot (1–4)
+   * @param {number | null} [options.piloter] force a slot (1–15)
    * @param {string} [options.dataRoot]
    * @param {(line: string) => void} [options.say]
    * @param {Record<string, string | undefined>} [options.env]
@@ -313,7 +314,7 @@ export class PilotConsole {
         }
       }
       if (this.index === null) {
-        throw new Error(`all four pilot slots (P-01 to P-04) already have sessions in ${this.dataDir}.`);
+        throw new Error(`every pilot slot (P-01 to P-${PILOT_SLOTS.length}) already has a session in ${this.dataDir}.`);
       }
     }
     this.tag = participantTag(this.index);
@@ -1096,6 +1097,8 @@ export class PilotConsole {
     for (const problem of block.completeness.problems) this.note('stop', `audit-${k}-${problem}`, `Block ${k} export: ${problem}`);
     for (const defect of block.findings?.defects ?? []) this.note('stop', `defect-${k}-${defect}`, `Block ${k}: ${defect}`);
     for (const warning of block.findings?.warnings ?? []) this.note('warn', `warn-${k}-${warning}`, `Block ${k}: ${warning}`);
+    block.shape = blockShape(parsed.trials, block.condition);
+    for (const deviation of block.shape) this.note('warn', `shape-${k}-${deviation}`, `Block ${k}: ${deviation}. Note it under Review → anything you had to intervene in.`);
     // With a block skipped there is no SUS: the last block's export is the final one.
     const skipped = this.blocks.length - this.runBlocks().length;
     if (skipped > 0 && this.isLastToRun(block)) this.analyseFinal(parsed, entry);
@@ -1119,7 +1122,14 @@ export class PilotConsole {
     const counts = guideCounts(parsed);
     const runs = splitBlocks(parsed.trials).filter((run) => run.phase === 'test');
     const findings = runs.map((run) => blockFindings(run));
+    const protocol = this.runBlocks().flatMap((block) =>
+      blockShape(parsed.trials, block.condition).map((deviation) => ({ k: block.k, text: `Block ${block.k}: ${deviation}` })),
+    );
+    for (const deviation of protocol) {
+      this.note('warn', `shape-${deviation.k}-${deviation.text.replace(/^Block \d+: /, '')}`, `${deviation.text}. Note it under Review → anything you had to intervene in.`);
+    }
     this.final = {
+      protocol: protocol.map((deviation) => deviation.text),
       file: entry.file,
       completeness: check,
       counts,
@@ -1239,12 +1249,27 @@ export class PilotConsole {
     const ordinal = this.ordinalOf(block);
     const last = this.isLastToRun(block);
     const now = Date.now();
+    const fix = 'Note it under Review → anything you had to intervene in.';
     if (running.block === ordinal && running.phase === 'practice') {
       block.practiceAt ??= now;
+      if (block.status !== 'practice') {
+        block.practiceRuns = (block.practiceRuns ?? 0) + 1;
+        if (block.practiceRuns > 1) {
+          this.note('warn', `practice-again-${block.k}-${block.practiceRuns}`, `Block ${block.k}: practice is running again. Guide §5.5: practice ends after 4 trials, however it went. ${fix}`);
+        }
+      }
+      if (running.condition !== block.condition) {
+        this.note('warn', `practice-cond-${block.k}`, `Block ${block.k}'s practice is running in condition ${running.condition}; the block is ${block.condition}. ${fix}`);
+      }
       block.status = 'practice';
     } else if (running.block === ordinal && running.phase === 'test') {
       block.loggedAt ??= now;
-      if (block.status !== 'logged') block.loggedRuns = (block.loggedRuns ?? 0) + 1;
+      if (block.status !== 'logged') {
+        block.loggedRuns = (block.loggedRuns ?? 0) + 1;
+        if (!block.practiceAt) {
+          this.note('warn', `no-practice-${block.k}`, `Block ${block.k}'s logged trials started with no practice. Guide §5 step 6: the 4 practice trials come first. ${fix}`);
+        }
+      }
       block.status = 'logged';
       if (running.condition !== block.condition) {
         this.note('stop', `cond-${block.k}`, `Block ${block.k} is running in condition ${running.condition}; the block order says ${block.condition}.`);
@@ -1293,6 +1318,27 @@ export class PilotConsole {
       this.lastBlockStatus = block.status;
       this.scheduleSave();
     }
+    await this.syncCondition();
+  }
+
+  /**
+   * Between blocks, keep the testbed's selected condition on the block that
+   * runs next. The testbed picks its own next condition from the block order by
+   * how many blocks it completed, which is wrong after a skip, so a block
+   * started from its panel would otherwise run in the wrong condition.
+   */
+  async syncCondition() {
+    const s = this.snapshot;
+    if (this.step !== 'block' || s?.block?.block !== null || s?.questionnaireOpen) return;
+    const current = this.blocks[this.current - 1];
+    const upcoming =
+      current.status === 'ready'
+        ? current
+        : current.status === 'done' || current.status === 'skipped'
+          ? this.nextRunnable(current.k)
+          : null;
+    if (!upcoming || upcoming.status !== 'ready' || s.condition === upcoming.condition) return;
+    await this.act('selectCondition', upcoming.condition).catch(() => {});
   }
 
   async startPractice() {
@@ -1302,6 +1348,9 @@ export class PilotConsole {
     const block = this.blocks[this.current - 1];
     if (block.status === 'done') throw new Error(`block ${block.k} is finished — press Next block first`);
     if (block.status === 'skipped') throw new Error(`block ${block.k} was skipped`);
+    if (block.status !== 'ready') {
+      throw new Error(`block ${block.k} has had its practice — guide §5.5: practice ends after 4 trials, however it went. Next is Start logged block (24).`);
+    }
     if (s.condition !== block.condition) await this.act('selectCondition', block.condition);
     await this.act('setPractice', 4);
     await this.act('click', 'start-practice');
@@ -1332,6 +1381,8 @@ export class PilotConsole {
     const block = this.blocks[this.current - 1];
     if (block.status === 'done') throw new Error(`block ${block.k} is finished — press Next block first`);
     if (block.status === 'skipped') throw new Error(`block ${block.k} was skipped`);
+    if (block.status === 'ready') throw new Error(`run block ${block.k}'s 4 practice trials first: Start practice (4)`);
+    if (!['practice-done', 'ended-early'].includes(block.status)) throw new Error(`block ${block.k}'s logged trials have already run`);
     if (s.condition !== block.condition) await this.act('selectCondition', block.condition);
     await this.act('click', 'start-block');
     await this.expectRunning('test');
@@ -1677,6 +1728,7 @@ export class PilotConsole {
             completeness: { ok: this.final.completeness.ok, lines: this.final.completeness.lines, problems: this.final.completeness.problems },
             counts: this.final.counts,
             countLines: this.final.countLines,
+            protocol: this.final.protocol ?? [],
             blocksRun: this.final.blocksRun,
             skipped: this.final.skipped,
             noSus: this.final.noSus,
@@ -1690,6 +1742,8 @@ export class PilotConsole {
         condition: block.condition,
         status: block.status,
         skippedAfter: block.skippedAfter,
+        practiceRuns: block.practiceRuns ?? 0,
+        shape: block.shape ?? null,
         exportFile: block.exportFile,
         loggedRuns: block.loggedRuns ?? 0,
         audit: block.completeness ? { ok: block.completeness.ok, lines: block.completeness.lines, problems: block.completeness.problems } : null,
@@ -1886,7 +1940,7 @@ async function main() {
     if (args.error) process.stderr.write(`pilot: ${args.error}\n`);
     process.stdout.write(
       'PRISM pilot console\n' +
-        '  npm run pilot              the next piloter (1–4), start to finish\n' +
+        '  npm run pilot              the next piloter (1–15), start to finish\n' +
         '  npm run pilot -- --piloter=2   a specific piloter slot\n' +
         '  npm run pilot:bench        the bench check (before the first piloter)\n',
     );

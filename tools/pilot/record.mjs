@@ -95,6 +95,7 @@ export function renderRecordMarkdown(record, content) {
     }
     for (const line of record.final.completeness.lines) out.push(`- ${line}`);
     for (const problem of record.final.completeness.problems) out.push(`- **Problem:** ${problem}`);
+    for (const deviation of record.final.protocol ?? []) out.push(`- **Protocol:** ${deviation}`);
   } else {
     out.push('**No final export** — the session did not reach the final questionnaire.');
   }
@@ -183,6 +184,7 @@ export function renderRecordMarkdown(record, content) {
     out.push(`### Block ${block.k} — condition ${block.condition} (guide ${guideOn ? 'ON' : 'OFF'})`);
     out.push('');
     out.push(...fieldLines(fields, notes));
+    for (const deviation of block.shape ?? []) out.push(`- **Protocol:** ${deviation}`);
     for (const defect of block.findings?.defects ?? []) out.push(`- **DEFECT:** ${defect}`);
     for (const warning of block.findings?.warnings ?? []) out.push(`- **Check:** ${warning}`);
     out.push('');
@@ -388,6 +390,7 @@ export function renderPilotSummary(records) {
     out.push(
       `- ${r.participant}: ${r.final ? `${r.final.completeness.ok ? 'OK' : 'NOT OK'} — ${r.final.completeness.lines.join(' · ')}${r.final.noSus ? ` (${r.final.blocksRun} blocks ran; no SUS)` : ''}` : 'no final export'}`,
     );
+    for (const deviation of r.final?.protocol ?? []) out.push(`  - protocol: ${deviation}`);
   }
   out.push('');
 

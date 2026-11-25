@@ -1213,3 +1213,20 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   PASS (60 records = B + D + C's practice, 2 questionnaires, no `_final`); `--bench` PASS; privacy
   audit clean; replay 200/0. `src/` untouched. Self-test now fails fast (12 strokes with no advance)
   instead of hanging; one earlier run hung in block 4 and did not reproduce.
+
+## 2026-11-24 evening — piloter 1 done; practice lock; more than four piloters
+
+- **P-01 (order A B D C; A and C skipped up front, so B then D; mouse):** record complete per §8.1
+  (56 records, 2 RTLX, INCOMPLETE 0, no SUS), 0 stop rules, 0 off-machine requests, 0 console errors.
+  Guide onset on 51 of 56 trials. Dead band 1 press (17.3 px) of 58. Copy… confusion 0. Trackpad 8/8
+  first time. Two-token with the guide: Close tab on the second try, New tab first, from memory (C)
+  first; no pause after the first direction; "release now" not noticed. Whole visit about 11.5 min.
+- **Protocol slip the console missed:** block B ran its practice twice (8 trials, 17 s apart), and
+  block D started its logged trials with no practice. The totals still matched, so §8.1 said OK. Fixed:
+  `blockShape()` checks each block's own 4 + 24 on every export and in the record. *Start practice*
+  works only before practice, and *Start logged* only after it. The console warns on a repeat practice
+  or a logged start with no practice. Between blocks it keeps the testbed's selected condition on the
+  next block to run, since the testbed's own pick is wrong after a skip.
+- Not yet resolved with the student: the P-01 device answers conflict ("i would right click on
+  trackpad" in the probe vs "mouse" in debrief 5); most Review observation fields were left blank.
+- Pilot slots raised from 4 to 15 (the student may get more piloters). 5–8 repeat orders 1–4.

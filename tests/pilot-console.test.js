@@ -19,6 +19,7 @@ import {
   TRACKPAD_PROBE,
   TRIALS_PER_BLOCK,
   blockFindings,
+  blockShape,
   checkProbePlan,
   classifyTravel,
   commandOfPress,
@@ -195,10 +196,23 @@ test('analysis: a session with skipped blocks is held to the blocks that ran', a
   assert.ok(short.problems.some((problem) => /24 trial records \(a session of 2 blocks has 56\)/.test(problem)), short.problems.join('; '));
 });
 
+test('analysis: each block must run its own 4 practice and 24 logged trials (P-01, 2026-11-24)', () => {
+  const run = (condition, phase, n) => Array.from({ length: n }, () => ({ condition, phase }));
+  // What P-01's export held: practice twice in B, none in D. The totals still add up to 56.
+  const trials = [...run('B', 'practice', 8), ...run('B', 'test', 24), ...run('D', 'test', 24)];
+  assert.equal(trials.length, 2 * TRIALS_PER_BLOCK);
+  assert.deepEqual(blockShape(trials, 'B'), ['8 practice trials in B (4 expected — practice ran again; guide §5.5: it ends after 4, however it went)']);
+  assert.deepEqual(blockShape(trials, 'D'), ['0 practice trials in D (4 expected — the logged trials started with no practice)']);
+  const right = [...run('B', 'practice', 4), ...run('B', 'test', 24)];
+  assert.deepEqual(blockShape(right, 'B'), []);
+  assert.deepEqual(blockShape([...right, ...run('B', 'test', 5)], 'B'), ['29 logged trials in B (24 expected)']);
+});
+
 test('analysis: slots, files of a piloter, and the network rule', () => {
   assert.equal(nextPiloter([]), 1);
   assert.equal(nextPiloter(['P-01_final.json', 'P-02.pilot-record.json']), 3);
-  assert.equal(nextPiloter(['P-01_a.json', 'P-02_a.json', 'P-03_a.json', 'P-04_a.json']), null);
+  assert.equal(nextPiloter(['P-01_a.json', 'P-02_a.json', 'P-03_a.json', 'P-04_a.json']), 5, 'a fifth piloter runs order 1 again');
+  assert.equal(planFor(5).orderingIndex, 1);
   assert.equal(slotUsed(['P-010_x.json'], 1), false);
   assert.deepEqual(filesOf(['P-01_final.json', 'P-01.pilot-record.md', 'P-01_network.har', 'P-02_final.json'], 1), [
     'P-01_final.json',
@@ -230,7 +244,8 @@ test('console: arguments, its own files, and the HAR it writes', () => {
   assert.equal(parseArgs([]).mode, 'pilot');
   assert.equal(parseArgs(['--bench']).mode, 'bench');
   assert.equal(parseArgs(['--piloter=3']).piloter, 3);
-  assert.match(parseArgs(['--piloter=9']).error, /1, 2, 3 or 4/);
+  assert.equal(parseArgs(['--piloter=9']).piloter, 9, 'more than four piloters is fine');
+  assert.match(parseArgs(['--piloter=16']).error, /1 to 15/);
   assert.match(parseArgs(['--what']).error, /unknown/);
   assert.deepEqual(recordNames('P-02'), { json: 'P-02.pilot-record.json', md: 'P-02.pilot-record.md', har: 'P-02_network.har' });
   for (const name of ['P-02.pilot-record.json', 'P-02.pilot-record.md', 'P-02_network.har', 'bench-check-2026.json', 'PILOT-SUMMARY.md']) {

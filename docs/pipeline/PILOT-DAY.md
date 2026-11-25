@@ -21,8 +21,8 @@ printing except, optionally, the consent copy the piloter keeps (a button on the
 
 ## What you need
 
-- **3–4 people** who have never seen PRISM and **will never be study participants**. Friends or
-  classmates are fine. About **75 minutes** each.
+- **3–4 people, or more if you can get them,** who have never seen PRISM and **will never be study
+  participants**. Friends or classmates are fine. About **75 minutes** each.
 - **A mouse and the laptop's trackpad**, both working. Sessions run on the mouse; the trackpad is
   used in one 5-minute probe afterwards.
 - The laptop on mains power, **Do not disturb on**, other apps closed.
@@ -42,13 +42,15 @@ printing except, optionally, the consent copy the piloter keeps (a button on the
    - export works, zero console errors, nothing off the machine.
 
    **PASS →** press *Delete the bench export*, then *Close Chrome*. **FAIL → run no piloter; tell Claude.**
-2. **Each piloter (75 min): `npm run pilot`.** It takes the next free number (1, 2, 3, 4 → the four
-   block orders). Follow the console from top to bottom:
+2. **Each piloter (75 min): `npm run pilot`.** It takes the next free number, up to 15. Numbers 1–4
+   are the four block orders; 5–8 run them again in the same cycle, and so on. To pick one yourself:
+   `npm run pilot -- --piloter=5`. A run closed before consent keeps no files and takes no number.
+   Follow the console from top to bottom:
 
    | Step | What you do | What the console does |
    |---|---|---|
    | Consent | Optionally tick *Skip both guide-off blocks*; print their consent copy if you like; say the one line; they read on screen, then tick and press Start session themselves | Picks the slot and shows the block order; enters the participant index; checks P-0n, the ordering index and the block order; goes straight to block 1 |
-   | Blocks 1–4 | Read the §5.2 announcement; press **Start practice (4)**; after practice press **Start logged block (24)** in the testbed panel, or skip a guide-off block; say the §5.3 / §5.4 lines when the questionnaires appear | Selects the condition and 4 practice trials; exports after every rating set; names, checks and audits each file; comes back by itself |
+   | Blocks 1–4 | Read the §5.2 announcement; press **Start practice (4)** once; after practice press **Start logged block (24)**, or skip a guide-off block; say the §5.3 / §5.4 lines when the questionnaires appear | Selects the condition and 4 practice trials; locks *Start practice* once it has run and *Start logged* until it has; keeps the testbed on the right condition between blocks; warns if practice runs twice or a block starts without it; exports after every rating set; names, checks and audits each file; comes back by itself |
    | Final | — | §8.1 completeness on `P-0n_final.json`, or on the last block's export after a skip |
    | Trackpad probe | Hand them the trackpad; read out each card | Sets condition D; shows the 8 strokes one at a time; scores each (first time / retry / never) |
    | Two-token probe | Back to the mouse | Hold-still plates, Close tab, New tab, then C from memory; records pauses and *release now* |
@@ -121,7 +123,7 @@ filled in. Your job there is what they said and where they looked.
 | §5 steps 6–11: every block runs in full | A guide-off block (A, C) may be skipped; a skip means no SUS (above) |
 | §1 checklist, §6.1 device line | Checklist in *What you need* above; the device question is in Review |
 | §3 steps 1, 3, 6: start the server, open the testbed, fresh Chrome profile | `npm run pilot` does all three, maximised (F-13) |
-| §3 step 2: expect `pass 567` | 1,002 tests on 2026-11-24 (983 + the console's 19) |
+| §3 step 2: expect `pass 567` | 1,003 tests on 2026-11-24 (983 + the console's 20) |
 | §3 step 4 and §8.3: DevTools Network capture, piloter 1 | Recorded through Chrome's debugging pipe for every piloter: `P-0n_network.har` (request list, no bodies) |
 | §3 step 5: the bench check by eye | `npm run pilot:bench`, scored by the console; files to `data\smoke\` |
 | §5 steps 4, 6, 8, 13: enter the index, select the condition, set practice, export and rename | Done by the console; files named by content in `data\pilot\` |

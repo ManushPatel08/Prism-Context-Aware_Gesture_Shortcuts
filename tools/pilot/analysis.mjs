@@ -32,6 +32,38 @@ export const COMPLETE_SESSION = Object.freeze({ trialRecords: 112, questionnaire
 /** One block's records: 4 practice trials and 24 logged ones. */
 export const TRIALS_PER_BLOCK = COMPLETE_SESSION.trialRecords / COMPLETE_SESSION.blocks;
 
+/** Practice trials per block (the console sets 4; guide §5 step 6). */
+export const PRACTICE_TRIALS = 4;
+
+/** Logged trials per block. */
+export const LOGGED_TRIALS = TRIALS_PER_BLOCK - PRACTICE_TRIALS;
+
+/**
+ * Did a block run its own 4 practice trials and 24 logged ones, in its own
+ * condition (guide §5 step 6, §5.5)? Totals can add up while a block's shape
+ * does not — practice run twice in one block and not at all in the next.
+ * @param {object[]} trials an export's trials
+ * @param {string} condition the block's condition
+ * @returns {string[]} deviations, empty when the block ran as written
+ */
+export function blockShape(trials, condition) {
+  const mine = (Array.isArray(trials) ? trials : []).filter((trial) => trial.condition === condition);
+  const practice = mine.filter((trial) => trial.phase === 'practice').length;
+  const logged = mine.filter((trial) => trial.phase === 'test').length;
+  const out = [];
+  if (practice !== PRACTICE_TRIALS) {
+    const why =
+      practice > PRACTICE_TRIALS
+        ? ' — practice ran again; guide §5.5: it ends after 4, however it went'
+        : practice === 0
+          ? ' — the logged trials started with no practice'
+          : '';
+    out.push(`${practice} practice trials in ${condition} (${PRACTICE_TRIALS} expected${why})`);
+  }
+  if (logged !== LOGGED_TRIALS) out.push(`${logged} logged trials in ${condition} (${LOGGED_TRIALS} expected)`);
+  return out;
+}
+
 /**
  * What the final export should hold when some blocks were skipped. The testbed
  * asks its final questionnaire (SUS) only after four completed blocks, so a
@@ -49,8 +81,12 @@ export function expectedSession({ ran, extraTrials = 0 }) {
   };
 }
 
-/** The pilot's slots: piloters 1–4 use participant indices 1–4 (guide §2 rule 6). */
-export const PILOT_SLOTS = Object.freeze([1, 2, 3, 4]);
+/**
+ * The pilot's slots. Piloters 1–4 cover the four block orders (guide §2 rule 6);
+ * more piloters continue the same cycle (5 runs order 1 again, and so on). The
+ * testbed takes indices 1–16, and 16 is the bench check's throwaway, so 1–15.
+ */
+export const PILOT_SLOTS = Object.freeze(Array.from({ length: 15 }, (_, i) => i + 1));
 
 /** The guide-on conditions. */
 export const GUIDE_ON = Object.freeze(['B', 'D']);
@@ -447,7 +483,7 @@ export function sawReleaseNow(press, commandId) {
 // --- slots and names -------------------------------------------------------------
 
 /**
- * The piloter number to run next: the lowest slot 1–4 with no file of its own
+ * The piloter number to run next: the lowest slot (1–15) with no file of its own
  * in the pilot folder.
  * @param {string[]} names the pilot folder's file names
  * @returns {number | null} null when every slot is used
@@ -459,7 +495,7 @@ export function nextPiloter(names) {
 /**
  * Does the pilot folder already hold a file for this slot?
  * @param {string[]} names
- * @param {number} slot 1–4
+ * @param {number} slot 1–15
  * @returns {boolean}
  */
 export function slotUsed(names, slot) {
