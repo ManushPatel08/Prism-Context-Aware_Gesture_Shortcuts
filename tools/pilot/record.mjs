@@ -246,7 +246,9 @@ export function renderRecordMarkdown(record, content) {
       return step.skipped ? 'gave up' : 'failed';
     };
     out.push(`- Holding still: ${byId.hold?.plates?.length ?? 0} plates (${cell((byId.hold?.plates ?? []).join(', '))}) — ${byId.hold?.sixPlates ? 'the six expected' : '**not** the six expected'}`);
-    out.push(`- With the guide, Close tab: **${word(byId.close)}** · New tab: **${word(byId.new)}**`);
+    // A stroke made without a pause never brings the guide up (P-03, 2026-11-25).
+    const unseen = (step) => (step?.guideShown === false ? ' _(the guide never appeared: no pause)_' : '');
+    out.push(`- With the guide, Close tab: **${word(byId.close)}**${unseen(byId.close)} · New tab: **${word(byId.new)}**${unseen(byId.new)}`);
     out.push(`- Paused again after the first direction: Close tab ${byId.close?.pausedAfterFirst ? 'yes' : 'no'} · New tab ${byId.new?.pausedAfterFirst ? 'yes' : 'no'} _(from the pointer: a still spell of 300 ms or more while the trail showed one direction)_`);
     out.push(`- The plate read "release now" during the stroke: Close tab ${byId.close?.sawReleaseNow ? 'yes' : 'no'} · New tab ${byId.new?.sawReleaseNow ? 'yes' : 'no'}`);
     out.push(`- Without the guide (C), Close tab from memory: **${word(byId.memory)}**`);
@@ -388,8 +390,9 @@ export function renderPilotSummary(records) {
   for (const r of list) {
     const by = Object.fromEntries((r.probes?.twotoken?.steps ?? []).map((step) => [step.id, step]));
     const w = (step) => (step ? step.result : '—');
+    const wg = (step) => (step ? `${step.result}${step.guideShown === false ? ' (no guide shown)' : ''}` : '—');
     out.push(
-      `| ${r.participant} | ${by.hold ? (by.hold.sixPlates ? 'yes' : 'no') : '—'} | ${w(by.close)} | ${w(by.new)} | ${by.close || by.new ? [by.close?.pausedAfterFirst && 'Close tab', by.new?.pausedAfterFirst && 'New tab'].filter(Boolean).join(', ') || 'no' : '—'} | ${w(by.memory)} |`,
+      `| ${r.participant} | ${by.hold ? (by.hold.sixPlates ? 'yes' : 'no') : '—'} | ${wg(by.close)} | ${wg(by.new)} | ${by.close || by.new ? [by.close?.pausedAfterFirst && 'Close tab', by.new?.pausedAfterFirst && 'New tab'].filter(Boolean).join(', ') || 'no' : '—'} | ${w(by.memory)} |`,
     );
   }
   out.push('');

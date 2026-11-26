@@ -1254,3 +1254,21 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   loaded the old code, so its record will say 2026-11-26 and needs the same correction. The full
   suite and `pilot:selftest` wait until its Chrome closes (only `pilot-console.test.js`, 22/22, was
   run beside a live session).
+
+## 2026-11-25 evening — piloter 3 done
+
+- **P-03 (order C D B A; C and A skipped up front, so D then B; mouse):** §8.1 OK on
+  `P-03_after-block-2.json` (56 records, 8 practice + 48 logged, 2 RTLX, INCOMPLETE 0, no SUS). Clean
+  4 + 24 in both blocks. 0 stop rules, 21 requests all to `localhost:8080`, 0 console errors. Guide
+  onset on 12 of 24 logged trials in D and 7 of 24 in B. Dead band 0 of 57 presses. No command: B 1.
+  Copy… confusion 0. Trackpad 8/8 first time. Two-token: six plates; Close tab and New tab first time,
+  but with no pause, so the guide never came up and the "with the guide" check was not tested; from
+  memory (C) first.
+- Date corrected to 2026-11-25 with a note (it was launched on the old code).
+- **For the student to confirm:** P-03 was launched 19 s after P-02's console closed. Consent took
+  1.4 s, the debrief 2 s with nothing typed, and the whole visit 5.5 min. It paused on far fewer
+  trials than P-02 (12 and 7 of 24 against 21 and 20) and ran the two-token strokes without
+  stopping. That looks like someone who already knew the strokes. The guide requires piloters who
+  have never seen PRISM, so who P-02 and P-03 were matters to §10. Asked; not yet answered.
+- Record and summary now say "no guide shown" when a two-token stroke ran without a pause. 1,005 tests
+  pass (983 + the console's 22).

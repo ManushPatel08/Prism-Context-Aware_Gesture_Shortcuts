@@ -407,6 +407,10 @@ test('record: the summary lays piloters side by side and recommends nothing', ()
   const summary = renderPilotSummary([sampleRecord(2), sampleRecord(1)]);
   assert.ok(summary.indexOf('| P-01 |') < summary.indexOf('| P-02 |'));
   assert.match(summary, /\| P-01 \| no \| first \| never \| Close tab \| first \|/, 'the pause column names the stroke');
+  const fluent = sampleRecord(3);
+  fluent.probes.twotoken.steps[1] = { ...fluent.probes.twotoken.steps[1], guideShown: false };
+  assert.match(renderPilotSummary([fluent]), /\| P-03 \| no \| first \(no guide shown\) \| never \|/, 'a stroke with no pause did not test the guide');
+  assert.ok(renderRecordMarkdown(fluent, content).includes('Close tab: **ok** _(the guide never appeared: no pause)_'));
   assert.match(summary, /untested: 3, 4/);
   assert.match(summary, /\*\*2 of 2\*\* observed presses in the dead band/);
   assert.match(summary, /The threshold ruling is the student's/);
