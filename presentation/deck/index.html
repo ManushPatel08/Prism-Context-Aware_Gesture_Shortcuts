@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRISM talk</title>
+<!--
+  PRISM: the 3-minute CSE 518 talk (Zoom, 2026-12-01). Open in Chrome, press F for full screen,
+  → / Space / click to advance, ← to go back. Ctrl+P → "Save as PDF" gives one slide per page.
+
+  Format (Prof. Bi, 2026-11-02): 3 minutes, at most 3 slides.
+    1 Research problem (45 s): what HCI problem, and why does it matter?
+    2 Research approach (75 s): the proposed method, system, experiment or model.
+    3 Contribution and evaluation (60 s): what is novel, and how success is evaluated.
+  Each slide's running head names the part it answers. Few words on the slides; the rest is spoken
+  (presentation/SCRIPT.md, with a source for every number). The study has not run: no results here.
+
+  Icons: Lucide (ISC), inlined by presentation/build/deck-icons.js between the icons markers.
+-->
+<link rel="icon" href="img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,500;0,8..60,600;1,8..60,500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f6f4ef;   /* warm paper, with a faint dot grid on every slide */
+    --dot: #dcd7cc;
+    --ink: #15171c;
+    --ink-2: #4a505a;
+    --ink-3: #6b7380;
+    --faint: #c4c9d1;
+    --rule: #e3e6ea;
+    --guide: #1f4fd6;   /* the guide's own blue, from the extension */
+    --cost: #c0392b;    /* what a gesture skips */
+    --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --sans: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: #1b1d21; overflow: hidden; font-family: var(--sans); color: var(--ink); }
+
+  /* A fixed 1920 x 1080 stage, scaled to the window, so the layout is identical on any screen. */
+  .deck { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 50% 50%; }
+  .slide { position: absolute; inset: 0; display: none; background-color: var(--paper);
+           background-image: radial-gradient(circle, var(--dot) 1.4px, transparent 1.8px); background-size: 32px 32px; background-position: 16px 16px; }
+  .slide.active { display: block; }
+
+  /* Line icons: an <svg class="ic"> in HTML, or a <g class="ico"> around <use> inside a figure. */
+  .ic { width: 1em; height: 1em; flex: none; }
+  .ic, .ico { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Running head: which part of the required format this slide answers. */
+  .top { position: absolute; left: 96px; right: 96px; top: 46px; display: flex; align-items: center; justify-content: space-between; }
+  .sec { font-size: 26px; font-weight: 700; color: var(--guide); }
+  .sec .n { font-family: var(--serif); font-weight: 600; margin-right: 12px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-size: 22px; color: var(--ink-3); }
+  .brand img { width: 38px; height: 38px; border-radius: 9px; }
+  .brand b { font-size: 25px; color: var(--ink); font-weight: 700; letter-spacing: 0.01em; }
+
+  .headline { position: absolute; left: 96px; right: 96px; top: 122px; font-family: var(--serif); font-weight: 600;
+              font-size: 68px; line-height: 1.08; letter-spacing: -0.01em; }
+  .colhead { font-family: var(--serif); font-weight: 600; font-size: 32px; margin-bottom: 20px; }
+  .foot { position: absolute; left: 96px; right: 96px; bottom: 34px; display: flex; justify-content: space-between;
+          font-size: 18px; color: var(--ink-3); }
+
+  /* text inside the figures */
+  .t-row  { font: 600 26px var(--sans); fill: var(--ink); }
+  .t-tot  { font: 600 32px var(--serif); fill: var(--ink); }
+  .t-q    { font: 700 26px var(--sans); fill: var(--guide); paint-order: stroke; stroke: #fff; stroke-width: 7px; stroke-linejoin: round; }
+  .t-big  { font: 600 40px var(--sans); fill: var(--ink-3); }
+  .t-step { font: 400 25px var(--sans); fill: var(--ink-2); }
+  .t-on   { font: 600 25px var(--sans); fill: var(--guide); }
+  .t-arc  { font: 600 24px var(--sans); fill: var(--guide); paint-order: stroke; stroke: #f6f4ef; stroke-width: 12px; stroke-linejoin: round; }
+  .t-head { font: 600 24px var(--sans); fill: var(--ink-2); }
+  .t-id   { font: 600 46px var(--serif); fill: var(--ink-3); }
+  .t-like { font: 400 23px var(--sans); fill: var(--ink-2); }
+
+  /* ---------- slide 1: research problem ---------- */
+  .why { position: absolute; left: 96px; top: 272px; width: 860px; }
+  .legend { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 21px; color: var(--ink-2); }
+  .legend i { width: 18px; height: 18px; border-radius: 3px; background: var(--cost); }
+  .src { margin-top: 6px; font-size: 17px; color: var(--ink-3); }
+
+  .hidden { position: absolute; left: 1100px; right: 96px; top: 272px; }
+  .hidden figcaption.say { font-size: 24px; color: var(--ink-2); line-height: 1.35; margin-top: 6px; max-width: 700px; }
+
+  .history { position: absolute; left: 96px; right: 96px; top: 812px; display: grid; grid-template-columns: 210px repeat(5, 1fr); align-items: start; }
+  .history .colhead { margin: 0; padding-top: 2px; }
+  .history ol { display: contents; list-style: none; }
+  .history li { position: relative; padding-top: 30px; }
+  .history li::before { content: ""; position: absolute; left: 0; right: 0; top: 8px; height: 2px; background: var(--rule); }
+  .history li::after { content: ""; position: absolute; left: 0; top: 1px; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-3); }
+  .history .yr { display: block; font-family: var(--serif); font-weight: 600; font-size: 24px; }
+  .history .nm { display: block; font-size: 21px; color: var(--ink-2); margin-top: 2px; }
+  .rq { position: absolute; left: 96px; right: 96px; top: 950px; font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 38px; color: var(--guide); }
+
+  /* ---------- slide 2: research approach ---------- */
+  .shots { position: absolute; left: 96px; right: 96px; top: 252px; display: flex; gap: 48px; }
+  .shot { width: 544px; }
+  .shot .frame { width: 544px; border-radius: 14px; overflow: hidden; background: #fff; box-shadow: 0 1px 2px rgba(40,32,16,.08), 0 14px 36px rgba(40,32,16,.14); outline: 1px solid #ddd8cd; }
+  .shot .bar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: #ece8df; border-bottom: 1px solid #ddd8cd; }
+  .shot .bar i { width: 11px; height: 11px; border-radius: 50%; background: #cbc5b8; }
+  .shot .bar span { flex: 1; margin-left: 10px; height: 24px; line-height: 24px; padding: 0 12px; border-radius: 12px; background: #fff; font-size: 15px; color: var(--ink-3); }
+  .shot .view { position: relative; height: 425px; }
+  .shot img { display: block; width: 100%; height: 100%; }
+  .shot .view svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .cap { display: flex; align-items: center; gap: 12px; margin-top: 20px; font-size: 24px; color: var(--ink-3); }
+  .cap .ic { font-size: 30px; color: var(--ink-2); }
+  .cap b { margin-left: auto; font-size: 28px; font-weight: 600; color: var(--ink); }
+  .cap b span { color: var(--guide); margin-right: 8px; }
+  .flow { position: absolute; left: 96px; top: 806px; width: 1728px; height: 200px; }
+
+  /* ---------- slide 3: contribution and evaluation ---------- */
+  .new { position: absolute; left: 96px; top: 266px; width: 880px; }
+  .predict { margin-top: 8px; font-size: 22px; color: var(--ink-2); }
+  .predict b { color: var(--guide); }
+  .eval { position: absolute; left: 1100px; right: 96px; top: 266px; }
+  .facts { list-style: none; }
+  .facts li { display: flex; align-items: center; gap: 16px; font-size: 25px; color: var(--ink-2); margin-bottom: 14px; }
+  .facts .ic { font-size: 32px; color: var(--ink); }
+  .goals-h { margin: 30px 0 10px; font-size: 21px; font-weight: 600; color: var(--ink-3); }
+  .goals { display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; row-gap: 22px; }
+  .goals div { border-top: 2px solid var(--rule); padding-top: 12px; }
+  .goals b { display: block; font-family: var(--serif); font-weight: 600; font-size: 56px; line-height: 1; }
+  .goals span { display: block; font-size: 21px; color: var(--ink-2); margin-top: 8px; }
+  .contrib { position: absolute; left: 96px; right: 96px; top: 880px; display: flex; align-items: center; gap: 48px; }
+  .contrib .colhead { margin: 0; }
+  .contrib p { display: flex; align-items: center; gap: 14px; font-size: 25px; color: var(--ink); }
+  .contrib .ic { font-size: 36px; color: var(--guide); }
+
+  @media print {
+    @page { size: 1920px 1080px; margin: 0; }
+    body { background: none; overflow: visible; }
+    .deck { position: static; transform: none !important; }
+    .slide { display: block !important; position: relative; width: 1920px; height: 1080px; page-break-after: always; break-after: page; }
+  }
+</style>
+</head>
+<body>
+<!-- icons:start -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 12h.01"></path><path d="M3 18h.01"></path><path d="M3 6h.01"></path><path d="M8 12h13"></path><path d="M8 18h13"></path><path d="M8 6h13"></path></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01"></path><path d="M12 12h.01"></path><path d="M14 8h.01"></path><path d="M16 12h.01"></path><path d="M18 8h.01"></path><path d="M6 8h.01"></path><path d="M7 16h10"></path><path d="M8 12h.01"></path><rect width="20" height="16" x="2" y="4" rx="2"></rect></symbol>
+  <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"></rect><path d="M12 6v4"></path></symbol>
+  <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"></path></symbol>
+  <symbol id="i-page" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path><path d="M10 9H8"></path><path d="M16 13H8"></path><path d="M16 17H8"></path></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"></path><path d="M19 3a2 2 0 0 1 2 2"></path><path d="M21 19a2 2 0 0 1-2 2"></path><path d="M5 21a2 2 0 0 1-2-2"></path><path d="M9 3h1"></path><path d="M9 21h1"></path><path d="M14 3h1"></path><path d="M14 21h1"></path><path d="M3 9v1"></path><path d="M21 9v1"></path><path d="M3 14v1"></path><path d="M21 14v1"></path><line x1="7" x2="15" y1="8" y2="8"></line><line x1="7" x2="17" y1="12" y2="12"></line><line x1="7" x2="13" y1="16" y2="16"></line></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><line x1="10" x2="14" y1="2" y2="2"></line><line x1="12" x2="15" y1="14" y2="11"></line><circle cx="12" cy="14" r="8"></circle></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+  <symbol id="i-eyeoff" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 2v20"></path><path d="m15 19-3 3-3-3"></path><path d="m19 9 3 3-3 3"></path><path d="M2 12h20"></path><path d="m5 9-3 3 3 3"></path><path d="m9 5 3-3 3 3"></path></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></symbol>
+  <symbol id="i-crosshair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="22" x2="18" y1="12" y2="12"></line><line x1="6" x2="2" y1="12" y2="12"></line><line x1="12" x2="12" y1="6" y2="2"></line><line x1="12" x2="12" y1="22" y2="18"></line></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"></path><path d="M3 11v-1a4 4 0 0 1 4-4h14"></path><path d="m7 22-4-4 4-4"></path><path d="M21 13v1a4 4 0 0 1-4 4H3"></path></symbol>
+  <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"></path></symbol>
+  <symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"></path><path d="M8.5 2h7"></path><path d="M7 16h10"></path></symbol>
+</defs>
+</svg>
+<!-- icons:end -->
+<div class="deck" id="deck">
+
+<!-- ======================================================================================= 1 -->
+<section class="slide s1" aria-label="Slide 1: research problem">
+  <header class="top">
+    <span class="sec"><span class="n">1</span>Research problem</span>
+    <span class="brand"><img src="img/logo.png" alt="PRISM logo"><b>PRISM</b>context-aware gesture shortcuts with a live guide</span>
+  </header>
+  <h1 class="headline">Mouse gestures are fast, but invisible</h1>
+
+  <figure class="why">
+    <figcaption class="colhead">Why it matters</figcaption>
+    <svg viewBox="0 0 860 340" width="860" height="340" role="img" aria-labelledby="klm-t klm-d">
+      <title id="klm-t">Predicted time per command</title>
+      <desc id="klm-d">Right-click menu 2.85 s, of which aiming 1.10 s. Keyboard shortcut from the mouse 2.71 s, of which moving the hand 0.80 s. Mouse gesture 1.55 s plus the flick, which the study measures.</desc>
+      <defs>
+        <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="10" height="10" fill="#eef2fd"/><line x1="0" y1="0" x2="0" y2="10" stroke="#8fa7ea" stroke-width="2.5"/>
+        </pattern>
+        <clipPath id="c1"><rect x="0" y="46" width="661" height="40" rx="6"/></clipPath>
+        <clipPath id="c2"><rect x="0" y="171" width="629" height="40" rx="6"/></clipPath>
+        <clipPath id="c3"><rect x="0" y="296" width="482" height="40" rx="6"/></clipPath>
+      </defs>
+      <!-- 1 s = 230 px; a 2 px gap between segments -->
+      <g class="ico" style="color:#15171c">
+        <use href="#i-list" x="0" y="2" width="32" height="32"/>
+        <use href="#i-keyboard" x="0" y="127" width="32" height="32"/>
+        <use href="#i-mouse" x="0" y="252" width="32" height="32"/>
+      </g>
+      <text class="t-row" x="46" y="28">Right-click menu</text>
+      <g clip-path="url(#c1)">
+        <rect x="0" y="46" width="310" height="40" fill="#6b7380"><title>think: 1.35 s</title></rect>
+        <rect x="312" y="46" width="46" height="40" fill="#6b7380"><title>right-click: 0.20 s</title></rect>
+        <rect x="360" y="46" width="253" height="40" fill="#c0392b"><title>aim at the item: 1.10 s</title></rect>
+        <rect x="615" y="46" width="46" height="40" fill="#6b7380"><title>click: 0.20 s</title></rect>
+      </g>
+      <text class="t-tot" x="681" y="77">2.85 s</text>
+
+      <text class="t-row" x="46" y="153">Keyboard shortcut</text>
+      <g clip-path="url(#c2)">
+        <rect x="0" y="171" width="310" height="40" fill="#6b7380"><title>think: 1.35 s</title></rect>
+        <rect x="312" y="171" width="92" height="40" fill="#c0392b"><title>hand to the keyboard: 0.40 s</title></rect>
+        <rect x="406" y="171" width="129" height="40" fill="#6b7380"><title>two keys: 0.56 s</title></rect>
+        <rect x="537" y="171" width="92" height="40" fill="#c0392b"><title>hand back to the mouse: 0.40 s</title></rect>
+      </g>
+      <text class="t-tot" x="649" y="202">2.71 s</text>
+
+      <text class="t-row" x="46" y="278">Mouse gesture</text>
+      <g clip-path="url(#c3)">
+        <rect x="0" y="296" width="310" height="40" fill="#6b7380"><title>think: 1.35 s</title></rect>
+        <rect x="312" y="296" width="23" height="40" fill="#1f4fd6"><title>press: 0.10 s</title></rect>
+        <rect x="337" y="296" width="120" height="40" fill="url(#hatch)"><title>flick: measured in the study</title></rect>
+        <rect x="459" y="296" width="23" height="40" fill="#1f4fd6"><title>release: 0.10 s</title></rect>
+      </g>
+      <rect x="338" y="297" width="118" height="38" fill="none" stroke="#1f4fd6" stroke-width="2" stroke-dasharray="6 5"/>
+      <text class="t-q" x="397" y="325" text-anchor="middle">?</text>
+      <text class="t-tot" x="502" y="327">1.55 s + flick</text>
+    </svg>
+    <div class="legend"><i></i>aiming and moving the hand: a gesture skips both</div>
+    <p class="src">Keystroke-Level Model predictions for an expert (Card, Moran &amp; Newell 1980; Kieras 2001)</p>
+  </figure>
+
+  <figure class="hidden">
+    <div class="colhead">The problem</div>
+    <svg viewBox="0 0 724 400" width="724" height="360" role="img" aria-label="A pointer with four possible strokes, each ending in a question mark: nothing shows which stroke does what.">
+      <defs>
+        <marker id="ah-grey" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6b7380"/></marker>
+      </defs>
+      <g stroke="#6b7380" stroke-width="3" stroke-dasharray="8 7" marker-end="url(#ah-grey)">
+        <line x1="362" y1="178" x2="362" y2="98"/>
+        <line x1="362" y1="244" x2="362" y2="322"/>
+        <line x1="330" y1="210" x2="222" y2="210"/>
+        <line x1="394" y1="210" x2="502" y2="210"/>
+      </g>
+      <g fill="none" stroke="#c4c9d1" stroke-width="2.5" stroke-dasharray="7 6">
+        <rect x="302" y="30" width="120" height="60" rx="14"/>
+        <rect x="302" y="330" width="120" height="60" rx="14"/>
+        <rect x="92" y="180" width="120" height="60" rx="14"/>
+        <rect x="512" y="180" width="120" height="60" rx="14"/>
+      </g>
+      <g class="t-big" text-anchor="middle">
+        <text x="362" y="74">?</text><text x="362" y="374">?</text><text x="152" y="224">?</text><text x="572" y="224">?</text>
+      </g>
+      <circle cx="362" cy="210" r="9" fill="#15171c"/>
+      <g class="ico" style="color:#15171c"><use href="#i-pointer" x="356" y="204" width="56" height="56"/></g>
+    </svg>
+    <figcaption class="say">Nothing shows which stroke does what, and it differs by target.</figcaption>
+  </figure>
+
+  <div class="history">
+    <div class="colhead">Background</div>
+    <ol>
+      <li><span class="yr">1993</span><span class="nm">Marking menus</span></li>
+      <li><span class="yr">2001</span><span class="nm">Opera gestures</span></li>
+      <li><span class="yr">2008</span><span class="nm">OctoPocus</span></li>
+      <li><span class="yr">2009</span><span class="nm">Stroke shortcuts</span></li>
+      <li><span class="yr">Now</span><span class="nm">crxMouse</span></li>
+    </ol>
+  </div>
+
+  <p class="rq">Can gestures that change with the target stay learnable, if a guide shows them?</p>
+  <div class="foot"><span>Manush Patel · CSE 518 · Stony Brook University</span><span>1 / 3</span></div>
+</section>
+
+<!-- ======================================================================================= 2 -->
+<section class="slide s2" aria-label="Slide 2: research approach">
+  <header class="top">
+    <span class="sec"><span class="n">2</span>Research approach</span>
+    <span class="brand"><img src="img/logo.png" alt=""><b>PRISM</b></span>
+  </header>
+  <h1 class="headline">The target picks the commands; a pause shows them</h1>
+
+  <!-- Real captures of the extension on Laws of UX's "Fitts's Law" page (dark theme); rings: the D plate. -->
+  <div class="shots">
+    <figure class="shot">
+      <div class="frame">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>lawsofux.com/fittss-law</span></div>
+        <div class="view">
+          <img src="img/guide-page.png" alt="PRISM's guide on the Laws of UX Fitts's Law page: eight page commands around the pointer">
+          <svg viewBox="0 0 640 500" aria-hidden="true"><g fill="none"><rect x="220" y="436" width="180" height="51" rx="12" stroke="#fff" stroke-width="10"/><rect x="220" y="436" width="180" height="51" rx="12" stroke="#c0392b" stroke-width="5"/></g></svg>
+        </div>
+      </div>
+      <figcaption class="cap"><svg class="ic"><use href="#i-page"/></svg>Page<b><span>↓</span>Scroll to bottom</b></figcaption>
+    </figure>
+    <figure class="shot">
+      <div class="frame">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>lawsofux.com/fittss-law</span></div>
+        <div class="view">
+          <img src="img/guide-link.png" alt="PRISM's guide on a link in the Further Reading list: five link commands">
+          <svg viewBox="0 0 640 500" aria-hidden="true"><g fill="none"><rect x="97" y="379" width="212" height="68" rx="12" stroke="#fff" stroke-width="10"/><rect x="97" y="379" width="212" height="68" rx="12" stroke="#c0392b" stroke-width="5"/></g></svg>
+        </div>
+      </div>
+      <figcaption class="cap"><svg class="ic"><use href="#i-link"/></svg>Link<b><span>↓</span>Open in background tab</b></figcaption>
+    </figure>
+    <figure class="shot">
+      <div class="frame">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>lawsofux.com/fittss-law</span></div>
+        <div class="view">
+          <img src="img/guide-selection.png" alt="PRISM's guide on the selected word target: Copy, Search this, Define">
+          <svg viewBox="0 0 640 500" aria-hidden="true"><g fill="none"><rect x="245" y="364" width="114" height="51" rx="12" stroke="#fff" stroke-width="10"/><rect x="245" y="364" width="114" height="51" rx="12" stroke="#c0392b" stroke-width="5"/></g></svg>
+        </div>
+      </div>
+      <figcaption class="cap"><svg class="ic"><use href="#i-text"/></svg>Selected text<b><span>↓</span>Define</b></figcaption>
+    </figure>
+  </div>
+
+  <svg class="flow" viewBox="0 0 1728 200" role="img" aria-label="Press, hold still 250 ms, the guide appears, stroke, release and the command runs. An expert skips the pause, so no guide is drawn.">
+    <defs>
+      <marker id="ah-step" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#c4c9d1"/></marker>
+      <marker id="ah-arc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f4fd6"/></marker>
+    </defs>
+    <!-- the expert's shortcut: press straight to stroke -->
+    <path d="M150 62 C 150 4, 1221 4, 1221 62" fill="none" stroke="#1f4fd6" stroke-width="3" stroke-dasharray="9 7" marker-end="url(#ah-arc)"/>
+    <text class="t-arc" x="685" y="30" text-anchor="middle">Expert: no pause, so no guide</text>
+    <!-- novice steps -->
+    <g stroke="#c4c9d1" stroke-width="3" marker-end="url(#ah-step)">
+      <line x1="210" y1="104" x2="440" y2="104"/>
+      <line x1="567" y1="104" x2="797" y2="104"/>
+      <line x1="924" y1="104" x2="1154" y2="104"/>
+      <line x1="1281" y1="104" x2="1511" y2="104"/>
+    </g>
+    <g class="ico" style="color:#15171c">
+      <use href="#i-mouse" x="120" y="74" width="60" height="60"/>
+      <use href="#i-timer" x="477" y="74" width="60" height="60"/>
+      <use href="#i-move" x="1191" y="74" width="60" height="60"/>
+      <use href="#i-check" x="1548" y="74" width="60" height="60"/>
+    </g>
+    <g class="ico" style="color:#1f4fd6"><use href="#i-eye" x="834" y="74" width="60" height="60"/></g>
+    <g text-anchor="middle">
+      <text class="t-step" x="150" y="176">Press</text>
+      <text class="t-step" x="507" y="176">Hold still 250 ms</text>
+      <text class="t-on" x="864" y="176">Guide appears</text>
+      <text class="t-step" x="1221" y="176">Stroke</text>
+      <text class="t-step" x="1578" y="176">Release: it runs</text>
+    </g>
+  </svg>
+  <div class="foot"><span>Manush Patel · CSE 518 · Stony Brook University</span><span>2 / 3</span></div>
+</section>
+
+<!-- ======================================================================================= 3 -->
+<section class="slide s3" aria-label="Slide 3: contribution and evaluation">
+  <header class="top">
+    <span class="sec"><span class="n">3</span>Contribution and evaluation</span>
+    <span class="brand"><img src="img/logo.png" alt=""><b>PRISM</b></span>
+  </header>
+  <h1 class="headline">PRISM fills the empty cell; a study tests its guide</h1>
+
+  <figure class="new">
+    <figcaption class="colhead">What’s new</figcaption>
+    <svg viewBox="0 0 880 440" width="880" height="440" role="img" aria-label="Two by two: fixed commands or commands that change with the target, guide off or on. A is like Opera's gestures, B like OctoPocus, C like crxMouse, D is PRISM. A thick arrow from C to D marks where the guide is predicted to help most.">
+      <defs>
+        <marker id="ah-thin" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#c4c9d1"/></marker>
+        <marker id="ah-thick" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#1f4fd6"/></marker>
+      </defs>
+      <!-- column heads -->
+      <g class="ico" style="color:#4a505a">
+        <use href="#i-eyeoff" x="314" y="6" width="28" height="28"/>
+        <use href="#i-eye" x="696" y="6" width="28" height="28"/>
+        <use href="#i-lock" x="188" y="104" width="28" height="28"/>
+        <use href="#i-crosshair" x="188" y="300" width="28" height="28"/>
+      </g>
+      <text class="t-head" x="352" y="29">No guide</text>
+      <text class="t-head" x="734" y="29">Guide</text>
+      <!-- row heads -->
+      <g text-anchor="end">
+        <text class="t-head" x="216" y="164">Fixed</text>
+        <text class="t-head" x="216" y="360">Changes with</text>
+        <text class="t-head" x="216" y="390">the target</text>
+      </g>
+      <!-- cells -->
+      <g fill="#fff" stroke="#e1ddd3" stroke-width="2">
+        <rect x="240" y="60" width="280" height="170" rx="14"/>
+        <rect x="600" y="60" width="280" height="170" rx="14"/>
+        <rect x="240" y="270" width="280" height="170" rx="14"/>
+      </g>
+      <rect x="600" y="270" width="280" height="170" rx="14" fill="#1f4fd6"/>
+      <g text-anchor="middle">
+        <text class="t-id" x="380" y="142">A</text><text class="t-like" x="380" y="184">like Opera’s gestures</text>
+        <text class="t-id" x="740" y="142">B</text><text class="t-like" x="740" y="184">like OctoPocus</text>
+        <text class="t-id" x="380" y="352">C</text><text class="t-like" x="380" y="394">like crxMouse</text>
+        <text class="t-id" x="740" y="352" style="fill:#fff">D</text><text class="t-like" x="740" y="396" style="fill:#fff;font-weight:700;font-size:27px">PRISM</text>
+      </g>
+      <!-- the guide's effect: predicted small for fixed commands, large for contextual ones -->
+      <line x1="530" y1="145" x2="586" y2="145" stroke="#c4c9d1" stroke-width="3" marker-end="url(#ah-thin)"/>
+      <line x1="528" y1="355" x2="578" y2="355" stroke="#1f4fd6" stroke-width="10" marker-end="url(#ah-thick)"/>
+    </svg>
+    <p class="predict"><b>Prediction:</b> the guide helps most when the commands change (C → D).</p>
+  </figure>
+
+  <div class="eval">
+    <div class="colhead">How I’ll evaluate it</div>
+    <ul class="facts">
+      <li><svg class="ic"><use href="#i-users"/></svg>16 people, all four conditions</li>
+      <li><svg class="ic"><use href="#i-repeat"/></svg>24 trials each, Williams-square order</li>
+    </ul>
+    <p class="goals-h">Success, set in advance</p>
+    <div class="goals">
+      <div><b>≥ 80%</b><span>accuracy with PRISM</span></div>
+      <div><b>≤ 4 s</b><span>per command, guide on</span></div>
+      <div><b>≥ 68</b><span>usability (SUS)</span></div>
+      <div><b>≤ 50</b><span>workload (NASA-RTLX)</span></div>
+    </div>
+  </div>
+
+  <div class="contrib">
+    <div class="colhead">Contribution</div>
+    <p><svg class="ic"><use href="#i-puzzle"/></svg>PRISM, public on the Chrome Web Store</p>
+    <p><svg class="ic"><use href="#i-flask"/></svg>A test of whether the guide makes context learnable</p>
+  </div>
+  <div class="foot"><span>Manush Patel · CSE 518 · Stony Brook University</span><span>3 / 3</span></div>
+</section>
+
+</div>
+<script>
+  const deck = document.getElementById("deck");
+  const slides = [...deck.querySelectorAll(".slide")];
+  let current = 0;
+
+  function fit() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    deck.style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  function show(n) {
+    current = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
+    history.replaceState(null, "", "#" + (current + 1));
+  }
+  addEventListener("resize", fit);
+  addEventListener("keydown", (e) => {
+    if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); show(current + 1); }
+    if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); show(current - 1); }
+    if (e.key === "Home") show(0);
+    if (e.key === "End") show(slides.length - 1);
+    if (e.key === "f" || e.key === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  addEventListener("click", () => show(current + 1));
+  fit();
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>

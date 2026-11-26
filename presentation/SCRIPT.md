@@ -121,15 +121,13 @@ with the cursor.
 - Assertion–evidence slides: [Penn State, Scientific Presentations](https://writing.engr.psu.edu/research.html);
   [study (ASEE)](https://peer.asee.org/assertion-evidence-slides-appear-to-lead-to-better-comprehension-and-recall-of-more-complex-concepts.pdf).
 
-The screenshots are real captures of the extension's guide on Wikipedia's *Fitts's law* article
-(`store-assets/new/`). The icons are Lucide (ISC licence).
+The screenshots on slide 2 are real captures of the extension's guide on Laws of UX's *Fitts's Law* page
+(lawsofux.com/fittss-law, by Jon Yablonski), taken on 2026-11-25 in a throwaway Chrome with the project's
+e2e launcher; the tab was closed with the button held, so no command ran. The icons are Lucide (ISC licence).
 
 ## Changing a slide
 
-The HTML deck and its build scripts were removed on 2026-11-25 to keep this folder to the script and the
-PowerPoint. To change a slide, bring them back from commit `07521c7`:
-
-    git checkout 07521c7 -- presentation/deck presentation/build presentation/.gitignore
-
-Then follow the steps in that commit's copy of this file: `git show 07521c7:presentation/SCRIPT.md`, the
-section "Rebuilding the PDF and PowerPoint after an edit".
+The HTML deck and its build scripts are kept in git history, not in this folder. To change a slide, find
+the newest commit that has them (`git log --oneline -- presentation/deck`), restore `presentation/deck` and
+`presentation/build` from it, edit `presentation/deck/index.html`, screenshot each slide at 1920 × 1080 into
+`presentation/preview/`, and run `cd presentation/build && npm install && node build-slides-pptx.js`.
