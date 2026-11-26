@@ -2,14 +2,13 @@
 
 CSE 518 class talk, **Tuesday 2026-12-01 on Zoom**: 3 minutes for 3 slides, then 1 minute of questions.
 
-**The slides:**
-- `presentation/deck/index.html` is the deck to present. Open it in Chrome and press **F** for full screen.
-  Advance with → / Space / click; go back with ←. Share the Chrome window in Zoom.
-- `presentation/PRISM-slides.pdf` is the same three slides as a PDF, for handing in.
-- `presentation/PRISM-slides.pptx` is the same three slides in PowerPoint, with this script in the speaker
-  notes. The slides are pictures of the deck, so edit `index.html`, not the PowerPoint file. Rebuild them with
-  `cd presentation/build && node build-slides-pptx.js` after a new screenshot (see the end of this file).
-- `presentation/PRISM-talk.pptx` is the earlier dark version. Don't present it.
+**The slides are `presentation/PRISM-slides.pptx`**: three slides, with this script in each slide's speaker notes.
+- **To present on Zoom:** open it in PowerPoint and start the slide show (F5). In Zoom, share the slide-show
+  window. With two screens, Presenter View shows your notes on the other one.
+- **To hand in a PDF:** in PowerPoint, File → Export → Create PDF/XPS.
+- **To change a slide, ask first.** The slides are pictures, made from an HTML deck that was removed from this
+  folder on 2026-11-25. It's still in git history (see the end of this file). The speaker notes are a copy of
+  this script, so editing this file doesn't change them.
 
 **The required format (Prof. Bi, announcement of 2026-11-02):** 3 minutes, at most 3 slides:
 
@@ -123,14 +122,14 @@ with the cursor.
   [study (ASEE)](https://peer.asee.org/assertion-evidence-slides-appear-to-lead-to-better-comprehension-and-recall-of-more-complex-concepts.pdf).
 
 The screenshots are real captures of the extension's guide on Wikipedia's *Fitts's law* article
-(`store-assets/new/`), cropped by `presentation/build/deck-images.js`. The icons are Lucide (ISC licence),
-inlined by `presentation/build/deck-icons.js`.
+(`store-assets/new/`). The icons are Lucide (ISC licence).
 
-## Rebuilding the PDF and PowerPoint after an edit
+## Changing a slide
 
-1. Edit `presentation/deck/index.html`.
-2. Serve the project (`node tools/serve.mjs --port=8093`), open
-   `http://localhost:8093/presentation/deck/index.html` at 1920 × 1080, and save each slide as
-   `presentation/preview/slide-1.png` … `slide-3.png`. Ctrl+P → *Save as PDF* gives `PRISM-slides.pdf`.
-3. `cd presentation/build && node build-slides-pptx.js` puts those three pictures and this script's words
-   into `PRISM-slides.pptx`.
+The HTML deck and its build scripts were removed on 2026-11-25 to keep this folder to the script and the
+PowerPoint. To change a slide, bring them back from commit `07521c7`:
+
+    git checkout 07521c7 -- presentation/deck presentation/build presentation/.gitignore
+
+Then follow the steps in that commit's copy of this file: `git show 07521c7:presentation/SCRIPT.md`, the
+section "Rebuilding the PDF and PowerPoint after an edit".

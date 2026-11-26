@@ -1,4 +1,0 @@
-# Deck build tooling (local only)
-build/node_modules/
-build/.venv/
-build/package-lock.json

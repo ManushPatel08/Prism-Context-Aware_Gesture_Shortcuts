@@ -1310,3 +1310,15 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   P-05's B (1.3 s) and P-02's B (1.1 s); everywhere else practice took 7–12 s. `blockShape` counts
   4 + 24 but not pace, so the console let it pass. A pace warning was offered, not built.
 - Pilot slots used: 1–5; all four orders run; only P-02 ran guide-off blocks.
+
+## 2026-11-25 night: the talk slides, redone to the format and trimmed
+
+- **Format (Prof. Bi, 2026-11-02):** 3 minutes, at most 3 slides: research problem (45 s), research
+  approach (75 s), contribution and evaluation (60 s). Each slide's top-left corner now names its part.
+- The student found the white deck too wordy and asked for "icons visuals... aesthetic and minimalistic".
+  Rebuilt in commit `07521c7` (Lucide line icons, a chart, a drawing, the guide screenshots, the 2x2).
+- The student then asked to keep only "the report, script and ppt". `presentation/` now holds just
+  `SCRIPT.md` and `PRISM-slides.pptx` (the slides as pictures, the script in the speaker notes). Removed:
+  the old dark `PRISM-talk.pptx`, the PDF, the HTML deck, its build scripts, previews and
+  `assets/poster.png` (nothing referenced it). To change a slide, restore them from `07521c7`
+  (SCRIPT.md, "Changing a slide"). The report files in `docs/report/` were not touched.
