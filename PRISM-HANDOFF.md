@@ -1343,3 +1343,4 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
 - `docs/report/01-…`, `02-…`, `03-…` are the September drafts the report superseded. Kept; not deleted.
 - The new slides (Laws of UX screenshots, paper background) are still waiting to replace
   `presentation/PRISM-slides.pptx`: PowerPoint has it open. Built copy: the deck source in `3f2d451`.
+- **2026-11-26:** at the student's request the report PDF moved to `presentation/PRISM-report.pdf`, beside the slides and the script. Its source stays in `docs/report/report.html` (+ `figures/`); re-print into `presentation/`.
