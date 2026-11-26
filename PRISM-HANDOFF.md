@@ -1322,3 +1322,7 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   the old dark `PRISM-talk.pptx`, the PDF, the HTML deck, its build scripts, previews and
   `assets/poster.png` (nothing referenced it). To change a slide, restore them from `07521c7`
   (SCRIPT.md, "Changing a slide"). The report files in `docs/report/` were not touched.
+- **Later the same night:** slide 2's screenshots were retaken on Laws of UX's "Fitts's Law" page (less
+  cluttered than Wikipedia) and every slide got a paper background with a faint dot grid. The deck source
+  is in commit `3f2d451` (`presentation/build/capture-guide.mjs` retakes the screenshots). The student asked
+  for the script "in pdf not md", so `presentation/` now holds `SCRIPT.pdf` and `PRISM-slides.pptx`.
