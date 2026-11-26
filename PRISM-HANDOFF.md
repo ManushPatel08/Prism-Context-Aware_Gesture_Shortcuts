@@ -1231,3 +1231,26 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   opens the gesture menu fine (added to the record as a clarification; the words of the day stay).
   Still open: most Review observation fields were left blank.
 - Pilot slots raised from 4 to 15 (the student may get more piloters). 5–8 repeat orders 1–4.
+
+## 2026-11-25 evening — piloter 2 done; the record's date was UTC
+
+- **P-02 (order B C A D, all four blocks, no skips, mouse):** §8.1 OK on `P-02_final.json` (112
+  records, 16 practice + 96 logged, 4 RTLX + SUS, INCOMPLETE 0). Every block ran its own 4 + 24, with
+  practice once (the new lock held). 0 stop rules, 21 requests all to `localhost:8080`, 0 console
+  errors. Guide onset on 21 of 24 logged trials in B and 20 of 24 in D, none in A or C. Dead band 0 of
+  116 presses; 3 normal menus; 8 strokes past 34 px named no command. No command: C 3, A 1; one Copy
+  link on the wrong kind (C). Trackpad 7 first, 1 retry (Close tab). Two-token: six plates; Close tab
+  and New tab first time (a pause after the first direction on New tab); from memory (C) first.
+- With B first, the guide-off blocks ran without a script; P-01's order (A first) is the one that
+  needed skips.
+- **Thin on words:** consent ticked 1.6 s after the testbed came to the front; the debrief took 2 s
+  with nothing typed; Review blank. Blocks 1.9–2.7 min, whole visit 12.7 min. So for P-02 the four
+  research questions have counts but no piloter words. The student was asked whether the debrief
+  was asked aloud; recalled answers go in as `clarifications`.
+- **Bug fixed (9f0f8e9):** the console dated records with the UTC day, so P-02 (20:58 EST on the
+  25th) read 2026-11-26. It now writes the local date. P-02 corrected, noted under *Added after the
+  session*. P-01 started at 18:57 and was dated right.
+- P-03 was under way when this was written (order C D B A, C and A skipped up front). That console
+  loaded the old code, so its record will say 2026-11-26 and needs the same correction. The full
+  suite and `pilot:selftest` wait until its Chrome closes (only `pilot-console.test.js`, 22/22, was
+  run beside a live session).
