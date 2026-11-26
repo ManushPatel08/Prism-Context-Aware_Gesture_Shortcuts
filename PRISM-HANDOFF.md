@@ -1291,3 +1291,22 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
 - Earlier the same evening the student asked to "generalize these results for 6 piloteers". Declined
   inventing records; offered real piloters, a 3-person summary with its limits, or a labelled study
   estimate. No answer yet.
+
+## 2026-11-25 evening — piloter 5 done; a stop rule the operator explained
+
+- **P-05 (slot 5 = order 1, A B D C; A and C skipped up front, so B then D; mouse):** §8.1 OK on
+  `P-05_after-block-2.json` (56 records, 2 RTLX, INCOMPLETE 0, no SUS). 4 + 24 in both blocks. 21
+  requests, all to `localhost:8080`; 0 console errors. Guide onset on 4 of 24 logged trials in B and
+  21 of 24 in D. Dead band 0 of 61 presses. No command: D 1. Trackpad 7 first, 1 retry (Copy; Back
+  ran instead). Two-token: six plates; Close tab and New tab first with no pause (no guide shown);
+  from memory first. Visit 4.9 min, consent 2.2 s, debrief 1.9 s with nothing typed.
+- **Stop rule:** a `view-source:` tab of the testbed opened at 21:40, 0.7 s after block 3's practice
+  was started. The student says they opened it by accident. Recorded as `clarifications.stop`, tied
+  to the alert's id; the alert stays and the record and summary show the explanation beside it
+  (`record.mjs`: `explanation()`). A web page cannot open a view-source tab, so it was the browser's
+  UI, not PRISM.
+- **Practice that wasn't practice:** block 3's (D) four practice trials took 1.0 s in all, a median
+  of 166 ms per stroke, and none ran the prompted command. The same 1-second practice happened in
+  P-05's B (1.3 s) and P-02's B (1.1 s); everywhere else practice took 7–12 s. `blockShape` counts
+  4 + 24 but not pace, so the console let it pass. A pace warning was offered, not built.
+- Pilot slots used: 1–5; all four orders run; only P-02 ran guide-off blocks.

@@ -374,6 +374,13 @@ test('record: a clarification added after the session sits beside the words of t
   assert.ok(markdown.includes('i would right click on trackpad'), 'the words of the day stay');
   const summary = renderPilotSummary([record]);
   assert.match(summary, /Mouse preferred; on the trackpad a right-click opens the gesture menu\. _\(clarified after the session\)_/);
+
+  // P-05, 2026-11-25: a stop rule the operator explained. The alert stays; the reason sits beside it.
+  record.alerts = [{ id: 'tab-1', level: 'stop', text: 'A real tab opened (view-source:x). Guide §12: stop.', at: 0 }];
+  record.clarifications.stop = { by: 'operator', date: '2026-11-25', alert: 'tab-1', text: 'Opened by the operator by accident.' };
+  const explained = '— _explained after the session (operator): Opened by the operator by accident._';
+  assert.ok(renderRecordMarkdown(record, content).includes(`Guide §12: stop. ${explained}`));
+  assert.ok(renderPilotSummary([record]).includes(`- P-01: A real tab opened (view-source:x). Guide §12: stop. ${explained}`));
 });
 
 test('record: skipped guide-off blocks are shown as skipped, with why, and no SUS', () => {

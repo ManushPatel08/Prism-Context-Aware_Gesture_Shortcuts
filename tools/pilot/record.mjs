@@ -29,7 +29,17 @@ const CLARIFIED = Object.freeze({
   device: 'Device preference',
   protocol: 'Per-block practice check',
   date: 'Date corrected',
+  stop: 'Stop rule explained',
 });
+
+/**
+ * A stop rule explained after the session (P-05, 2026-11-25: the operator opened a
+ * tab by accident). The alert stays; the explanation is shown beside it.
+ */
+function explanation(record, alert) {
+  const entry = Object.values(record.clarifications ?? {}).find((item) => item?.alert === alert.id);
+  return entry ? ` — _explained after the session (${cell(entry.by)}): ${cell(entry.text)}_` : '';
+}
 
 /** A cell or line, with pipes and line breaks made table-safe. */
 function cell(value) {
@@ -275,7 +285,7 @@ export function renderRecordMarkdown(record, content) {
   const stops = (record.alerts ?? []).filter((alert) => alert.level === 'stop');
   const warns = (record.alerts ?? []).filter((alert) => alert.level !== 'stop');
   out.push(`- Stop rules tripped: **${stops.length}**`);
-  for (const alert of stops) out.push(`  - ${clock(alert.at)} ${cell(alert.text)}`);
+  for (const alert of stops) out.push(`  - ${clock(alert.at)} ${cell(alert.text)}${explanation(record, alert)}`);
   if (warns.length) {
     out.push(`- Notes: ${warns.length}`);
     for (const alert of warns) out.push(`  - ${clock(alert.at)} ${cell(alert.text)}`);
@@ -423,7 +433,7 @@ export function renderPilotSummary(records) {
   for (const r of list) {
     for (const alert of (r.alerts ?? []).filter((entry) => entry.level === 'stop')) {
       any = true;
-      out.push(`- ${r.participant}: ${cell(alert.text)}`);
+      out.push(`- ${r.participant}: ${cell(alert.text)}${explanation(r, alert)}`);
     }
   }
   if (!any) out.push('None recorded by the console. Add anything a person saw that the browser could not.');
