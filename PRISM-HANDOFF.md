@@ -1272,3 +1272,22 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   have never seen PRISM, so who P-02 and P-03 were matters to §10. Asked; not yet answered.
 - Record and summary now say "no guide shown" when a two-token stroke ran without a pause. 1,005 tests
   pass (983 + the console's 22).
+
+## 2026-11-25 evening — piloter 4 done; all four block orders run
+
+- **P-04 (order D A C B; A and C skipped up front, so D then B; mouse):** §8.1 OK on
+  `P-04_after-block-2.json` (56 records, 8 practice + 48 logged, 2 RTLX, INCOMPLETE 0, no SUS). Clean
+  4 + 24 in both blocks. 0 stop rules, 21 requests all to `localhost:8080`, 0 console errors. Dated
+  2026-11-25 by the console itself (the local-date fix works live). Guide onset on 17 of 24 logged
+  trials in D and 5 of 24 in B. Dead band 0 of 56 presses, 0 menus, 2 strokes past 34 px named no
+  command. No command: B 1. Copy… confusion 0. Trackpad 8/8 first time (the guide came up on 2 of
+  the 8). Two-token: six plates; Close tab and New tab first time with no pause, so no guide shown;
+  from memory (C) first.
+- Same shape as P-03: consent 1.4 s, debrief 1.6 s with nothing typed, Review blank, the whole visit
+  4.7 min (launched 21:30, 13 min after P-03 closed). Every piloter's debrief and Review fields are
+  empty except P-01's. The question of whether P-02 to P-04 were new people is still unanswered.
+- Orders 1–4 have now all run. Only P-02 ran the guide-off blocks (A, C); P-01, P-03 and P-04 skipped
+  both.
+- Earlier the same evening the student asked to "generalize these results for 6 piloteers". Declined
+  inventing records; offered real piloters, a 3-person summary with its limits, or a labelled study
+  estimate. No answer yet.
