@@ -568,3 +568,27 @@ reason unrelated to the technique. No VRM row changes. FR-11 and FR-12 evidence 
 **What changed:** the pilot console only (`tools/pilot/`), `PILOT-DAY.md` and this entry. Nothing under
 `src/` changed. PILOT-GUIDE, SRS, VRM and PLAN are unchanged. If the study's own protocol is to drop the
 script too, that is a separate ruling and touches NFR-03.
+
+---
+
+## 2026-11-26 — The five volunteer sessions are the project's user study (STUDENT RULING)
+
+**Ruling:** the sessions P-01 to P-05 (2026-11-24/25) are the project's user study, and no further sessions are
+planned. For these five sessions this supersedes PILOT-GUIDE §0 ("no pilot data is ever analysed").
+
+**How they are reported** (report §4.3–§4.5, slide 3, script): as a five-participant within-subjects study, run
+with the pilot-day procedure. No familiarisation script or demonstration; the unguided conditions A and C were
+optional and only one participant ran them; descriptive statistics only, no significance tests. Definitions are
+STUDY-PROTOCOL §1's: accuracy over logged trials with an abandoned trial wrong; selection time = release −
+capture start on correct trials; RTLX unweighted; SUS standard scoring.
+
+**Results (computed 2026-11-26 from the exports in `data/pilot/`):** D (context + guide) n = 5: accuracy 99.2%
+(95.8–100), time 1.07 s, RTLX 16.8, guide on 77% of trials, 1 of 120 abandoned. B (fixed + guide) n = 5: 96.7%,
+0.85 s, RTLX 23.0, guide 50%. C n = 1: 66.7%, 3 of 24 abandoned. A n = 1: 87.5%. Final-block guided time 0.97 s.
+SUS n = 1: 77.5. 288 logged trials, none incomplete.
+
+**What the report states as limits, so the ruling costs nothing hidden:** N = 5 against the protocol's 16; the
+guide-off versus guide-on interaction rests on one participant (suggested, not established); block order not
+fully balanced (B first ×3, D first ×2); prior exposure to PRISM not recorded; three practice blocks finished in
+about a second; SUS from one participant; Chrome on Windows with a mouse only. NFR-03 was met without the
+≤ 5-minute familiarisation its wording assumes (stricter, not looser).

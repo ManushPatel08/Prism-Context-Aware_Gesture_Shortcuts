@@ -1344,3 +1344,8 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
 - The new slides (Laws of UX screenshots, paper background) are still waiting to replace
   `presentation/PRISM-slides.pptx`: PowerPoint has it open. Built copy: the deck source in `3f2d451`.
 - **2026-11-26:** at the student's request the report PDF moved to `presentation/PRISM-report.pdf`, beside the slides and the script. Its source stays in `docs/report/report.html` (+ `figures/`); re-print into `presentation/`.
+
+## 2026-11-26 — the five sessions are the study (student ruling)
+
+- The student ruled that P-01 to P-05 are the project's user study and no more sessions are planned (`DECISIONS.md`, 2026-11-26). The report (§4.3 design as run, §4.4 results with Table 5, §4.5 threats to validity), slide 3 ("Study results") and the script now present them that way: D 99.2% accuracy, 0.97 s final-block time, RTLX 16.8, guide on 77% of PRISM trials vs 50% fixed; one participant's no-guide accuracy 66.7% (context) / 87.5% (fixed). Descriptive only; the interaction is stated as suggested by one participant.
+- The talk is on **2026-12-04**. `presentation/` holds `PRISM-report.pdf` (15 pp.), `PRISM-slides.pptx` and `SCRIPT.pdf`.
