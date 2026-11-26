@@ -28,6 +28,7 @@ const RESULT_WORDS = Object.freeze({ first: 'worked first time', retry: 'needed 
 const CLARIFIED = Object.freeze({
   device: 'Device preference',
   protocol: 'Per-block practice check',
+  date: 'Date corrected',
 });
 
 /** A cell or line, with pipes and line breaks made table-safe. */
@@ -388,7 +389,7 @@ export function renderPilotSummary(records) {
     const by = Object.fromEntries((r.probes?.twotoken?.steps ?? []).map((step) => [step.id, step]));
     const w = (step) => (step ? step.result : '—');
     out.push(
-      `| ${r.participant} | ${by.hold ? (by.hold.sixPlates ? 'yes' : 'no') : '—'} | ${w(by.close)} | ${w(by.new)} | ${by.close || by.new ? `${by.close?.pausedAfterFirst ? 'close ' : ''}${by.new?.pausedAfterFirst ? 'new' : ''}`.trim() || 'no' : '—'} | ${w(by.memory)} |`,
+      `| ${r.participant} | ${by.hold ? (by.hold.sixPlates ? 'yes' : 'no') : '—'} | ${w(by.close)} | ${w(by.new)} | ${by.close || by.new ? [by.close?.pausedAfterFirst && 'Close tab', by.new?.pausedAfterFirst && 'New tab'].filter(Boolean).join(', ') || 'no' : '—'} | ${w(by.memory)} |`,
     );
   }
   out.push('');

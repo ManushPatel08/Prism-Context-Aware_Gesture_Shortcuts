@@ -573,3 +573,13 @@ export function minutes(from, to) {
   if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
   return Math.round(((to - from) / 60000) * 10) / 10;
 }
+
+/**
+ * The calendar date on this machine's clock, YYYY-MM-DD. Not toISOString(): that is
+ * the UTC date, a day ahead for any session started after 19:00 Eastern (P-02).
+ */
+export function localDate(ms) {
+  const d = new Date(ms);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}

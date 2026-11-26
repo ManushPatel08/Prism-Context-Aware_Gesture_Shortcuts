@@ -30,6 +30,7 @@ import {
   guideCounts,
   isOffMachine,
   isUnstartedRecord,
+  localDate,
   nextPiloter,
   planFor,
   probeVerdict,
@@ -393,9 +394,19 @@ test('record: skipped guide-off blocks are shown as skipped, with why, and no SU
   assert.doesNotMatch(summary, /undefined|NaN/);
 });
 
+test('record: the date is this machine\'s calendar day, not UTC\'s (P-02, 2026-11-25 at 20:59 EST)', () => {
+  assert.equal(localDate(new Date(2026, 10, 25, 20, 59).getTime()), '2026-11-25');
+  assert.equal(localDate(new Date(2026, 10, 25, 23, 59).getTime()), '2026-11-25');
+  assert.equal(localDate(new Date(2026, 0, 5, 0, 1).getTime()), '2026-01-05');
+  const record = sampleRecord(2);
+  record.clarifications = { date: { by: 'Claude', date: '2026-11-25', text: 'Recorded as 2026-11-26, the UTC date.' } };
+  assert.ok(renderRecordMarkdown(record, content).includes('- **Date corrected** (Claude, 2026-11-25): Recorded as 2026-11-26'));
+});
+
 test('record: the summary lays piloters side by side and recommends nothing', () => {
   const summary = renderPilotSummary([sampleRecord(2), sampleRecord(1)]);
   assert.ok(summary.indexOf('| P-01 |') < summary.indexOf('| P-02 |'));
+  assert.match(summary, /\| P-01 \| no \| first \| never \| Close tab \| first \|/, 'the pause column names the stroke');
   assert.match(summary, /untested: 3, 4/);
   assert.match(summary, /\*\*2 of 2\*\* observed presses in the dead band/);
   assert.match(summary, /The threshold ruling is the student's/);
