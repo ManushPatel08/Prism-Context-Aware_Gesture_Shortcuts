@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRISM talk</title>
+<!--
+  PRISM: the 3-minute CSE 518 talk (Zoom, 2026-12-01). Open this file in Chrome, press F for full screen,
+  then → / Space / click to advance and ← to go back. Print (Ctrl+P, "Save as PDF") gives one slide per page.
+
+  Style: assertion–evidence (Alley, Penn State). Every headline is the slide's one claim as a sentence,
+  and the body is the evidence, not bullets. The words to say are in presentation/SCRIPT.md.
+
+  Numbers rule: the study has not run. Every number here is sourced (see SCRIPT.md, "Where every number
+  comes from"); the KLM times are labelled as model predictions.
+-->
+<link rel="icon" href="img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,500;0,8..60,600;1,8..60,500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #ffffff;
+    --ink: #15171c;
+    --ink-2: #4a505a;
+    --ink-3: #6b7380;
+    --rule: #e3e6ea;
+    --guide: #1f4fd6;   /* the guide's own blue, from the extension */
+    --cost: #c0392b;    /* what a gesture skips */
+    --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --sans: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: #1b1d21; overflow: hidden; font-family: var(--sans); color: var(--ink); }
+
+  /* A fixed 1920 x 1080 stage, scaled to the window, so the layout is identical on any screen. */
+  .deck { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 50% 50%; }
+  .slide { position: absolute; inset: 0; background: var(--paper); display: none; padding: 0 96px; }
+  .slide.active { display: block; }
+
+  .headline {
+    position: absolute; left: 96px; right: 96px;
+    font-family: var(--serif); font-weight: 600; letter-spacing: -0.01em; line-height: 1.08;
+  }
+  .foot { position: absolute; left: 96px; right: 96px; bottom: 34px; display: flex; justify-content: space-between;
+          font-size: 18px; color: var(--ink-3); }
+  .cite { font-size: 17px; color: var(--ink-3); }
+  .k-cost { color: var(--cost); }
+  .k-guide { color: var(--guide); }
+
+  /* ---------- slide 1 ---------- */
+  .masthead { position: absolute; left: 96px; right: 96px; top: 52px; display: flex; align-items: center; gap: 16px; font-size: 22px; color: var(--ink-2); }
+  .masthead img { width: 44px; height: 44px; border-radius: 10px; }
+  .masthead b { font-size: 28px; color: var(--ink); font-weight: 700; letter-spacing: 0.01em; }
+  .masthead .by { margin-left: auto; }
+  .s1 .headline { top: 132px; font-size: 80px; }
+  .s1 .klm { position: absolute; left: 96px; top: 300px; width: 1040px; }
+  .figlabel { font-size: 24px; font-weight: 600; margin-bottom: 18px; }
+  .figlabel span { font-weight: 400; color: var(--ink-3); }
+  .legend { display: flex; gap: 34px; margin-top: 8px; font-size: 19px; color: var(--ink-2); }
+  .legend i { display: inline-block; width: 18px; height: 18px; border-radius: 3px; vertical-align: -3px; margin-right: 9px; }
+  .klm .cite { margin-top: 14px; max-width: 1000px; line-height: 1.35; }
+
+  .s1 .bg { position: absolute; left: 1212px; right: 96px; top: 300px; }
+  .bg h2 { font-family: var(--serif); font-weight: 600; font-size: 34px; margin-bottom: 22px; }
+  .timeline { list-style: none; position: relative; }
+  .timeline::before { content: ""; position: absolute; left: 7px; top: 12px; bottom: 30px; width: 2px; background: var(--rule); }
+  .timeline li { position: relative; padding-left: 38px; margin-bottom: 20px; }
+  .timeline li::before { content: ""; position: absolute; left: 0; top: 9px; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-3); }
+  .timeline .yr { font-family: var(--serif); font-weight: 600; font-size: 22px; margin-right: 10px; }
+  .timeline .what { font-size: 22px; font-weight: 600; }
+  .timeline p { font-size: 20px; color: var(--ink-2); line-height: 1.3; margin-top: 2px; }
+  .timeline .cite { font-size: 16px; }
+  .gap { font-size: 23px; font-weight: 700; color: var(--cost); padding-left: 38px; line-height: 1.3; }
+  .rq { position: absolute; left: 96px; right: 96px; top: 952px; font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 40px; color: var(--guide); }
+
+  /* ---------- slide 2 ---------- */
+  .s2 .headline { top: 96px; font-size: 64px; max-width: 1640px; }
+  .shots { position: absolute; left: 96px; right: 96px; top: 320px; display: flex; gap: 48px; }
+  .shot { width: 544px; }
+  .shot .frame { position: relative; width: 544px; height: 425px; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 6px 24px rgba(20,24,32,.12); outline: 1px solid var(--rule); }
+  .shot img { display: block; width: 100%; height: 100%; }
+  .shot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .shot .where { margin-top: 20px; font-size: 22px; color: var(--ink-3); }
+  .shot .cmd { font-size: 32px; font-weight: 600; margin-top: 2px; }
+  .shot .cmd .arrow { color: var(--guide); font-weight: 700; margin-right: 10px; }
+  .flow { position: absolute; left: 96px; right: 96px; top: 880px; }
+
+  /* ---------- slide 3 ---------- */
+  .s3 .headline { top: 96px; font-size: 64px; }
+  .matrix { position: absolute; left: 96px; top: 262px; width: 900px; }
+  .matrix table { border-collapse: separate; border-spacing: 14px; margin-left: -14px; }
+  .matrix th { font-weight: 600; font-size: 22px; color: var(--ink-2); text-align: center; padding-bottom: 2px; }
+  .matrix th.row { text-align: right; padding-right: 10px; width: 170px; line-height: 1.2; }
+  .matrix td { width: 340px; height: 196px; border: 2px solid var(--rule); border-radius: 12px; vertical-align: middle; text-align: center; }
+  .matrix td .id { font-family: var(--serif); font-weight: 600; font-size: 56px; color: var(--ink-3); line-height: 1; }
+  .matrix td .like { font-size: 20px; color: var(--ink-2); margin-top: 10px; }
+  .matrix td.prism { background: var(--guide); border-color: var(--guide); }
+  .matrix td.prism .id, .matrix td.prism .like { color: #fff; }
+  .matrix td.prism .like { font-weight: 600; font-size: 24px; }
+  .predict { margin-top: 10px; padding-left: 170px; font-size: 22px; color: var(--ink-2); line-height: 1.35; max-width: 880px; }
+  .predict b { color: var(--ink); }
+
+  .method { position: absolute; left: 1096px; right: 96px; top: 300px; }
+  .method h3 { font-family: var(--serif); font-weight: 600; font-size: 30px; margin-bottom: 12px; }
+  .facts { font-size: 21px; color: var(--ink-2); line-height: 1.45; margin-bottom: 36px; }
+  .goals { width: 100%; border-collapse: collapse; }
+  .goals td { padding: 13px 0; border-top: 1px solid var(--rule); vertical-align: baseline; }
+  .goals tr:last-child td { border-bottom: 1px solid var(--rule); }
+  .goals .n { font-family: var(--serif); font-weight: 600; font-size: 44px; width: 190px; white-space: nowrap; }
+  .goals .l { font-size: 21px; color: var(--ink-2); line-height: 1.3; }
+  .contrib { position: absolute; left: 96px; right: 96px; top: 892px; font-size: 25px; line-height: 1.4; color: var(--ink-2); border-top: 1px solid var(--rule); padding-top: 22px; }
+  .contrib b { color: var(--ink); }
+
+  @media print {
+    @page { size: 1920px 1080px; margin: 0; }
+    body { background: none; overflow: visible; }
+    .deck { position: static; transform: none !important; }
+    .slide { display: block !important; position: relative; width: 1920px; height: 1080px; page-break-after: always; break-after: page; }
+  }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+<!-- ======================================================================================= 1 -->
+<section class="slide s1" aria-label="Slide 1: research problem">
+  <div class="masthead">
+    <img src="img/logo.png" alt="PRISM logo">
+    <b>PRISM</b><span>context-aware gesture shortcuts with a live guide</span>
+    <span class="by">Manush Patel · CSE 518 · Stony Brook University</span>
+  </div>
+  <h1 class="headline">Mouse gestures are fast, but invisible</h1>
+
+  <figure class="klm">
+    <figcaption class="figlabel">Time per command <span>· Keystroke-Level Model prediction, expert</span></figcaption>
+    <svg viewBox="0 0 1040 372" width="1040" height="372" role="img" aria-labelledby="klm-t klm-d">
+      <title id="klm-t">Predicted time per command</title>
+      <desc id="klm-d">Right-click menu 2.85 s: think 1.35, click 0.2, aim 1.10, click 0.2. Keyboard shortcut from the mouse 2.71 s: think 1.35, hand 0.40, keys 0.56, hand 0.40. Gesture: think 1.35, press 0.1, flick (to be measured), release 0.1, so 1.55 s plus the flick.</desc>
+      <defs>
+        <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="10" height="10" fill="#eef2fd"/><line x1="0" y1="0" x2="0" y2="10" stroke="#8fa7ea" stroke-width="2.5"/>
+        </pattern>
+        <clipPath id="r1"><rect x="0" y="40" width="855" height="50" rx="6"/></clipPath>
+        <clipPath id="r2"><rect x="0" y="166" width="813" height="50" rx="6"/></clipPath>
+        <clipPath id="r3"><rect x="0" y="292" width="617" height="50" rx="6"/></clipPath>
+      </defs>
+      <style>
+        .rn { font: 600 22px "Source Sans 3", "Segoe UI", sans-serif; fill: #15171c; }
+        .sl { font: 600 19px "Source Sans 3", "Segoe UI", sans-serif; fill: #fff; }
+        .tot { font: 600 30px "Source Serif 4", Georgia, serif; fill: #15171c; }
+        .q { font: 700 22px "Source Sans 3", "Segoe UI", sans-serif; fill: #1f4fd6; paint-order: stroke; stroke: #fff; stroke-width: 7px; stroke-linejoin: round; }
+      </style>
+      <!-- 1 s = 300 px; a 2 px surface gap between segments -->
+      <text class="rn" x="0" y="26">Right-click menu → <tspan font-weight="400">Copy link address</tspan></text>
+      <g clip-path="url(#r1)">
+        <rect x="0"   y="40" width="403" height="50" fill="#6b7380"><title>think (M): 1.35 s</title></rect>
+        <rect x="405" y="40" width="58"  height="50" fill="#6b7380"><title>right-click (BB): 0.20 s</title></rect>
+        <rect x="465" y="40" width="328" height="50" fill="#c0392b"><title>aim at the item (P): 1.10 s</title></rect>
+        <rect x="795" y="40" width="60"  height="50" fill="#6b7380"><title>click (BB): 0.20 s</title></rect>
+      </g>
+      <text class="sl" x="16" y="72">think</text>
+      <text class="sl" x="481" y="72">aim at the item</text>
+      <text class="tot" x="873" y="76">2.85 s</text>
+
+      <text class="rn" x="0" y="152">Keyboard shortcut → <tspan font-weight="400">Ctrl+W, hand starting on the mouse</tspan></text>
+      <g clip-path="url(#r2)">
+        <rect x="0"   y="166" width="403" height="50" fill="#6b7380"><title>think (M): 1.35 s</title></rect>
+        <rect x="405" y="166" width="118" height="50" fill="#c0392b"><title>hand to keyboard (H): 0.40 s</title></rect>
+        <rect x="525" y="166" width="166" height="50" fill="#6b7380"><title>two keys (K K): 0.56 s</title></rect>
+        <rect x="693" y="166" width="120" height="50" fill="#c0392b"><title>hand back to mouse (H): 0.40 s</title></rect>
+      </g>
+      <text class="sl" x="16" y="198">think</text>
+      <text class="sl" x="421" y="198">hand</text>
+      <text class="sl" x="541" y="198">keys</text>
+      <text class="sl" x="709" y="198">hand</text>
+      <text class="tot" x="831" y="202">2.71 s</text>
+
+      <text class="rn" x="0" y="278">Mouse gesture → <tspan font-weight="400">press, flick, release</tspan></text>
+      <g clip-path="url(#r3)">
+        <rect x="0"   y="292" width="403" height="50" fill="#6b7380"><title>think (M): 1.35 s</title></rect>
+        <rect x="405" y="292" width="28"  height="50" fill="#1f4fd6"><title>press (B): 0.10 s</title></rect>
+        <rect x="435" y="292" width="150" height="50" fill="url(#hatch)"><title>flick: its length is measured in the study</title></rect>
+        <rect x="587" y="292" width="30"  height="50" fill="#1f4fd6"><title>release (B): 0.10 s</title></rect>
+      </g>
+      <rect x="436" y="293" width="148" height="48" fill="none" stroke="#1f4fd6" stroke-width="2" stroke-dasharray="6 5"/>
+      <text class="q" x="476" y="325">flick ?</text>
+      <text class="sl" x="16" y="324">think</text>
+      <text class="tot" x="635" y="328">1.55 s + flick</text>
+    </svg>
+    <div class="legend">
+      <span><i style="background:#c0392b"></i>aiming and hand moves: what a gesture skips</span>
+      <span><i style="background:#6b7380"></i>thinking, clicks, keys</span>
+      <span><i style="background-image:repeating-linear-gradient(45deg,#1f4fd6 0 3px,#e9eefc 3px 7px)"></i>flick: measured in the study</span>
+    </div>
+    <p class="cite">Card, Moran &amp; Newell (1980); operator times from Kieras (2001). Expert, error-free. The menu figure leaves out searching the menu, so it flatters the menu.</p>
+  </figure>
+
+  <aside class="bg">
+    <h2>Background</h2>
+    <ol class="timeline">
+      <li><span class="yr">1993</span><span class="what">Marking menus</span>
+        <p>Wait ⅓ s and a menu appears; experts just make the mark.</p>
+        <span class="cite">Kurtenbach &amp; Buxton, INTERCHI ’93</span></li>
+      <li><span class="yr">2001</span><span class="what">Gestures ship in a browser</span>
+        <p>Opera 5.10: hold the right button and move.</p></li>
+      <li><span class="yr">2008</span><span class="what">OctoPocus</span>
+        <p>A guide draws each gesture as you go, for one fixed set.</p>
+        <span class="cite">Bau &amp; Mackay, UIST ’08</span></li>
+      <li><span class="yr">2009</span><span class="what">Stroke shortcuts</span>
+        <p>Recalled better than keyboard shortcuts.</p>
+        <span class="cite">Appert &amp; Zhai, CHI ’09</span></li>
+      <li><span class="yr">Now</span><span class="what">crxMouse</span>
+        <p>Gestures that change on links and text, with no guide.</p></li>
+    </ol>
+    <p class="gap">Nothing we found combines strokes, context and a live guide.</p>
+  </aside>
+
+  <p class="rq">Can gestures that change with the target stay learnable, if a guide shows them?</p>
+  <div class="foot"><span></span><span>1 / 3</span></div>
+</section>
+
+<!-- ======================================================================================= 2 -->
+<section class="slide s2" aria-label="Slide 2: approach">
+  <h1 class="headline">In PRISM, what’s under the pointer picks the commands, and a pause shows them</h1>
+
+  <div class="shots">
+    <figure class="shot">
+      <div class="frame">
+        <img src="img/guide-page.png" alt="PRISM's guide on a Wikipedia page: eight commands around the pointer">
+        <svg viewBox="0 0 570 445" aria-hidden="true"><rect x="222" y="352" width="181" height="49" rx="12" fill="none" stroke="#c0392b" stroke-width="5"/></svg>
+      </div>
+      <figcaption><div class="where">On a page</div><div class="cmd"><span class="arrow">↓</span>Scroll to bottom</div></figcaption>
+    </figure>
+    <figure class="shot">
+      <div class="frame">
+        <img src="img/guide-link.png" alt="PRISM's guide on a link: link commands around the pointer">
+        <svg viewBox="0 0 610 476" aria-hidden="true"><rect x="77" y="345" width="214" height="71" rx="12" fill="none" stroke="#c0392b" stroke-width="5"/></svg>
+      </div>
+      <figcaption><div class="where">On a link</div><div class="cmd"><span class="arrow">↓</span>Open in background tab</div></figcaption>
+    </figure>
+    <figure class="shot">
+      <div class="frame">
+        <img src="img/guide-selection.png" alt="PRISM's guide on selected text: Copy, Search this, Define">
+        <svg viewBox="0 0 500 390" aria-hidden="true"><rect x="140" y="302" width="115" height="53" rx="12" fill="none" stroke="#c0392b" stroke-width="5"/></svg>
+      </div>
+      <figcaption><div class="where">On selected text</div><div class="cmd"><span class="arrow">↓</span>Define</div></figcaption>
+    </figure>
+  </div>
+
+  <svg class="flow" viewBox="0 0 1728 140" width="1728" height="140" role="img" aria-label="Novice: press, hold 250 ms, the guide appears, stroke, release. Expert: press, stroke, release, and the guide is never drawn. A right-click that moves less than 10 px opens the normal menu.">
+    <style>
+      .ln { font: 600 22px "Source Sans 3", "Segoe UI", sans-serif; fill: #15171c; }
+      .ev { font: 400 20px "Source Sans 3", "Segoe UI", sans-serif; fill: #4a505a; }
+      .evb { font: 600 20px "Source Sans 3", "Segoe UI", sans-serif; fill: #1f4fd6; }
+    </style>
+    <!-- novice lane -->
+    <text class="ln" x="0" y="34">Novice</text>
+    <line x1="140" y1="28" x2="430" y2="28" stroke="#c9ced6" stroke-width="3"/>
+    <circle cx="140" cy="28" r="9" fill="#15171c"/><text class="ev" x="160" y="22">press</text>
+    <line x1="140" y1="44" x2="430" y2="44" stroke="#6b7380" stroke-width="2"/><line x1="140" y1="38" x2="140" y2="50" stroke="#6b7380" stroke-width="2"/><line x1="430" y1="38" x2="430" y2="50" stroke="#6b7380" stroke-width="2"/>
+    <text class="ev" x="232" y="70">hold still 250 ms</text>
+    <rect x="430" y="12" width="210" height="32" rx="7" fill="#fff" stroke="#1f4fd6" stroke-width="2.5"/><text class="evb" x="447" y="35">guide appears</text>
+    <line x1="660" y1="28" x2="1040" y2="28" stroke="#1f4fd6" stroke-width="6" stroke-linecap="round"/><text class="ev" x="780" y="62">stroke along a plate</text>
+    <circle cx="1060" cy="28" r="9" fill="#15171c"/><text class="ev" x="1080" y="34">release: it runs</text>
+    <!-- expert lane -->
+    <text class="ln" x="0" y="114">Expert</text>
+    <circle cx="140" cy="108" r="9" fill="#15171c"/>
+    <line x1="160" y1="108" x2="320" y2="108" stroke="#1f4fd6" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="340" cy="108" r="9" fill="#15171c"/><text class="ev" x="360" y="114">no pause, so the guide is never drawn</text>
+    <!-- the escape hatch -->
+    <text class="ev" x="1230" y="100">A right-click that moves under 10 px</text>
+    <text class="ev" x="1230" y="126">still opens Chrome’s own menu.</text>
+  </svg>
+  <div class="foot"><span>PRISM · Manush Patel · CSE 518</span><span>2 / 3</span></div>
+</section>
+
+<!-- ======================================================================================= 3 -->
+<section class="slide s3" aria-label="Slide 3: contribution and evaluation">
+  <h1 class="headline">The study tests whether contextual gestures need the guide</h1>
+
+  <div class="matrix">
+    <table aria-label="The four conditions">
+      <tr><th></th><th>Guide off</th><th>Guide on</th></tr>
+      <tr><th class="row">Fixed commands</th>
+        <td><div class="id">A</div><div class="like">like Opera’s gestures</div></td>
+        <td><div class="id">B</div><div class="like">like OctoPocus</div></td></tr>
+      <tr><th class="row">Commands change with the target</th>
+        <td><div class="id">C</div><div class="like">like crxMouse</div></td>
+        <td class="prism"><div class="id">D</div><div class="like">PRISM</div></td></tr>
+    </table>
+    <p class="predict"><b>Prediction:</b> the guide matters most when the commands change with the target, from C to D.</p>
+  </div>
+
+  <div class="method">
+    <h3>Method</h3>
+    <p class="facts">16 people, every condition · Williams-square order<br>4 practice + 24 trials per condition<br>Time, accuracy, workload (NASA-RTLX), usability (SUS)</p>
+    <h3>Success, set in advance</h3>
+    <table class="goals">
+      <tr><td class="n">≥ 80%</td><td class="l">accuracy in D, first session</td></tr>
+      <tr><td class="n">≤ 4 s</td><td class="l">per command with the guide, last block</td></tr>
+      <tr><td class="n">≥ 68</td><td class="l">usability (SUS)</td></tr>
+      <tr><td class="n">≤ 50</td><td class="l">workload in D (NASA-RTLX)</td></tr>
+    </table>
+  </div>
+
+  <p class="contrib"><b>Contribution:</b> a working gesture system whose commands follow the target and whose guide appears only on a pause, public on the Chrome Web Store, and a controlled test of whether the guide is what makes context usable.</p>
+  <div class="foot"><span>PRISM · Manush Patel · CSE 518</span><span>3 / 3</span></div>
+</section>
+
+</div>
+<script>
+  const deck = document.getElementById("deck");
+  const slides = [...deck.querySelectorAll(".slide")];
+  let current = 0;
+
+  function fit() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    deck.style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  function show(n) {
+    current = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
+    history.replaceState(null, "", "#" + (current + 1));
+  }
+  addEventListener("resize", fit);
+  addEventListener("keydown", (e) => {
+    if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); show(current + 1); }
+    if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); show(current - 1); }
+    if (e.key === "Home") show(0);
+    if (e.key === "End") show(slides.length - 1);
+    if (e.key === "f" || e.key === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  addEventListener("click", () => show(current + 1));
+  fit();
+  show((parseInt(location.hash.slice(1), 10) || 1) - 1);
+</script>
+</body>
+</html>

@@ -1,66 +1,72 @@
 # PRISM talk: the script
 
 CSE 518 class talk, **Tuesday 2026-12-01 on Zoom**: 3 minutes for 3 slides, then 1 minute of questions.
-The deck is `presentation/PRISM-talk.pptx` and the same words are in each slide's speaker notes. Rebuild it
-with `cd presentation/build && node build-deck.js`.
 
-About 405 words in total, which takes about 2 min 50 s at a calm 145 words a minute. That leaves 10 s to
-spare. **Bold** marks what to point at with the cursor while you say it.
+**The deck is `presentation/deck/index.html`** (rebuilt 2026-11-25). Open it in Chrome and press **F** for
+full screen. Advance with → / Space / click; go back with ←. Share the Chrome window in Zoom. For the
+submitted "revised slides", press Ctrl+P → *Save as PDF*: you get three 16:9 pages, one per slide.
+`presentation/PRISM-talk.pptx` is the earlier dark version and is no longer the talk deck.
 
----
+**How the slides are built:** assertion–evidence (Michael Alley, Penn State). Each headline is the slide's
+single claim, written as a sentence, and the body is the evidence: a chart, the real screenshots, the
+study grid. There are no bullet lists. Alley's experiments found that audiences recalled a slide's main
+claim better this way than with phrase headlines and bullets, though not every replication found the same.
 
-## Slide 1: Research problem (45 s, about 95 words)
-
-> Every time you right-click a link, you aim into a menu and read down a list to find, say, *Copy link
-> address* (**point at the highlighted row**). The Keystroke-Level Model puts that at almost three seconds
-> per command (**the 2.85 s**).
->
-> Mouse gestures skip all of that: one quick flick, no aiming, no menu (**the green arrow**). But they have
-> two problems. They're invisible, so you have to already know the stroke (**the question mark**). And
-> they're one fixed set: the same stroke does the same thing on a link, an image or plain text.
->
-> So my question is: can a gesture be fast *and* findable, and fit what's under the pointer?
-
-*If asked about the 2.85 s:* it's a model prediction, not a measurement. It is Card, Moran and Newell's KLM
-with Kieras's operator times, for an expert making no errors. It leaves out searching the menu, so it
-flatters the menu. With one extra mental step for the search, the menu path is 4.20 s
-(`docs/pipeline/KLM-ESTIMATE.md`).
+About 395 words in total, which takes about 2 min 45 s at 145 words a minute. **Bold** marks what to point
+at with the cursor.
 
 ---
 
-## Slide 2: Research approach (75 s, about 170 words)
+## Slide 1: Research problem, with background (45 s, about 110 words)
 
-> PRISM works like this. You press and hold the right button, and what's under the pointer — the page, a
-> link, or selected text — decides which commands you can run.
+> Gestures are fast. The Keystroke-Level Model predicts almost three seconds to copy a link through the
+> right-click menu, and over a second of that is aiming (**the red bar**). A keyboard shortcut costs you
+> moving your hand. A gesture skips both.
 >
-> If you pause for a quarter of a second, a guide blooms around the pointer: every command sits at the end
-> of the path you'd draw to run it. So the same stroke, down (**sweep across the three green rings**),
-> scrolls to the bottom on a page, opens a link in a background tab, and looks up a selected word.
+> The idea is old (**the timeline**). Marking menus, in 1993, showed the menu if you waited a third of a
+> second, so novices could learn the marks. Opera shipped gestures in 2001. OctoPocus drew a live guide,
+> but for one fixed set. And people recall strokes better than hotkeys. Today's add-ons change gestures
+> with the target, but show nothing.
 >
-> As you move, the guide drops the commands you've ruled out. Experts never wait for it: they just flick.
-> And a short right-click still opens the normal menu, so nothing is taken away. Four strokes cover sixteen
-> commands.
+> So my question is (**the blue line**): can gestures that change with the target stay learnable, if a
+> guide shows them?
+
+---
+
+## Slide 2: Research approach (75 s, about 145 words)
+
+> In PRISM, what's under the pointer picks the commands. You press the right button on a page, a link or
+> selected text, and hold still for a quarter of a second: a guide appears, with each command at the end
+> of the path that runs it.
 >
-> I built it twice: as a research testbed, where commands like *Close tab* are simulated so the study is
-> safe and repeatable, and as a real Chrome extension that is public on the Chrome Web Store and collects
-> no data.
+> So the same stroke, down (**the three red rings**), scrolls to the bottom on a page, opens a link in a
+> background tab, and looks up a selected word. As you stroke, the guide drops what you've ruled out, and
+> releasing runs the command.
+>
+> An expert doesn't pause, so the guide is never drawn (**the Expert line**). And a right-click that
+> barely moves still opens Chrome's own menu. Four strokes cover sixteen commands.
+>
+> I built it twice: a study testbed where commands like *Close tab* are simulated, and a real Chrome
+> extension that's live on the Web Store and collects no data.
 
 ---
 
 ## Slide 3: Contribution and evaluation (60 s, about 140 words)
 
-> What's new is the combination: commands that follow what you're pointing at, and a guide that appears
-> only when you pause, so it can teach a novice without slowing an expert (**the first two chips**). And
-> it isn't a mock-up: it's public on the Chrome Web Store.
+> The study is a two-by-two, and every cell matches something that already exists (**the grid**): fixed
+> gestures without a guide, like Opera's; with a guide, like OctoPocus; gestures that change with the
+> target but have no guide, like crxMouse; and PRISM.
 >
-> The open question is which half does the work, so the study tests them apart: a two-by-two of fixed
-> versus contextual commands, and guide off versus on (**the grid; land on D**). Sixteen people will do all
-> four conditions in a balanced order, twenty-four trials each, and I'll measure selection time, accuracy,
-> workload and usability.
+> The prediction is an interaction: the guide matters most when commands change with the target, from C
+> to D. Sixteen people will do all four conditions in a Williams-square order, twenty-four trials each,
+> and I'll measure time, accuracy, workload and usability.
 >
-> I set the bar in advance (**the four numbers**): at least eighty percent accuracy with PRISM in the first
-> session, at most four seconds per command when guided, a usability score of at least sixty-eight, and
-> workload of fifty or less. Thank you.
+> I set success in advance (**the four numbers**): at least eighty percent accuracy with PRISM in the
+> first session, at most four seconds per command with the guide, usability of at least sixty-eight, and
+> workload of fifty or less.
+>
+> The contribution is the working system, public on the Chrome Web Store, and a controlled test of whether
+> the guide is what makes context usable. Thank you.
 
 ---
 
@@ -68,22 +74,41 @@ flatters the menu. With one extra mental step for the search, the menu path is 4
 
 | They ask | A short answer |
 |---|---|
-| Why not just learn keyboard shortcuts? | For a hand already on the keyboard, Ctrl+W is just as fast. PRISM is for when your hand is on the mouse and the pointer is already on the target: it saves the aim and the hand move. |
-| How is this different from marking menus / OctoPocus? | Those show a fixed menu. In PRISM the commands depend on what's under the pointer, and the same guide works on any web page. |
-| What does the guide cost an expert? | Nothing if they don't pause: it only appears after 250 ms of holding still. |
-| Does it break the normal right-click? | No. A right-click that moves less than 10 px still opens Chrome's own menu. |
-| Do you have results yet? | The pilot checked the procedure and tooling. The study results go in the report (Dec 9). |
+| Why not learn keyboard shortcuts? | With your hand already on the keyboard, Ctrl+W is just as fast. PRISM is for when your hand is on the mouse and the pointer is on the target. It saves the aim and the hand move. |
+| How is this different from OctoPocus or marking menus? | Both show one fixed set. In PRISM the set depends on what's under the pointer, and the guide works on any web page. |
+| What does the guide cost an expert? | Nothing if they don't pause: it appears only after 250 ms of holding still. |
+| Does it break the normal right-click? | No. A right-click that moves less than 10 px opens Chrome's own menu. |
+| Do you have results yet? | The pilot checked the procedure and the tools. The study results go in the report, due Dec 9. |
+| Why is the flick time a question mark? | The model needs a measured flick time, and the study measures it. Until then the gesture's prediction is 1.55 s plus the flick. |
 
-## Where every number comes from
+## Where every number and claim comes from
 
 | On the slide | Source |
 |---|---|
-| ≈ 2.85 s (KLM prediction) | `docs/pipeline/KLM-ESTIMATE.md` |
-| 250 ms pause, 10 px short right-click | `docs/SRS.md` A-1; the engine's thresholds |
-| 16 people, within-subjects | `docs/SRS.md` §6 |
+| 2.85 s, 2.71 s, 1.55 s + flick (KLM predictions) | `docs/pipeline/KLM-ESTIMATE.md`: Card, Moran & Newell (1980), operator times from Kieras (2001) |
+| 250 ms pause, 10 px short right-click | `docs/SRS.md` A-1; `src/engine` thresholds |
+| 16 people, within-subjects | `docs/SRS.md` §2.4 |
 | ≥ 80%, ≤ 4 s, ≥ 68, ≤ 50 | `docs/SRS.md` NFR-03, NFR-04, NFR-05 |
 | Four strokes, sixteen commands | Student's ruling, `docs/pipeline/DECISIONS.md` |
-| 24 trials each, balanced order | `src/testbed` (4 practice + 24 logged per block; orders form a Williams square) |
+| Williams-square order, 4 practice + 24 trials | `src/testbed`: the four block orders each put every condition before every other condition exactly once |
+| Prediction: the guide matters most for contextual commands | `docs/report/01-framing-and-related-work.md` §4.3 |
+| crxMouse: gestures that change with the target, no guide | `docs/memos/prior-art.md` §1 (A1); `docs/report/01-framing-and-related-work.md` §4.2 |
+| "Nothing we found combines…" | The project's prior-art table, `docs/report/01-framing-and-related-work.md` §4.2. Desktop tools (StrokeIt, StrokesPlus) were not checked, hence "we found". |
 
-The screenshots are `store-assets/new/1-page-guide.png`, `2-link-guide.png` and `3-selection-guide.png`.
-They are real captures of the extension's guide on Wikipedia's *Fitts's law* article.
+**Background, checked online on 2026-11-25:**
+- Marking menus: Kurtenbach & Buxton, *The Limits of Expert Performance Using Hierarchic Marking Menus*,
+  INTERCHI '93. Press and wait about ⅓ s and the menu appears
+  ([Autodesk Research PDF](https://research.autodesk.com/app/uploads/2023/03/the-limits-of-expert.pdf_recyw5wL6ekPqcE4Q.pdf);
+  see also [User Learning and Performance with Marking Menus, CHI '94](https://billbuxton.com/MMUserLearn.html)).
+- Opera 5.10 (April 2001) was the first Opera version to recognise mouse gestures, off by default
+  ([history of the Opera browser](https://handwiki.org/wiki/Software:History_of_the_Opera_web_browser)).
+  This rests on one secondary source; say "around 2001" if pressed.
+- OctoPocus: Bau & Mackay, UIST '08, pp. 37–46 (verified in Phase 1, `docs/memos/prior-art.md` §2.1).
+- Stroke shortcuts: Appert & Zhai, *Using strokes as command shortcuts: cognitive benefits and toolkit
+  support*, CHI '09, pp. 2289–2298. With the same practice, people recalled more stroke shortcuts than
+  keyboard shortcuts ([author's PDF](https://www.lri.fr/~appert/website/papers/StrokeShortcuts.pdf)).
+- Assertion–evidence slides: [Penn State, Scientific Presentations](https://writing.engr.psu.edu/research.html);
+  [study (ASEE)](https://peer.asee.org/assertion-evidence-slides-appear-to-lead-to-better-comprehension-and-recall-of-more-complex-concepts.pdf).
+
+The screenshots are real captures of the extension's guide on Wikipedia's *Fitts's law* article
+(`store-assets/new/`), cropped by `presentation/build/deck-images.js`.
