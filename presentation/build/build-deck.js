@@ -1,12 +1,18 @@
-// Builds presentation/PRISM-talk.pptx: the 3-slide, 3-minute CSE 518 research talk.
+// Builds presentation/PRISM-talk.pptx: the 3-slide, 3-minute CSE 518 talk (Zoom, 2026-12-01).
 //
 //   cd presentation/build && npm install && node build-deck.js
+//   powershell -File render.ps1          # PNG previews via PowerPoint itself
 //
-// Numbers rule: the user study has not run. Every result position on the slides is a magenta
-// placeholder box. The only numbers used are the pre-registered success criteria, "16 commands",
-// "4 directions", "N = 16", "250 ms", and the KLM prediction for the right-click menu (2.85 s)
-// from docs/pipeline/KLM-ESTIMATE.md. Re-running this script overwrites PRISM-talk.pptx, so do it
-// before you fill placeholders or insert the demo video in PowerPoint, not after.
+// Design (2026-11-25 rebuild): dark slides, one big real picture per slide, a few words each.
+// The spoken script is in each slide's speaker notes and in presentation/SCRIPT.md.
+//
+// Numbers rule: the user study has not run, so the talk states only the plan. The numbers used are
+// sourced: N = 16, the 250 ms pause, the 10 px short right-click (docs/SRS.md A-1, §6), the
+// pre-registered success criteria (SRS NFR-03, NFR-04, NFR-05), "four strokes cover sixteen
+// commands" (student's ruling, docs/pipeline/DECISIONS.md), and the KLM prediction for the
+// right-click menu, 2.85 s (docs/pipeline/KLM-ESTIMATE.md), labelled as a prediction on the slide.
+//
+// Pictures: store-assets/new/*.png (1280x800 captures of the real guide on Wikipedia's "Fitts's law").
 
 const path = require("path");
 const fs = require("fs");
@@ -15,115 +21,118 @@ const React = require("react");
 const ReactDOMServer = require("react-dom/server");
 const sharp = require("sharp");
 const md = require("react-icons/md");
+const pi = require("react-icons/pi");
 
-const SKILL_DIR = process.env.PPTX_SKILL_DIR;
 const ROOT = path.resolve(__dirname, "..", "..");
 const OUT = path.join(ROOT, "presentation", "PRISM-talk.pptx");
+const SHOTS = path.join(ROOT, "store-assets", "new");
 
-// ---- Theme: colors sampled from src/icons/icon128.png ------------------------------------
+// ---- Palette: the logo's colors (src/icons/icon128.png) on a deep ink ground -----------------
+const HEX = {
+  ground: "0C1D16", // slide background
+  card: "15301F", // raised panels
+  cardLine: "24493A",
+  ink: "0D2019", // text on mint
+  white: "F2FBF7",
+  muted: "9DB8AC",
+  dim: "5F7D70",
+  mint: "2DE0A5", // brand, the one accent that carries meaning ("PRISM")
+  blue: "4D7CFF", // the guide's own blue family, links
+  coral: "FF6B6B",
+  page: "F4F6F5", // drawn "web page" panels
+  menu: "FFFFFF",
+  menuText: "202124",
+  hover: "E3EBFF",
+};
 const THEME = {
-  name: "PRISM",
-  headFontFace: "Calibri",
-  bodyFontFace: "Calibri",
+  name: "PRISM Talk",
+  headFontFace: "Bahnschrift SemiBold",
+  bodyFontFace: "Segoe UI",
   colors: {
-    dk1: "0D2019", // ink: the logo's outline
-    lt1: "FFFFFF",
-    dk2: "1D805F", // deep mint: labels, eyebrows
-    lt2: "E6FAF2", // mint tint: panels
-    accent1: "2DE0A5", // logo mint (dominant brand color)
-    accent2: "4D7CFF", // logo blue ray
-    accent3: "FF5D5D", // logo coral ray
-    accent4: "FFD166", // logo yellow ray
-    accent5: "4A5B55", // muted ink for secondary text
-    accent6: "D1007A", // magenta: PLACEHOLDERS ONLY (not in the logo, so it reads as "unfinished")
-    hlink: "4D7CFF",
-    folHlink: "1D805F",
+    dk1: HEX.ink, lt1: "FFFFFF", dk2: HEX.ground, lt2: HEX.white,
+    accent1: HEX.mint, accent2: HEX.blue, accent3: HEX.coral, accent4: "FFD166",
+    accent5: HEX.muted, accent6: HEX.card, hlink: HEX.blue, folHlink: HEX.mint,
   },
 };
-const HEX = THEME.colors; // hex-only options (shadows, icon rasters)
+const HEAD = THEME.headFontFace;
+const BODY = THEME.bodyFontFace;
 
 const W = 13.333;
-const M = 0.6; // side margin
-const CW = W - 2 * M; // content width
+const H = 7.5;
+const M = 0.6;
 
-// ---- Helpers ----------------------------------------------------------------------------------
-async function iconData(Comp, hex, px = 256) {
+// ---- Helpers -----------------------------------------------------------------------------------
+async function icon(Comp, hex, px = 256) {
   const svg = ReactDOMServer.renderToStaticMarkup(React.createElement(Comp, { size: px, color: "#" + hex }));
   const buf = await sharp(Buffer.from(svg)).png().toBuffer();
   return "image/png;base64," + buf.toString("base64");
 }
 
-function shadow() {
-  return { type: "outer", color: HEX.dk1, opacity: 0.14, blur: 10, offset: 2, angle: 90 };
+/** Crop a screenshot and round its corners (PowerPoint cannot round a picture's rectangle). */
+async function shot(file, box, radius = 14) {
+  const buf = await sharp(path.join(SHOTS, file)).extract(box).png().toBuffer();
+  const mask = Buffer.from(
+    `<svg width="${box.width}" height="${box.height}"><rect width="${box.width}" height="${box.height}" rx="${radius}" ry="${radius}"/></svg>`,
+  );
+  const out = await sharp(buf).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+  return "image/png;base64," + out.toString("base64");
+}
+
+const shadow = () => ({ type: "outer", color: "000000", opacity: 0.35, blur: 12, offset: 3, angle: 90 });
+
+function text(slide, value, opts) {
+  slide.addText(value, { isTextBox: true, margin: 0, fontFace: BODY, color: HEX.white, valign: "top", ...opts });
+}
+
+/** One line of a drawn web page with a link at its start (both slide-1 drawings). */
+function pageLine(slide, px, py) {
+  text(slide, [
+    { text: "Fitts's law", options: { color: "1A57D6", underline: { style: "sng" } } },
+    { text: " is a predictive model of human movement", options: { color: "5F6368" } },
+  ], { x: px + 0.2, y: py + 0.16, w: 4.9, h: 0.3, fontSize: 13, objectName: "page text" });
+}
+
+/** "≥ 80%": the sign in Segoe UI (Bahnschrift has no ≥ ≤), the figure in the heading face. */
+function goal(sign, figure) {
+  return [
+    { text: sign + " ", options: { fontFace: "Segoe UI Semibold", fontSize: 26 } },
+    { text: figure, options: { fontFace: HEAD, fontSize: 30 } },
+  ];
 }
 
 async function main() {
   const pres = new pptxgen();
-  pres.layout = "LAYOUT_WIDE"; // 13.333 x 7.5 in, 16:9
-  pres.theme = { headFontFace: THEME.headFontFace, bodyFontFace: THEME.bodyFontFace };
+  pres.layout = "LAYOUT_WIDE"; // 13.333 x 7.5 in
+  pres.theme = { headFontFace: HEAD, bodyFontFace: BODY };
   pres.author = "Manush Patel";
   pres.company = "Stony Brook University";
   pres.subject = "CSE 518 research talk";
-  pres.title = "PRISM: gestures that know what you're pointing at";
-  const C = pres.SchemeColor;
+  pres.title = "PRISM: context-aware gesture shortcuts";
 
-  // Raster assets
   const logo = "image/png;base64," + fs.readFileSync(path.join(ROOT, "src", "icons", "icon128.png")).toString("base64");
-  // Demo-clip poster, swappable: put a fresh product screenshot at presentation/assets/poster.png
-  // and rebuild. It is center-cropped to 16:9 (supply 16:9 for an exact fit). Without the file the
-  // demo box is drawn empty. The store-assets screenshots are deliberately NOT used: they show the
-  // old bug where guide labels wrap one word per line ("Scroll / to / top").
-  // Framing, tuned for the current poster (guide plates in the upper-middle of a 1280x800 shot):
-  // crop keeps the bottom of the image, and the DEMO CLIP label goes bottom-right, clear of the
-  // plates. For a different poster, change these two and check the slide-2 render.
-  const POSTER_CROP = "bottom"; // sharp position: "centre", "top", "bottom", "left", "right"
-  const POSTER_TAG_CORNER = "bottom-right"; // "top-left", "top-right", "bottom-left", "bottom-right"
-  const POSTER_TRIM_RIGHT_PX = 16; // the browser's scrollbar down the screenshot's right edge; 0 if none
-  const POSTER = path.join(ROOT, "presentation", "assets", "poster.png");
-  let posterData = null;
-  if (fs.existsSync(POSTER)) {
-    const meta = await sharp(POSTER).metadata();
-    const buf = await sharp(POSTER)
-      .extract({ left: 0, top: 0, width: meta.width - POSTER_TRIM_RIGHT_PX, height: meta.height })
-      .resize({ width: 1600, height: 900, fit: "cover", position: POSTER_CROP })
-      .png()
-      .toBuffer();
-    posterData = "image/png;base64," + buf.toString("base64");
-  }
-  console.log(posterData ? "poster: " + POSTER : "poster: none (presentation/assets/poster.png not found); demo box drawn empty");
-  const ink = HEX.dk1;
   const ic = {
-    mouse: await iconData(md.MdMouse, ink),
-    keyboard: await iconData(md.MdKeyboard, ink),
-    gesture: await iconData(md.MdGesture, ink),
-    split: await iconData(md.MdCallSplit, ink),
-    eye: await iconData(md.MdVisibility, ink),
-    store: await iconData(md.MdStorefront, ink),
-    play: await iconData(md.MdPlayArrow, "FFFFFF"),
-    chart: await iconData(md.MdBarChart, HEX.accent6),
+    cursor: await icon(pi.PiCursorFill, "202124"),
+    down: await icon(md.MdArrowDownward, HEX.mint),
+    mouse: await icon(md.MdMouse, HEX.mint),
+    timer: await icon(md.MdTimer, HEX.mint),
+    gesture: await icon(md.MdGesture, HEX.mint),
+    next: await icon(md.MdChevronRight, HEX.dim),
+    split: await icon(md.MdCallSplit, HEX.mint),
+    eye: await icon(md.MdVisibility, HEX.mint),
+    store: await icon(md.MdStorefront, HEX.mint),
   };
 
-  // ---- Layout (pptxgenjs calls it a slide master; it is one layout) ---------------------------
+  // One layout: the ground and a title placeholder at the same place on every slide.
   pres.defineSlideMaster({
-    title: "PRISM Content",
-    background: { color: C.background1 },
+    title: "PRISM Dark",
+    background: { color: HEX.ground },
     margin: [0.5, M, 0.5, M],
     objects: [
-      { image: { data: logo, x: W - M - 0.62, y: 0.42, w: 0.62, h: 0.62, altText: "PRISM logo" } },
       {
         placeholder: {
           options: {
-            name: "eyebrow", type: "body", x: M, y: 0.4, w: 10.5, h: 0.36,
-            fontSize: 20, bold: true, color: C.text2, charSpacing: 2, margin: 0, valign: "middle",
-          },
-          text: "",
-        },
-      },
-      {
-        placeholder: {
-          options: {
-            name: "title", type: "title", x: M, y: 0.8, w: 11.3, h: 0.75,
-            fontSize: 38, bold: true, color: C.text1, margin: 0, valign: "top", align: "left",
+            name: "title", type: "title", x: M, y: 0.95, w: W - 2 * M, h: 0.85,
+            fontFace: HEAD, fontSize: 38, color: HEX.white, margin: 0, valign: "middle", align: "left",
           },
           text: "",
         },
@@ -131,265 +140,280 @@ async function main() {
     ],
   });
 
-  // Shared building blocks ------------------------------------------------------------------
-  function iconCircle(slide, img, x, y, d, fill, name) {
-    slide.addShape(pres.ShapeType.ellipse, { x, y, w: d, h: d, fill: { color: fill }, line: { type: "none" }, objectName: name + "-circle" });
-    const p = d * 0.22;
-    slide.addImage({ data: img, x: x + p, y: y + p, w: d - 2 * p, h: d - 2 * p, altText: name, objectName: name + "-icon" });
-  }
-
-  function placeholderBox(slide, { x, y, w, h, text, fontSize = 22, name, align = "center" }) {
-    slide.addShape(pres.ShapeType.roundRect, {
-      x, y, w, h, rectRadius: 0.08,
-      fill: { color: C.accent6, transparency: 88 },
-      line: { color: C.accent6, width: 2.5, dashType: "dash" },
-      objectName: name + "-frame",
+  // =============================================================================================
+  // Slide 1 · Research problem (45 s)
+  // =============================================================================================
+  {
+    const s = pres.addSlide({ masterName: "PRISM Dark" });
+    s.addImage({ data: logo, x: M, y: 0.36, w: 0.42, h: 0.42, altText: "PRISM logo", objectName: "logo" });
+    text(s, "PRISM", { x: M + 0.55, y: 0.36, w: 2.5, h: 0.42, fontFace: HEAD, fontSize: 18, color: HEX.mint, valign: "middle", objectName: "brand" });
+    text(s, "Manush Patel  ·  CSE 518  ·  Stony Brook University", {
+      x: 6.4, y: 0.36, w: W - M - 6.4, h: 0.42, fontSize: 12, color: HEX.muted, align: "right", valign: "middle", objectName: "byline",
     });
-    slide.addText(text, {
-      x: x + 0.15, y, w: w - 0.3, h, isTextBox: true, margin: 0,
-      fontSize, bold: true, color: C.accent6, align, valign: "middle", objectName: name + "-text",
-    });
-  }
+    s.addText("Menus are findable. Gestures are fast.", { placeholder: "title" });
 
-  // =============================================================================================
-  // SLIDE 1: Research problem (45 s)
-  // =============================================================================================
-  pres.addSection({ title: "1 Research problem" });
-  const s1 = pres.addSlide({ masterName: "PRISM Content", sectionTitle: "1 Research problem" });
-  s1.addText("1 · RESEARCH PROBLEM", { placeholder: "eyebrow" });
-  s1.addText("PRISM: gestures that know what you're pointing at", { placeholder: "title" });
-  s1.addText("Manush Patel  ·  CSE 518 Human-Computer Interaction  ·  Stony Brook University", {
-    x: M, y: 1.52, w: 11.3, h: 0.36, isTextBox: true, margin: 0, fontSize: 20, color: C.accent5, objectName: "byline",
-  });
-
-  // Left: what each command costs today (three rows)
-  const rows1 = [
-    { img: ic.mouse, fill: C.accent3, name: "menu", head: "Right-click menu", body: "aim, then search the menu" },
-    { img: ic.keyboard, fill: C.accent4, name: "shortcut", head: "Keyboard shortcut", body: "remember it, move your hand to it" },
-    { img: ic.gesture, fill: C.accent2, name: "gestures", head: "Mouse gestures skip both, but", body: "one fixed set everywhere, and no map of what's available" },
-  ];
-  let y = 2.15;
-  const rowH = [0.9, 0.9, 1.3];
-  rows1.forEach((r, i) => {
-    iconCircle(s1, r.img, M, y + 0.02, 0.78, r.fill, r.name);
-    s1.addText(
-      [
-        { text: r.head, options: { bold: true, fontSize: 26, breakLine: true } },
-        { text: r.body, options: { fontSize: 24 } },
-      ],
-      { x: M + 1.05, y, w: 5.75, h: rowH[i], isTextBox: true, margin: 0, color: C.text1, valign: "top", objectName: r.name + "-text" }
-    );
-    y += rowH[i] + 0.16;
-  });
-
-  // Right: KLM stat card
-  const kx = 7.75, ky = 2.15, kw = W - M - 7.75, kh = 3.35;
-  s1.addShape(pres.ShapeType.roundRect, { x: kx, y: ky, w: kw, h: kh, rectRadius: 0.15, fill: { color: C.background2 }, line: { type: "none" }, objectName: "klm-card" });
-  s1.addText("Expert time per command", { x: kx + 0.35, y: ky + 0.2, w: kw - 0.7, h: 0.4, isTextBox: true, margin: 0, fontSize: 24, bold: true, color: C.text1, objectName: "klm-head" });
-  s1.addText("predicted (Keystroke-Level Model)", { x: kx + 0.35, y: ky + 0.6, w: kw - 0.7, h: 0.36, isTextBox: true, margin: 0, fontSize: 20, italic: true, color: C.text2, objectName: "klm-sub" });
-  s1.addText("Right-click menu", { x: kx + 0.35, y: ky + 1.05, w: kw - 0.7, h: 0.4, isTextBox: true, margin: 0, fontSize: 24, color: C.accent5, valign: "middle", objectName: "klm-menu-label" });
-  s1.addText("≈ 2.85 s", { x: kx + 0.35, y: ky + 1.42, w: kw - 0.7, h: 0.72, isTextBox: true, margin: 0, fontSize: 44, bold: true, color: C.text1, valign: "middle", objectName: "klm-menu-value" });
-  s1.addText("PRISM gesture", { x: kx + 0.35, y: ky + 2.22, w: kw - 0.7, h: 0.4, isTextBox: true, margin: 0, fontSize: 24, color: C.accent5, valign: "middle", objectName: "klm-prism-label" });
-  placeholderBox(s1, { x: kx + 0.3, y: ky + 2.64, w: kw - 0.6, h: 0.5, text: "[KLM: fill after pilot]", fontSize: 20, name: "klm-prism" });
-
-  // Bottom: the research question
-  const qy = 5.8, qh = 1.2;
-  s1.addShape(pres.ShapeType.roundRect, { x: M, y: qy, w: CW, h: qh, rectRadius: 0.15, fill: { color: C.accent1 }, line: { type: "none" }, objectName: "question-panel" });
-  s1.addShape(pres.ShapeType.ellipse, { x: M + 0.3, y: qy + 0.225, w: 0.75, h: 0.75, fill: { color: C.text1 }, line: { type: "none" }, objectName: "question-mark-circle" });
-  s1.addText("?", { x: M + 0.3, y: qy + 0.225, w: 0.75, h: 0.75, isTextBox: true, margin: 0, fontSize: 36, bold: true, color: C.accent1, align: "center", valign: "middle", objectName: "question-mark" });
-  s1.addText([
-    { text: "Can gestures that depend on context, with live guidance, be ", options: {} },
-    { text: "fast", options: { underline: { style: "sng" } } },
-    { text: " and ", options: {} },
-    { text: "learnable", options: { underline: { style: "sng" } } },
-    { text: "?", options: {} },
-  ], { x: M + 1.3, y: qy, w: CW - 1.6, h: qh, isTextBox: true, margin: 0, fontSize: 28, bold: true, color: C.text1, valign: "middle", objectName: "question-text" });
-
-  s1.addNotes([
-    "[0:00 to 0:45 · RESEARCH PROBLEM · about 95 spoken words. Bracketed lines are cues, not speech.]",
-    "",
-    "Hi, I'm Manush, and this is PRISM: gestures that know what you're pointing at.",
-    "",
-    "Take a common browser command, like opening a link in a new tab. You either right-click, aim, and search the menu, which the Keystroke-Level Model predicts takes about 2.85 seconds for an expert. Or you remember a shortcut and move your hand to the keys.",
-    "[PILOT FILL, optional: add \"...versus ___ seconds for a PRISM flick.\" Leave this out until the pilot has measured the flick time and the slide's magenta box is filled.]",
-    "",
-    "Mouse gestures skip both. But today's tools use one fixed set everywhere, and give you no map of what's available.",
-    "",
-    "So my question: can gestures that depend on context, with live guidance, be fast and learnable?",
-  ].join("\n"));
-
-  // =============================================================================================
-  // SLIDE 2: Research approach (75 s)
-  // =============================================================================================
-  pres.addSection({ title: "2 Research approach" });
-  const s2 = pres.addSlide({ masterName: "PRISM Content", sectionTitle: "2 Research approach" });
-  s2.addText("2 · RESEARCH APPROACH", { placeholder: "eyebrow" });
-  s2.addText("What's under the cursor picks the command", { placeholder: "title" });
-
-  // Demo clip placeholder (16:9). With a poster: image, frame, and the tag in POSTER_TAG_CORNER.
-  // Without one: a tinted box with the tag centered.
-  const dx = M, dy = 1.85, dw = 5.6, dh = dw * 9 / 16;
-  if (posterData) {
-    s2.addImage({ data: posterData, x: dx, y: dy, w: dw, h: dh, altText: "PRISM guide on a web page (poster frame for the demo clip)", objectName: "demo-poster" });
-  }
-  s2.addShape(pres.ShapeType.rect, {
-    x: dx, y: dy, w: dw, h: dh,
-    fill: posterData ? { type: "none" } : { color: C.accent6, transparency: 88 },
-    line: { color: C.accent6, width: 3.5, dashType: "dash" }, objectName: "demo-frame",
-  });
-  const tagW = 3.05, tagH = 0.8;
-  const corner = posterData ? POSTER_TAG_CORNER : "center";
-  const tagX = corner === "center" ? dx + (dw - tagW) / 2 : corner.endsWith("left") ? dx + 0.1 : dx + dw - tagW - 0.1;
-  const tagY = corner === "center" ? dy + (dh - tagH) / 2 : corner.startsWith("top") ? dy + 0.1 : dy + dh - tagH - 0.1;
-  s2.addShape(pres.ShapeType.roundRect, { x: tagX, y: tagY, w: tagW, h: tagH, rectRadius: 0.08, fill: { color: C.accent6 }, line: { type: "none" }, objectName: "demo-tag" });
-  s2.addImage({ data: ic.play, x: tagX + 0.07, y: tagY + 0.14, w: 0.52, h: 0.52, altText: "play", objectName: "demo-tag-icon" });
-  s2.addText([
-    { text: "DEMO CLIP (20 s):", options: { breakLine: true } },
-    { text: "insert video here" },
-  ], { x: tagX + 0.62, y: tagY, w: 2.4, h: tagH, isTextBox: true, margin: 0, fontSize: 20, bold: true, color: C.background1, valign: "middle", objectName: "demo-tag-text" });
-
-  // Right: three steps
-  const steps = [
-    { n: "1", fill: C.accent3, runs: [{ text: "Press", b: true }, { text: " and hold the right button on a page, link, image or text" }] },
-    { n: "2", fill: C.accent4, runs: [{ text: "Pause 250 ms", b: true }, { text: ": a guide shows the commands. Experts just flick." }] },
-    { n: "3", fill: C.accent2, runs: [{ text: "Drag", b: true }, { text: " in 4 directions, up to 2 strokes: 16 commands" }] },
-  ];
-  const sx = 6.6, sw = W - M - sx;
-  let sy = 1.85;
-  steps.forEach((st, i) => {
-    s2.addShape(pres.ShapeType.ellipse, { x: sx, y: sy, w: 0.6, h: 0.6, fill: { color: st.fill }, line: { type: "none" }, objectName: `step${st.n}-circle` });
-    s2.addText(st.n, { x: sx, y: sy, w: 0.6, h: 0.6, isTextBox: true, margin: 0, fontSize: 26, bold: true, color: C.text1, align: "center", valign: "middle", objectName: `step${st.n}-num` });
-    s2.addText(st.runs.map((r) => ({ text: r.text, options: { bold: !!r.b } })), {
-      x: sx + 0.8, y: sy - 0.04, w: sw - 0.8, h: 0.85, isTextBox: true, margin: 0, fontSize: 24, color: C.text1, valign: "top", objectName: `step${st.n}-text`,
-    });
-    sy += 0.95;
-  });
-  s2.addText("Short right-click still opens the normal menu", {
-    x: sx, y: sy + 0.05, w: sw, h: 0.42, isTextBox: true, margin: 0, fontSize: 24, italic: true, color: C.accent5, objectName: "short-click-note",
-  });
-
-  // Bottom: study design strip
-  const ty = 5.3, th = 1.7;
-  s2.addShape(pres.ShapeType.roundRect, { x: M, y: ty, w: CW, h: th, rectRadius: 0.15, fill: { color: C.background2 }, line: { type: "none" }, objectName: "study-panel" });
-  // 2 x 2 design matrix
-  const gx = M + 0.25, gy = ty + 0.19, lw = 1.5, cw = 1.2, rh = 0.38;
-  const lab = { isTextBox: true, margin: 0, fontSize: 20, color: C.text1, valign: "middle" };
-  s2.addText("Vocabulary", { ...lab, x: gx, y: gy, w: lw - 0.1, h: rh, align: "right", italic: true, color: C.text2, objectName: "grid-factor-vocab" });
-  s2.addText("Guide off", { ...lab, x: gx + lw, y: gy, w: cw, h: rh, align: "center", bold: true, objectName: "grid-col-off" });
-  s2.addText("Guide on", { ...lab, x: gx + lw + cw + 0.1, y: gy, w: cw, h: rh, align: "center", bold: true, objectName: "grid-col-on" });
-  ["Fixed", "Contextual"].forEach((r, ri) => {
-    const ry = gy + rh + 0.08 + ri * (rh + 0.1);
-    s2.addText(r, { ...lab, x: gx, y: ry, w: lw - 0.1, h: rh, align: "right", bold: true, objectName: `grid-row-${r}` });
-    [0, 1].forEach((ci) => {
-      const hot = ri === 1 && ci === 1;
-      s2.addShape(pres.ShapeType.roundRect, {
-        x: gx + lw + ci * (cw + 0.1), y: ry, w: cw, h: rh, rectRadius: 0.06,
-        fill: { color: hot ? C.accent1 : C.background1 }, line: { color: C.text2, width: 1 }, objectName: `grid-cell-${ri}${ci}`,
+    const cardY = 2.1;
+    const cardH = 3.95;
+    const cardW = 5.92;
+    const cards = [M, W - M - cardW];
+    for (const [i, x] of cards.entries()) {
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, {
+        x, y: cardY, w: cardW, h: cardH, rectRadius: 0.12, fill: { color: HEX.card }, line: { color: HEX.cardLine, width: 1 },
+        objectName: i === 0 ? "menu card" : "gesture card",
       });
-      if (hot) s2.addText("PRISM", { ...lab, x: gx + lw + ci * (cw + 0.1), y: ry, w: cw, h: rh, align: "center", bold: true, objectName: "grid-cell-prism" });
+    }
+
+    // ---- Left: the right-click menu (a drawing of Chrome's link menu, not a screenshot)
+    {
+      const x = cards[0];
+      text(s, "Right-click menu", { x: x + 0.35, y: cardY + 0.28, w: 5, h: 0.4, fontFace: HEAD, fontSize: 22 });
+      text(s, "findable, but you aim and read", { x: x + 0.35, y: cardY + 0.7, w: 5, h: 0.32, fontSize: 15, color: HEX.muted });
+      const px = x + 0.35;
+      const py = cardY + 1.15;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: px, y: py, w: 5.22, h: 1.9, rectRadius: 0.06, fill: { color: HEX.page }, line: { color: HEX.page }, objectName: "page" });
+      pageLine(s, px, py);
+      // the menu opens at the press point; the pointer then travels down the list
+      const mx = px + 0.62;
+      const my = py + 0.46;
+      const items = ["Open link in new tab", "Open link in new window", "Open link in incognito window", null, "Save link as…", "Copy link address", null, "Inspect"];
+      const rowH = 0.19;
+      const sepH = 0.09;
+      const menuH = items.reduce((h, item) => h + (item ? rowH : sepH), 0) + 0.12;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, {
+        x: mx, y: my, w: 2.75, h: menuH, rectRadius: 0.05, fill: { color: HEX.menu }, line: { color: "DADCE0", width: 0.75 }, shadow: shadow(), objectName: "context menu",
+      });
+      let ry = my + 0.06;
+      for (const item of items) {
+        if (!item) {
+          s.addShape(pres.shapes.LINE, { x: mx, y: ry + sepH / 2, w: 2.75, h: 0, line: { color: "E3E3E3", width: 0.75 } });
+          ry += sepH;
+          continue;
+        }
+        if (item === "Copy link address") {
+          s.addShape(pres.shapes.RECTANGLE, { x: mx, y: ry, w: 2.75, h: rowH, fill: { color: HEX.hover }, line: { color: HEX.hover } });
+        }
+        text(s, item, { x: mx + 0.18, y: ry, w: 2.5, h: rowH, fontSize: 10.5, color: HEX.menuText, valign: "middle" });
+        ry += rowH;
+      }
+      // the aim and the read: down the list to the item, drawn beside the menu
+      const targetY = my + 0.06 + 3 * rowH + sepH + rowH + rowH / 2;
+      s.addImage({ data: ic.cursor, x: mx + 1.6, y: targetY - 0.05, w: 0.24, h: 0.24, altText: "pointer", objectName: "pointer" });
+      s.addShape(pres.shapes.LINE, {
+        x: mx + 2.95, y: my + 0.12, w: 0, h: targetY - my - 0.12,
+        line: { color: HEX.coral, width: 2.5, dashType: "dash", endArrowType: "triangle" }, objectName: "aim path",
+      });
+      text(s, "aim\n+ read", { x: mx + 3.1, y: my + 0.3, w: 1.0, h: 0.6, fontSize: 13, color: "C0392B", bold: true, objectName: "aim label" });
+      // the KLM prediction
+      text(s, [
+        { text: "≈ 2.85 s", options: { fontFace: HEAD, fontSize: 34, color: HEX.white } },
+        { text: "   per command · KLM prediction", options: { fontSize: 13, color: HEX.muted } },
+      ], { x: x + 0.35, y: cardY + 3.18, w: 5.3, h: 0.6, valign: "middle", objectName: "klm" });
+    }
+
+    // ---- Right: a mouse gesture (one fast stroke; the others are invisible)
+    {
+      const x = cards[1];
+      text(s, "Mouse gesture", { x: x + 0.35, y: cardY + 0.28, w: 5, h: 0.4, fontFace: HEAD, fontSize: 22 });
+      text(s, "fast, but invisible, and the same everywhere", { x: x + 0.35, y: cardY + 0.7, w: 5.3, h: 0.32, fontSize: 15, color: HEX.muted });
+      const px = x + 0.35;
+      const py = cardY + 1.15;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: px, y: py, w: 5.22, h: 1.9, rectRadius: 0.06, fill: { color: HEX.page }, line: { color: HEX.page }, objectName: "page" });
+      pageLine(s, px, py);
+      const ox = px + 0.62;
+      const oy = py + 0.62;
+      // ghost strokes: the rest of the vocabulary, which nobody can see
+      const ghost = () => ({ color: "B9C2BE", width: 2.25, dashType: "dash" });
+      s.addShape(pres.shapes.LINE, { x: ox, y: oy, w: 0.95, h: 0, line: ghost(), objectName: "unseen stroke right" });
+      s.addShape(pres.shapes.LINE, { x: ox - 0.45, y: oy, w: 0.45, h: 0, line: ghost(), objectName: "unseen stroke left" });
+      s.addShape(pres.shapes.LINE, { x: ox, y: oy + 0.55, w: 0.7, h: 0, line: ghost(), objectName: "unseen stroke down-right" });
+      // the one stroke the user remembered: down
+      s.addShape(pres.shapes.LINE, { x: ox, y: oy, w: 0, h: 1.0, line: { color: "16A57A", width: 6, endArrowType: "triangle" }, objectName: "stroke down" });
+      s.addShape(pres.shapes.OVAL, { x: ox - 0.09, y: oy - 0.09, w: 0.18, h: 0.18, fill: { color: "16A57A" }, line: { color: "16A57A" }, objectName: "press point" });
+      text(s, "?", { x: px + 2.2, y: py + 0.55, w: 0.9, h: 1.1, fontFace: HEAD, fontSize: 72, color: "B9C2BE", align: "center", valign: "middle", objectName: "which stroke" });
+      text(s, "which stroke, on this link?", { x: px + 2.95, y: py + 0.95, w: 2.1, h: 0.5, fontSize: 12, color: "5F6368", valign: "middle" });
+      text(s, [
+        { text: "1 flick", options: { fontFace: HEAD, fontSize: 34, color: HEX.mint } },
+        { text: "   if you already know it", options: { fontSize: 13, color: HEX.muted } },
+      ], { x: x + 0.35, y: cardY + 3.18, w: 5.3, h: 0.6, valign: "middle", objectName: "flick" });
+    }
+
+    text(s, "Can a gesture be both, and fit what's under the pointer?", {
+      x: M, y: 6.33, w: W - 2 * M, h: 0.55, fontFace: HEAD, fontSize: 26, color: HEX.mint, valign: "middle", objectName: "question",
     });
-  });
-  s2.addText([
-    { text: "Within-subjects 2 × 2 · N = 16", options: { bold: true, breakLine: true } },
-    { text: "Williams square · 4 blocks × 24 trials", options: { breakLine: true } },
-    { text: "Measures: selection time, accuracy,", options: { breakLine: true } },
-    { text: "NASA-RTLX workload, SUS usability" },
-  ], { x: gx + lw + 2 * cw + 0.6, y: ty, w: W - M - 0.3 - (gx + lw + 2 * cw + 0.6), h: th, isTextBox: true, margin: 0, fontSize: 24, color: C.text1, valign: "middle", objectName: "study-text" });
+    text(s, "KLM: Card, Moran & Newell (1980); operator times from Kieras (2001). Expert, error-free; the menu figure leaves out visual search.", {
+      x: M, y: 6.98, w: W - 2 * M, h: 0.28, fontSize: 10, color: HEX.dim, objectName: "source",
+    });
 
-  s2.addNotes([
-    "[0:45 to 2:00 · RESEARCH APPROACH · about 155 spoken words]",
-    "",
-    "Here's how it works. You hold the right mouse button and drag in one of four directions, up to two strokes. What a stroke does depends on what's under the cursor when you press: the page, a link, an image, or selected text. So flicking left on the page goes back, but on a link it copies the link. That's how four directions cover sixteen commands.",
-    "",
-    "[>> PLAY DEMO CLIP NOW (20 s). Talk over it with the next paragraph.]",
-    "If you're not sure, hold still for a quarter of a second, and a guide appears around the cursor showing the commands available there. That's feedforward: you see the options before you commit. Experts skip the guide and just flick.",
-    "[Clip ends about here.]",
-    "",
-    "And a short right-click still opens the normal menu.",
-    "",
-    "The study is a within-subjects two-by-two: a fixed versus a contextual vocabulary, crossed with the guide off versus on. Sixteen participants, counterbalanced with a Williams square, four blocks of twenty-four trials. I measure selection time, accuracy, workload with NASA-RTLX, and usability with SUS.",
-  ].join("\n"));
+    s.addNotes([
+      "RESEARCH PROBLEM — 45 seconds",
+      "",
+      "Every time you right-click a link, you aim into a menu and read down a list to find, say, Copy link address. The Keystroke-Level Model puts that at almost three seconds per command.",
+      "",
+      "Mouse gestures skip all of that: one quick flick, no aiming, no menu. But they have two problems. They're invisible, so you have to already know the stroke. And they're one fixed set: the same stroke does the same thing on a link, an image or plain text.",
+      "",
+      "So my question is: can a gesture be fast and findable, and fit what's under the pointer?",
+    ].join("\n"));
+  }
 
   // =============================================================================================
-  // SLIDE 3: Contribution and evaluation (60 s)
+  // Slide 2 · Research approach (75 s)
   // =============================================================================================
-  pres.addSection({ title: "3 Contribution and evaluation" });
-  const s3 = pres.addSlide({ masterName: "PRISM Content", sectionTitle: "3 Contribution and evaluation" });
-  s3.addText("3 · CONTRIBUTION AND EVALUATION", { placeholder: "eyebrow" });
-  s3.addText("What's new, and how we'll know it works", { placeholder: "title" });
+  {
+    const s = pres.addSlide({ masterName: "PRISM Dark" });
+    s.addText("What's under the pointer picks the command", { placeholder: "title" });
+    text(s, "The same stroke down, on three different targets", {
+      x: M, y: 1.82, w: W - 2 * M, h: 0.36, fontSize: 16, color: HEX.muted, objectName: "lede",
+    });
 
-  // Left: novel contributions
-  const colL = 6.65; // wide enough that each novel body stays on 2 lines at 24 pt
-  s3.addText("NOVEL", { x: M, y: 1.85, w: colL, h: 0.36, isTextBox: true, margin: 0, fontSize: 20, bold: true, charSpacing: 2, color: C.text2, objectName: "novel-label" });
-  const novel = [
-    { img: ic.split, fill: C.accent3, name: "novel-vocab", head: "Context-dependent vocabulary", body: "same stroke, different command on a link, image or text" },
-    { img: ic.eye, fill: C.accent4, name: "novel-guide", head: "Dwell-revealed guide", body: "surveyed gesture tools: none show all available commands before you move" },
-    { img: ic.store, fill: C.accent2, name: "novel-shipped", head: "Shipped and public", body: "live on the Chrome Web Store, free, collects no data" },
-  ];
-  let ny = 2.35;
-  novel.forEach((r) => {
-    iconCircle(s3, r.img, M, ny + 0.02, 0.78, r.fill, r.name);
-    s3.addText([
-      { text: r.head, options: { bold: true, fontSize: 26, breakLine: true } },
-      { text: r.body, options: { fontSize: 24 } },
-    ], { x: M + 1.05, y: ny, w: colL - 1.05, h: 1.25, isTextBox: true, margin: 0, color: C.text1, valign: "top", objectName: r.name + "-text" });
-    ny += 1.5;
-  });
+    // Three real captures of the guide, cropped around the press point. Each D plate gets a ring.
+    const panelW = 3.844;
+    const panelH = 3.0;
+    const gap = (W - 2 * M - 3 * panelW) / 2;
+    const panels = [
+      { file: "1-page-guide.png", box: { left: 185, top: 150, width: 570, height: 445 }, plate: [230, 360, 395, 393], where: "On a page", cmd: "Scroll to bottom" },
+      { file: "2-link-guide.png", box: { left: 325, top: 120, width: 610, height: 476 }, plate: [85, 353, 283, 408], where: "On a link", cmd: "Open in background tab" },
+      { file: "3-selection-guide.png", box: { left: 205, top: 85, width: 500, height: 390 }, plate: [148, 310, 247, 347], where: "On a selection", cmd: "Define" },
+    ];
+    const py = 2.35;
+    for (const [i, p] of panels.entries()) {
+      const x = M + i * (panelW + gap);
+      s.addImage({ data: await shot(p.file, p.box), x, y: py, w: panelW, h: panelH, altText: `PRISM guide ${p.where.toLowerCase()} on Wikipedia`, objectName: `guide ${i + 1}`, shadow: shadow() });
+      const k = panelW / p.box.width;
+      const pad = 0.06;
+      const [x1, y1, x2, y2] = p.plate;
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, {
+        x: x + x1 * k - pad, y: py + y1 * k - pad, w: (x2 - x1) * k + 2 * pad, h: (y2 - y1) * k + 2 * pad,
+        rectRadius: 0.08, fill: { type: "none" }, line: { color: HEX.mint, width: 3 }, objectName: `ring ${i + 1}`,
+      });
+      text(s, p.where, { x, y: py + panelH + 0.2, w: panelW, h: 0.3, fontSize: 14, color: HEX.muted, objectName: `where ${i + 1}` });
+      s.addImage({ data: ic.down, x, y: py + panelH + 0.53, w: 0.3, h: 0.3, altText: "stroke down", objectName: `down ${i + 1}` });
+      text(s, p.cmd, { x: x + 0.38, y: py + panelH + 0.5, w: panelW - 0.38, h: 0.36, fontFace: HEAD, fontSize: 19, valign: "middle", objectName: `command ${i + 1}` });
+    }
 
-  // Right: pre-registered success criteria + results placeholder
-  const rx = 7.55, rw = W - M - rx;
-  s3.addText("PRE-REGISTERED SUCCESS CRITERIA", { x: rx, y: 1.85, w: rw, h: 0.36, isTextBox: true, margin: 0, fontSize: 20, bold: true, charSpacing: 2, color: C.text2, objectName: "criteria-label" });
-  const crit = [
-    { v: "≥ 80%", l: "accuracy", q: "contextual + guide" },
-    { v: "≤ 4 s", l: "mean selection time", q: "guided, final block" },
-    { v: "≥ 68", l: "SUS usability" },
-    { v: "≤ 50", l: "NASA-RTLX workload" },
-  ];
-  const cy0 = 2.4;
-  const crh = crit.map((c) => (c.q ? 0.76 : 0.52));
-  const critH = crh.reduce((a, b) => a + b, 0);
-  s3.addShape(pres.ShapeType.roundRect, { x: rx, y: cy0 - 0.12, w: rw, h: critH + 0.24, rectRadius: 0.12, fill: { color: C.background2 }, line: { type: "none" }, objectName: "criteria-panel" });
-  let yy = cy0;
-  crit.forEach((c, i) => {
-    s3.addText(c.v, { x: rx + 0.25, y: yy, w: 1.45, h: crh[i], isTextBox: true, margin: 0, fontSize: 30, bold: true, color: C.text1, valign: "middle", objectName: `crit${i}-value` });
-    const runs = [{ text: c.l, options: { fontSize: 24, color: C.text1, breakLine: !!c.q } }];
-    if (c.q) runs.push({ text: c.q, options: { fontSize: 20, color: C.accent5 } });
-    s3.addText(runs, { x: rx + 1.75, y: yy, w: rw - 1.9, h: crh[i], isTextBox: true, margin: 0, valign: "middle", objectName: `crit${i}-label` });
-    yy += crh[i];
-  });
-  const py = cy0 + critH + 0.4, ph = 7.0 - py;
-  placeholderBox(s3, { x: rx, y: py, w: rw, h: ph, text: "", name: "results" });
-  s3.addImage({ data: ic.chart, x: rx + 0.3, y: py + (ph - 0.75) / 2, w: 0.75, h: 0.75, altText: "chart placeholder", objectName: "results-icon" });
-  s3.addText("[RESULT: mean selection time by condition, from study]", {
-    x: rx + 1.25, y: py, w: rw - 1.45, h: ph, isTextBox: true, margin: 0, fontSize: 24, bold: true, color: C.accent6, valign: "middle", objectName: "results-label",
-  });
+    // How it's used: press, pause, flick
+    const stepY = 6.55;
+    const steps = [
+      { ic: ic.mouse, t: [{ text: "Press", options: { bold: true } }, { text: " the right button" }] },
+      { ic: ic.timer, t: [{ text: "Pause 250 ms", options: { bold: true } }, { text: ": guide appears" }] },
+      { ic: ic.gesture, t: [{ text: "Flick", options: { bold: true } }, { text: ": experts never wait" }] },
+    ];
+    const stepW = (W - 2 * M) / 3;
+    for (const [i, step] of steps.entries()) {
+      const x = M + i * stepW;
+      s.addImage({ data: step.ic, x, y: stepY, w: 0.36, h: 0.36, altText: ["press", "pause", "flick"][i], objectName: `step icon ${i + 1}` });
+      text(s, step.t, { x: x + 0.48, y: stepY, w: stepW - 0.8, h: 0.36, fontSize: 16, valign: "middle", objectName: `step ${i + 1}` });
+      if (i < steps.length - 1) s.addImage({ data: ic.next, x: x + stepW - 0.32, y: stepY, w: 0.3, h: 0.36, altText: "then", objectName: `then ${i + 1}` });
+    }
 
-  s3.addNotes([
-    "[2:00 to 3:00 · CONTRIBUTION AND EVALUATION · about 125 spoken words, including the results line]",
-    "",
-    "So what's new? Three things.",
-    "",
-    "First, a context-dependent gesture vocabulary: the same stroke means different things on a link, an image, or text.",
-    "",
-    "Second, a guide revealed by dwelling. A survey of existing gesture tools found none that shows all the available commands before you move.",
-    "",
-    "Third, it's shipped and public: PRISM is live on the Chrome Web Store, free, and it collects no data.",
-    "",
-    "How will I know it works? The success criteria are pre-registered: at least 80 percent accuracy with contextual gestures and the guide; a mean selection time of 4 seconds or less, guided, in the final block; SUS of at least 68; and RTLX workload of 50 or less.",
-    "",
-    "[RESULTS FILL: say only real numbers from the study, one short sentence. Until the study has run, say exactly this instead:]",
-    "The study runs next, and its results go on this chart.",
-    "",
-    "Thank you.",
-  ].join("\n"));
+    s.addNotes([
+      "RESEARCH APPROACH — 75 seconds",
+      "",
+      "PRISM works like this. You press and hold the right button, and what's under the pointer — the page, a link, or selected text — decides which commands you can run.",
+      "",
+      "If you pause for a quarter of a second, a guide blooms around the pointer: every command sits at the end of the path you'd draw to run it. So the same stroke, down, scrolls to the bottom on a page, opens a link in a background tab, and looks up a selected word.",
+      "",
+      "As you move, the guide drops the commands you've ruled out. Experts never wait for it: they just flick. And a short right-click still opens the normal menu, so nothing is taken away. Four strokes cover sixteen commands.",
+      "",
+      "I built it twice: as a research testbed, where commands like Close tab are simulated so the study is safe and repeatable, and as a real Chrome extension that is public on the Chrome Web Store and collects no data.",
+    ].join("\n"));
+  }
+
+  // =============================================================================================
+  // Slide 3 · Contribution and evaluation (60 s)
+  // =============================================================================================
+  {
+    const s = pres.addSlide({ masterName: "PRISM Dark" });
+    s.addText("What's new, and how I'll test it", { placeholder: "title" });
+
+    // What's new: three chips
+    const chips = [
+      { ic: ic.split, t: "Commands follow the target" },
+      { ic: ic.eye, t: "A guide only when you pause" },
+      { ic: ic.store, t: "Live on the Chrome Web Store" },
+    ];
+    const chipGap = 0.3;
+    const chipW = (W - 2 * M - 2 * chipGap) / 3;
+    for (const [i, chip] of chips.entries()) {
+      const x = M + i * (chipW + chipGap);
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.95, w: chipW, h: 0.62, rectRadius: 0.31, fill: { color: HEX.card }, line: { color: HEX.cardLine, width: 1 }, objectName: `new ${i + 1}` });
+      s.addImage({ data: chip.ic, x: x + 0.24, y: 2.08, w: 0.36, h: 0.36, altText: chip.t, objectName: `new icon ${i + 1}` });
+      text(s, chip.t, { x: x + 0.7, y: 1.95, w: chipW - 0.8, h: 0.62, fontSize: 15, valign: "middle", objectName: `new text ${i + 1}` });
+    }
+
+    // The 2 x 2: vocabulary x guide, within subjects
+    const gx = 2.35;
+    const gy = 3.42;
+    const cw = 1.95;
+    const ch = 1.22;
+    const cg = 0.14;
+    text(s, "Guide off", { x: gx, y: gy - 0.45, w: cw, h: 0.34, fontSize: 15, color: HEX.muted, align: "center" });
+    text(s, "Guide on", { x: gx + cw + cg, y: gy - 0.45, w: cw, h: 0.34, fontSize: 15, color: HEX.muted, align: "center" });
+    text(s, "Fixed", { x: M, y: gy, w: gx - M - 0.2, h: ch, fontSize: 15, color: HEX.muted, align: "right", valign: "middle" });
+    text(s, "Contextual", { x: M, y: gy + ch + cg, w: gx - M - 0.2, h: ch, fontSize: 15, color: HEX.muted, align: "right", valign: "middle" });
+    const cells = [
+      { id: "A", r: 0, c: 0 },
+      { id: "B", r: 0, c: 1 },
+      { id: "C", r: 1, c: 0 },
+      { id: "D", r: 1, c: 1, prism: true },
+    ];
+    for (const cell of cells) {
+      const x = gx + cell.c * (cw + cg);
+      const y = gy + cell.r * (ch + cg);
+      s.addShape(pres.shapes.ROUNDED_RECTANGLE, {
+        x, y, w: cw, h: ch, rectRadius: 0.1,
+        fill: { color: cell.prism ? HEX.mint : HEX.card }, line: { color: cell.prism ? HEX.mint : HEX.cardLine, width: 1 },
+        objectName: `condition ${cell.id}`,
+      });
+      text(s, cell.prism ? [{ text: "D", options: { fontSize: 30, breakLine: true } }, { text: "PRISM", options: { fontSize: 15 } }] : cell.id, {
+        x, y, w: cw, h: ch, fontFace: HEAD, fontSize: 30, color: cell.prism ? HEX.ink : HEX.dim, align: "center", valign: "middle",
+      });
+    }
+    text(s, "16 people  ·  all four conditions  ·  balanced order  ·  24 trials each", {
+      x: M, y: gy + 2 * ch + cg + 0.3, w: 6.1, h: 0.34, fontSize: 14, color: HEX.muted, objectName: "design",
+    });
+
+    // Success criteria, set in advance (SRS NFR-03, NFR-04, NFR-05)
+    const rx = 7.55;
+    text(s, "Success if", { x: rx, y: gy - 0.45, w: 5, h: 0.34, fontSize: 15, color: HEX.mint, objectName: "criteria label" });
+    const goals = [
+      [goal("≥", "80%"), "accuracy with PRISM, first session"],
+      [goal("≤", "4 s"), "per command, guided, last block"],
+      [goal("≥", "68"), "usability (SUS)"],
+      [goal("≤", "50"), "workload (NASA-RTLX)"],
+    ];
+    const rowH = 0.645;
+    for (const [i, [num, label]] of goals.entries()) {
+      const y = gy - 0.02 + i * rowH;
+      text(s, num, { x: rx, y, w: 1.75, h: rowH, valign: "middle", objectName: `goal ${i + 1}` });
+      text(s, label, { x: rx + 1.85, y, w: W - M - rx - 1.85, h: rowH, fontSize: 16, color: HEX.muted, valign: "middle", objectName: `goal label ${i + 1}` });
+    }
+
+    s.addNotes([
+      "CONTRIBUTION AND EVALUATION — 60 seconds",
+      "",
+      "What's new is the combination: commands that follow what you're pointing at, and a guide that appears only when you pause, so it can teach a novice without slowing an expert. And it isn't a mock-up: it's public on the Chrome Web Store.",
+      "",
+      "The open question is which half does the work, so the study tests them apart: a two-by-two of fixed versus contextual commands, and guide off versus on. Sixteen people will do all four conditions in a balanced order, twenty-four trials each, and I'll measure selection time, accuracy, workload and usability.",
+      "",
+      "I set the bar in advance: at least eighty percent accuracy with PRISM in the first session, at most four seconds per command when guided, a usability score of at least sixty-eight, and workload of fifty or less. Thank you.",
+    ].join("\n"));
+  }
 
   await pres.writeFile({ fileName: OUT });
-  const { applyTheme } = require(path.join(SKILL_DIR, "scripts", "apply_theme.js"));
-  await applyTheme(OUT, THEME);
+
+  // Write the palette and fonts into the theme too, so PowerPoint's colour picker matches.
+  const skillDir = process.env.PPTX_SKILL_DIR;
+  if (skillDir && fs.existsSync(path.join(skillDir, "scripts", "apply_theme.js"))) {
+    const { applyTheme } = require(path.join(skillDir, "scripts", "apply_theme.js"));
+    await applyTheme(OUT, THEME);
+    console.log("theme applied");
+  } else {
+    console.log("theme not applied (PPTX_SKILL_DIR unset); slide colours are explicit, so the deck looks the same");
+  }
   console.log("wrote " + OUT);
 }
 
-main().catch((e) => {
-  console.error(e);
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
 });
