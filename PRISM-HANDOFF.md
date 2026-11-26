@@ -1326,3 +1326,20 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   cluttered than Wikipedia) and every slide got a paper background with a faint dot grid. The deck source
   is in commit `3f2d451` (`presentation/build/capture-guide.mjs` retakes the screenshots). The student asked
   for the script "in pdf not md", so `presentation/` now holds `SCRIPT.pdf` and `PRISM-slides.pptx`.
+
+## 2026-11-26 — the project report, complete except for study results
+
+- **`docs/report/PRISM-report.pdf`** (14 pages, Letter), built from `docs/report/report.html` with figures in
+  `docs/report/figures/`. It follows Prof. Bi's guideline order: title, abstract, introduction (Figure 1 is the
+  screen dump on page 2), related work, the technique and system, validation, discussion and future work,
+  conclusion, acknowledgements, AI Usage Statement, references (19, each checked against its publisher record
+  or listing; DOIs added). To re-print: serve `docs/report/`, open `report.html` in Chrome, print to PDF.
+- **No study result anywhere.** §4.5 says plainly that the controlled study has not run. Validation reports what
+  exists: the KLM prediction, system checks re-run on 2026-11-25 (1,005/1,005 tests; engine 99.2% lines;
+  replay 200/0; privacy and a11y audits clean; **live sites: 12 sites, Chrome 158 headless, 51 pass, 0 fail,
+  1 n/a, Reddit and Medium bot checks untouched**), the study design with its advance criteria, and the pilot
+  as a procedure check only (PILOT-GUIDE §0).
+- **The AI Usage Statement is drafted for the student** and must be checked by them: it is their statement.
+- `docs/report/01-…`, `02-…`, `03-…` are the September drafts the report superseded. Kept; not deleted.
+- The new slides (Laws of UX screenshots, paper background) are still waiting to replace
+  `presentation/PRISM-slides.pptx`: PowerPoint has it open. Built copy: the deck source in `3f2d451`.

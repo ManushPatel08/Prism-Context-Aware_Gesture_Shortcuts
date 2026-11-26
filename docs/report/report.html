@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRISM — project report</title>
+<!--
+  CSE 518 project report. Structure follows Prof. Bi's "Project Report Writing Guidelines": title, abstract,
+  introduction and motivation (screen dump on page 1), related work, technical "meat", validation, discussion
+  and future work, conclusions, acknowledgements and references, AI usage statement.
+  Print: served locally and printed with Chrome (Letter). Figures live in ./figures/.
+  Rule kept throughout: the controlled study has not run, so nothing here reports a study result. Every number
+  has a source in the repository (docs/pipeline/*, docs/protocol/*, tools/*), stated in the text or table.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #15171c; --ink-2: #3f4550; --ink-3: #6b7380; --rule: #d9dce1; --guide: #1f4fd6; --cost: #c0392b; }
+  @page { size: Letter; margin: 0.8in 0.85in 0.85in; @bottom-center { content: counter(page); font: 9pt "Source Sans 3", Arial, sans-serif; color: #6b7380; } }
+  * { box-sizing: border-box; }
+  html { background: #eceae4; }
+  body { margin: 0 auto; max-width: 7in; padding: 0.6in 0 1in; background: transparent; color: var(--ink);
+         font: 10.4pt/1.47 "Source Serif 4", Georgia, "Times New Roman", serif; font-variant-numeric: oldstyle-nums; }
+  @media screen { body { background: #fff; padding: 0.8in 0.75in 1in; max-width: 8.5in; box-shadow: 0 2px 18px rgba(0,0,0,.08); } }
+  @media print { html { background: none; } body { max-width: none; padding: 0; } }
+
+  h1, h2, h3, .sans, figcaption, table, .kicker, .meta, .abstract h2 { font-family: "Source Sans 3", "Segoe UI", Arial, sans-serif; }
+  .kicker { font-size: 9pt; font-weight: 600; letter-spacing: .04em; color: var(--guide); text-transform: uppercase; margin: 0 0 6pt; }
+  h1 { font-size: 21pt; line-height: 1.15; font-weight: 700; margin: 0 0 8pt; letter-spacing: -0.01em; }
+  .meta { font-size: 10pt; color: var(--ink-2); margin: 0 0 14pt; line-height: 1.4; }
+  .meta b { color: var(--ink); }
+  h2 { font-size: 13pt; font-weight: 700; margin: 18pt 0 6pt; break-after: avoid; }
+  h3 { font-size: 10.8pt; font-weight: 700; margin: 12pt 0 4pt; break-after: avoid; }
+  p { margin: 0 0 7pt; text-align: justify; hyphens: auto; orphans: 3; widows: 3; }
+  ol, ul { margin: 0 0 7pt; padding-left: 18pt; }
+  li { margin-bottom: 3pt; }
+  .abstract { border-top: 1.5px solid var(--ink); border-bottom: 1px solid var(--rule); padding: 8pt 0 6pt; margin-bottom: 10pt; }
+  .abstract h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 4pt; }
+  .abstract p { font-size: 10pt; }
+  .keywords { font-size: 9.2pt; color: var(--ink-2); margin-top: 4pt; }
+  .callout { border-left: 3px solid var(--guide); padding: 4pt 0 4pt 10pt; margin: 8pt 0 10pt; }
+  .callout p { margin: 0; }
+  em.term { font-style: italic; }
+  code { font: 8.8pt Consolas, "Courier New", monospace; color: var(--ink-2); }
+  .k { font-family: "Source Sans 3", Arial, sans-serif; font-weight: 700; font-size: 9pt; color: #fff; background: var(--guide); border-radius: 3px; padding: 0 3pt; font-variant-numeric: lining-nums; }
+
+  figure { margin: 10pt 0 12pt; break-inside: avoid; }
+  figure img { display: block; width: 100%; border-radius: 4px; border: 1px solid var(--rule); }
+  figcaption { font-size: 8.9pt; line-height: 1.38; color: var(--ink-2); margin-top: 5pt; text-align: left; }
+  figcaption b { color: var(--ink); }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7pt; }
+  .row2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9pt; }
+  .sub { font-family: "Source Sans 3", Arial, sans-serif; font-size: 8.6pt; color: var(--ink-2); margin-top: 3pt; }
+  .sub b { color: var(--ink); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 8.9pt; line-height: 1.32; margin: 4pt 0 2pt; font-variant-numeric: lining-nums tabular-nums; }
+  caption { caption-side: top; text-align: left; font-size: 8.9pt; color: var(--ink-2); padding-bottom: 4pt; }
+  caption b { color: var(--ink); }
+  thead th { border-top: 1.3px solid var(--ink); border-bottom: 0.8px solid var(--ink); font-weight: 600; text-align: left; padding: 3pt 6pt 3pt 0; vertical-align: bottom; }
+  tbody td { border-bottom: 0.5px solid var(--rule); padding: 3pt 6pt 3pt 0; vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 1.3px solid var(--ink); }
+  .tbl { break-inside: avoid; margin: 8pt 0 11pt; }
+  td.c, th.c { text-align: center; }
+  td.hl { font-weight: 700; color: var(--guide); }
+  .cellD { background: #e8eefc; }
+
+  .refs { font-size: 8.6pt; line-height: 1.32; padding-left: 0; list-style: none; counter-reset: ref; }
+  .refs li { position: relative; padding-left: 24pt; margin-bottom: 2.5pt; break-inside: avoid; overflow-wrap: anywhere; }
+  .refs li::before { counter-increment: ref; content: "[" counter(ref) "]"; color: var(--ink-3); position: absolute; left: 0; top: 0; }
+  .refs a { color: var(--guide); text-decoration: none; word-break: break-all; }
+  a { color: var(--guide); }
+  .ai { border: 1px solid var(--rule); border-radius: 6px; padding: 8pt 10pt; margin-top: 12pt; break-inside: avoid; }
+  .ai h2 { margin-top: 0; }
+  svg text { font-family: "Source Sans 3", "Segoe UI", Arial, sans-serif; }
+  .pb { break-before: page; }
+</style>
+</head>
+<body>
+
+<p class="kicker">CSE 518 · Foundations of Human-Computer Interaction · Fall 2026 · Final project report</p>
+<h1>PRISM: Making Context-Aware Mouse Gestures Learnable with a Live Feedforward Guide</h1>
+<p class="meta"><b>Manush Patel</b> · Department of Computer Science, Stony Brook University · Instructor: Prof. Xiaojun Bi</p>
+
+<section class="abstract">
+  <h2>Abstract</h2>
+  <p>Mouse gestures let people issue a command with one short stroke, skipping the aimed pointing of a context menu and the hand movement of a keyboard shortcut, but nothing on screen says which strokes exist. Letting the gesture set depend on what is under the pointer (the page, a link, an image or selected text) lets four directions reach sixteen commands, yet it makes the invisibility worse: the user must also know which set is live. I present PRISM, a gesture technique that pairs a context-dependent vocabulary with a live feedforward guide. After a 250 ms pause the guide shows every command still reachable from the stroke drawn so far, and it prunes that set exactly as the stroke advances, because recognition walks a per-context direction trie instead of matching whole-stroke templates. PRISM runs as an instrumented study testbed and as a Chrome extension published on the Chrome Web Store, and both use one shared engine. That engine passes 1,005 automated tests and replays 200 recorded and synthetic strokes with no divergence, and the extension passed all 51 applicable checks on twelve live websites. A Keystroke-Level Model analysis predicts 1.55 s plus the flick time for an expert gesture, against 2.85 s for the right-click menu. To test whether the guide is what makes context usable, I designed a 2 × 2 within-subjects study (vocabulary × guidance, N = 16) with success criteria fixed in advance, and checked its procedure in a five-session pilot. The controlled study has not yet been run, so this report makes no claim about its outcome.</p>
+  <p class="keywords"><b>Keywords:</b> mouse gestures; feedforward; gesture learning; context-aware interaction; marking menus; browser extensions</p>
+</section>
+
+<h2>1&nbsp;&nbsp;Introduction and motivation</h2>
+<p>Opening a link in a background tab through the right-click menu takes, by the Keystroke-Level Model (KLM) [5, 13], about 2.85 s for an expert, and more than a second of that is aiming the pointer at the menu item. A keyboard shortcut avoids the aiming but costs moving a hand from the mouse to the keyboard and back. A mouse gesture, where the user presses a button, flicks a short path and releases, skips both. Browsers have offered gestures for about two decades, starting with Opera around 2001 [10], and they survive today as add-ons. Yet they have stayed a power-user niche.</p>
+<p>One reason is that gestures are <em>invisible</em>. Nothing on screen says which strokes exist or what they will do, so a user must memorize the set before the speed pays off. PRISM makes this problem sharper on purpose. In PRISM the meaning of a stroke depends on what is under the pointer when the stroke begins: the same downward stroke scrolls to the bottom on the page, opens a link in a background tab, saves an image, and looks up selected text. Four directions across four contexts reach sixteen commands, and only two of them need a second direction. The price is that the user must hold sixteen bindings <em>indexed by context</em>: not “what does down do?” but “what does down do <em>here</em>?” The context is also a judgment the system makes, under a precedence rule (a linked image counts as an image), so even a user with perfect recall can be wrong about which bindings are live, and finds out only after the command has run.</p>
+
+<figure>
+  <div class="row3">
+    <div><img src="figures/fig1-page.png" alt="PRISM's guide on the page: eight commands around the press point"><div class="sub"><b>(a) On the page</b>, ↓ Scroll to bottom</div></div>
+    <div><img src="figures/fig1-link.png" alt="PRISM's guide on a link: five link commands"><div class="sub"><b>(b) On a link</b>, ↓ Open in background tab</div></div>
+    <div><img src="figures/fig1-selection.png" alt="PRISM's guide on the selected word target: three selection commands"><div class="sub"><b>(c) On selected text</b>, ↓ Define</div></div>
+  </div>
+  <figcaption><b>Figure 1. The same stroke means different things on different targets, and the guide shows which.</b> PRISM's guide on a live web page (the Laws of UX <i>Fitts’s Law</i> page [19]) after the right button was held still for 250 ms: (a) on the page, eight commands; (b) on a link, five; (c) on the selected word “target”, three. Each command is drawn as a path from the press point ending in a plate; the badge on each plate gives its directions (<span class="k">D,R</span> means down, then right). Captured from the published extension (version 1.1.1) at 2× in a fresh Chrome profile; the tab was closed with the button held, so no command ran.</figcaption>
+</figure>
+
+<p>PRISM’s answer is <em>live feedforward</em> (Figure 1). If the user presses and holds still for 250 ms, a guide blooms around the pointer showing every command reachable in the current context, each at the end of the path that runs it. As the stroke advances, the guide drops every command that can no longer be reached. An expert who does not pause never sees it. The dwell borrows the self-revealing idea of marking menus [14, 15] and the guide borrows OctoPocus [3], which showed that a dynamic guide teaches a fixed gesture set without creating dependence on the guide.</p>
+<p>That prior result shapes the research question. Asking whether a guide “helps people learn gestures” would re-run a settled question. The claim PRISM tests is stronger: <em>feedforward is what makes a context-dependent vocabulary usable at all</em>. A fixed vocabulary can be memorized, so a guide should help it somewhat. A contextual vocabulary changes under the pointer, so without a guide the user cannot know it changed. The prediction is therefore an <em>interaction</em>: removing the guide should cost far more for the contextual vocabulary than for the fixed one. This is not a strawman. The closest shipping system, the crxMouse extension, already varies drag commands by target and shows no guide [7]; it is the cell the study predicts will fail.</p>
+<p>This report makes three contributions:</p>
+<ol>
+  <li><b>A technique</b>: a context-dependent vocabulary of direction strokes, paired with a guide that is exact at every point of the stroke because recognition walks a per-context trie (§3).</li>
+  <li><b>A system in two deployments that share one engine</b>: an instrumented study testbed, and a Chrome extension published on the Chrome Web Store that carries the technique to arbitrary websites (§3.5).</li>
+  <li><b>A validation plan and its evidence so far</b>: a predicted-efficiency analysis, system-level validation on twelve live websites, and a 2 × 2 study design with success criteria fixed before any data, whose procedure a five-session pilot has checked (§4).</li>
+</ol>
+
+<h2>2&nbsp;&nbsp;Related work</h2>
+<p><b>Self-revealing gesture menus.</b> Marking menus show a radial menu if the user presses and waits; an expert draws the same mark without waiting, so novice use is a rehearsal of expert use [14, 15]. Hierarchic marking menus add depth: two levels of four items address sixteen commands. PRISM borrows dwell-to-reveal. The difference is what chooses the displayed set: in a marking menu it is the user’s own previous mark, while in PRISM it is the target under the pointer, chosen before the user has drawn anything.</p>
+<p><b>Dynamic guides.</b> OctoPocus [3] displays, as the user draws, every gesture the stroke could still become, thinning the paths that drift away. In its first experiment (N = 16, mouse) it lowered the final expertise error rate against a static help menu (27% vs. 43%), which is evidence of transfer rather than dependence; in its second (N = 12) it matched a hierarchic marking menu on a sixteen-command, two-level set without extra learning cost. Two consequences follow for PRISM: novelty cannot come from vocabulary size or from two-direction strokes, and the learning-versus-dependence question is already answered. OctoPocus assumes <em>one fixed</em> command set, and its completion of the drawn stroke against templates is approximate, as its authors note. PRISM’s 250 ms onset matches OctoPocus’s own reveal delay.</p>
+<p><b>Strokes as shortcuts and the road to expertise.</b> Appert and Zhai [1] found that, with the same practice, people recalled more stroke shortcuts than keyboard shortcuts, so strokes are worth learning. Grossman et al. [9] studied strategies for moving users from menus to faster hotkeys. PRISM aims at the same transition: from a guided novice stroke to an unguided expert one.</p>
+<p><b>Recognition.</b> The $1 recognizer [18] matches a finished stroke against templates after resampling it, rotating it by its indicative angle, and scaling and translating it. Every one of those steps needs the complete stroke, so $1 cannot say what a half-drawn stroke may become. PRISM instead reduces a stroke to a sequence of direction tokens and walks a trie, where the commands still reachable are exactly the leaves below the current node. This is strictly less expressive than template matching (only strokes made of the four directions are possible), and in return the guide is exact at every prefix.</p>
+<p><b>Browser gesture extensions.</b> A prior-art search falsified the project’s original claim that no browser extension varies commands by context (Table 1). crxMouse’s “Super Drag” maps the same drag direction to different commands on a link and on text, with a trail and the matched command’s name but no preview of alternatives [7]. easyGestures N [8] and Circle Mouse Gestures [6] vary a pie menu by target type, which shows every command at once and so has nothing to prune. What I did not find is a browser extension that pairs a multi-direction stroke vocabulary that swaps by context with live feedforward that prunes as the stroke advances. Native desktop gesture tools (StrokeIt, StrokesPlus) were not checked, so the claim is limited to browser extensions.</p>
+
+<div class="tbl">
+<table>
+  <caption><b>Table 1.</b> Where PRISM sits among systems it builds on. Extension entries were verified from their store listings or repositories on 2026-09-19.</caption>
+  <thead><tr><th>System</th><th>Commands change with the target</th><th>Stroke vocabulary</th><th>Live guide that prunes</th></tr></thead>
+  <tbody>
+    <tr><td>Marking menus [14, 15]</td><td>No: one set</td><td>Marks, by depth</td><td>Menu on dwell, per level</td></tr>
+    <tr><td>OctoPocus [3]</td><td>No: one set</td><td>Yes</td><td>Yes, approximate (template completion)</td></tr>
+    <tr><td>crxMouse “Super Drag” [7]</td><td>Yes: link, text</td><td>One direction only</td><td>No: trail and matched name</td></tr>
+    <tr><td>easyGestures N [8]</td><td>Yes: links, images, selections, text boxes</td><td>No: pie menu</td><td>Whole menu visible; nothing to prune</td></tr>
+    <tr><td>Circle Mouse Gestures [6]</td><td>Yes: links, images, input fields</td><td>No: pie menu</td><td>Whole menu visible</td></tr>
+    <tr><td class="hl">PRISM</td><td class="hl">Yes: page, link, image, selection</td><td class="hl">Yes: one or two directions</td><td class="hl">Yes, exact</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>3&nbsp;&nbsp;PRISM: the technique and the system</h2>
+
+<h3>3.1&nbsp;&nbsp;Interaction</h3>
+<p>A PRISM gesture has four steps (Figure 2).</p>
+<figure>
+  <div class="row2">
+    <div><img src="figures/fig1-page.png" alt="Guide bloomed on the page with eight commands"><div class="sub"><b>(a) Bloom:</b> held still for 250 ms on the page</div></div>
+    <div><img src="figures/fig2-pruned.png" alt="Guide after a downward token: Scroll to bottom marked release now, Close tab and Reopen closed tab remain"><div class="sub"><b>(b) After one token, down:</b> three commands remain</div></div>
+  </div>
+  <figcaption><b>Figure 2. The guide prunes exactly as the stroke advances.</b> (a) Holding still blooms all eight page commands of the extension. (b) After the pointer moves 50 px down, the token <span class="k">D</span> is emitted: <i>Scroll to bottom</i> is complete and marked <i>release now</i>; <i>Close tab</i> (then right) and <i>Reopen closed tab</i> (then left) are still reachable; the five others are gone, and the walked part of the path turns grey. The guide stays anchored at the press point. Same capture setup as Figure 1.</figcaption>
+</figure>
+<ol>
+  <li><b>Press.</b> The user presses the right button over a target. PRISM resolves the context at that instant and freezes it for the whole stroke.</li>
+  <li><b>Hold still, if unsure.</b> If the pointer moves less than 5 px for 250 ms, the guide blooms around the press point with every command of that context (Figure 2a).</li>
+  <li><b>Stroke.</b> Each time the pointer travels more than 34 px from the last anchor, PRISM emits a direction token. The guide immediately removes every command that is no longer reachable and shortens the paths of the rest; a command that is now complete is marked <i>release now</i> (Figure 2b).</li>
+  <li><b>Release.</b> Releasing on a complete gesture runs its command. Releasing on a partial or unmatched sequence runs nothing.</li>
+</ol>
+<p>An expert draws the same stroke without pausing, so the guide never appears and the command runs on release. Two escape hatches keep the technique safe. Returning within 10 px of the press point cancels the stroke back to the full set. A right-click that moves 10 px or less opens the browser’s own context menu, even if the guide appeared during the hold, so ordinary right-clicks survive.</p>
+
+<h3>3.2&nbsp;&nbsp;The vocabulary</h3>
+<p>Table 2 gives the study vocabulary: sixteen commands in four contexts, fourteen of them a single direction and two (<i>Close tab</i>, <i>New tab</i>) a pair. When contexts overlap, the precedence is selection &gt; image &gt; link &gt; page, and a selection counts only if the press falls inside it, so a selection elsewhere cannot capture a press on a link. In the study’s <em>fixed</em> conditions the page column applies wherever a stroke starts. The extension adds three commands in version 1.1 under one design rule: <span class="k">U,L</span> means “incognito” in both contexts where it appears, and page <span class="k">D,L</span> <i>Reopen closed tab</i> mirrors <span class="k">D,R</span> <i>Close tab</i>. These additions exist only in the extension; the study keeps its sixteen.</p>
+<div class="tbl">
+<table>
+  <caption><b>Table 2.</b> The study vocabulary (16 commands). Italic entries are the extension’s three additions in version 1.1, which the study never uses.</caption>
+  <thead><tr><th>Stroke</th><th>Page</th><th>Link</th><th>Image</th><th>Selection</th></tr></thead>
+  <tbody>
+    <tr><td>↓ D</td><td>Scroll to bottom</td><td>Open in background tab</td><td>Save image</td><td>Define</td></tr>
+    <tr><td>↑ U</td><td>Scroll to top</td><td>Open in new window</td><td>Open image in tab</td><td>Search this</td></tr>
+    <tr><td>← L</td><td>Back</td><td>Copy link</td><td>Copy image</td><td>Copy</td></tr>
+    <tr><td>→ R</td><td>Forward</td><td>Bookmark link</td><td>—</td><td>—</td></tr>
+    <tr><td>↓→ D,R</td><td>Close tab</td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>↑→ U,R</td><td>New tab</td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>↓← D,L</td><td><i>Reopen closed tab</i></td><td>—</td><td>—</td><td>—</td></tr>
+    <tr><td>↑← U,L</td><td><i>New incognito window</i></td><td><i>Open in incognito window</i></td><td>—</td><td>—</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>3.3&nbsp;&nbsp;Recognition: from pointer events to a command</h3>
+<p>The engine is five small modules (Figure 3, top) in plain JavaScript, with no dependencies.</p>
+<p><b>Trigger controller.</b> A state machine (<i>idle → pending → capturing → idle</i>) watches the secondary button. It arms capture once the pointer has moved more than 10 px with the button held, and it suppresses the browser’s context menu on the same condition, so a click that barely moves keeps the native menu. While capturing, it reads every <i>coalesced</i> pointer sample (<code>PointerEvent.getCoalescedEvents()</code>). Browsers deliver pointer events at display rate, and without the coalesced samples a fast stroke can skip past a direction change.</p>
+<p><b>Tokenizer.</b> A token is emitted when the displacement from the last anchor exceeds 34 px, snapped to the dominant axis (U, D, L or R). An exact 45° tie always goes to the vertical axis, a fixed rule so that replaying the same path can never give a different answer. A token equal to the previous one is never emitted, so every sequence is canonical.</p>
+<p><b>Context resolver.</b> At the press, a non-collapsed selection that contains the press point wins. Otherwise the resolver walks up from the event target, collecting context markers and inferring them where absent (an <code>&lt;a href&gt;</code> is a link; an <code>&lt;img&gt;</code>, <code>&lt;svg&gt;</code> or <code>&lt;picture&gt;</code> is an image), and picks by precedence rather than by proximity, so a linked image is an image however the elements nest. With no marker anywhere, the context is the page.</p>
+<p><b>Per-context tries.</b> Each context has its own trie, and a token sequence is matched only against the active context’s trie. A lookup returns <i>exact</i> (a complete gesture), <i>prefix</i> (a path exists but carries no command) or <i>none</i>. One query, <code>reachableFrom(context, prefix)</code>, returns the leaves below the current node with their remaining paths, and it drives both the guide’s bloom and every prune. The guide is therefore exact by construction: it shows what the trie can still match, not an estimate of it.</p>
+<p><b>Engine.</b> The engine wires the parts together and decides only <em>when</em> a command runs: on release of the button, never while it is held (commit-on-release), and never on a prefix or an unmatched sequence. Commit-on-release is what lets a stroke be abandoned and what makes the guide a preview rather than a reaction. The tokenizer and tries touch no browser objects, and the trigger controller and resolver receive the DOM by injection, so the same code runs in the Node test suite, in a replay harness that feeds recorded strokes back through it, and in the browser.</p>
+
+<h3>3.4&nbsp;&nbsp;The feedforward guide</h3>
+<p><b>Onset.</b> The guide appears when the pointer has moved less than 5 px for 250 ms, measured from the press. An earlier version started the dwell only after the 10 px arming movement, so “press and wait”, the natural instinct of a hesitant user, showed nothing. In the study that would have been a silent validity threat: a participant in a guided condition who never found the guide would be counted as guided while working unguided, which would shrink exactly the interaction the study measures. I changed it before any participant saw the system. The guide never suppresses the context menu; guide and menu are separated by duration, not by suppression.</p>
+<p><b>Layout.</b> The guide is a radial pinwheel anchored at the press point and never re-anchored during the stroke. Each command is drawn as a polyline from the origin following its directions, ending in a plate (at most 200 px wide, up to two lines) that shows the label and a direction badge. A two-direction command continues beyond its elbow, and a single-direction command that shares its first direction with longer ones has its plate centered beyond the stem, so every label sits at the end of its own path.</p>
+<p><b>Pruning.</b> On every token, the surviving set is asked of the trie again and the guide’s contents are rebuilt from that answer in a single swap. Nothing fades or animates: a fading entry still reads as an option, and an animation would still be running while the pointer travels the next 34 px. Cancelling to the origin is the same operation pointed at the trie’s root.</p>
+<p><b>Two kinds of help-seeking.</b> The log records which dwell raised the guide: a <i>press-hold</i> before the stroke armed (the user asked before attempting anything) or a <i>mid-stroke</i> pause (the user started and got stuck). The two mean opposite things, and the “enabling, not a training wheel” reading of the results depends on telling them apart, which is impossible after the sessions have run.</p>
+
+<figure>
+<svg viewBox="0 0 640 340" width="100%" role="img" aria-label="Architecture: shared engine modules imported by both the study testbed and the Chrome extension.">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#3f4550"/></marker></defs>
+  <text x="2" y="13" font-size="11.5" font-weight="700" fill="#15171c">Shared engine and guide: one copy of each module, imported by both deployments</text>
+  <rect x="1" y="22" width="638" height="168" rx="8" fill="#f4f6fb" stroke="#c9d3ef"/>
+  <g font-size="11">
+    <rect x="12" y="36" width="128" height="64" rx="5" fill="#fff" stroke="#9aa3b0"/>
+    <text x="20" y="55" font-weight="700" fill="#15171c">Trigger controller</text><text x="20" y="72" fill="#3f4550">arms after &gt; 10 px;</text><text x="20" y="88" fill="#3f4550">gates the menu</text>
+    <rect x="172" y="36" width="112" height="64" rx="5" fill="#fff" stroke="#9aa3b0"/>
+    <text x="180" y="55" font-weight="700" fill="#15171c">Tokenizer</text><text x="180" y="72" fill="#3f4550">a token per &gt; 34 px</text><text x="180" y="88" fill="#3f4550">U, D, L or R</text>
+    <rect x="316" y="36" width="140" height="64" rx="5" fill="#fff" stroke="#1f4fd6" stroke-width="1.6"/>
+    <text x="324" y="55" font-weight="700" fill="#15171c">Per-context tries</text><text x="324" y="72" fill="#3f4550">exact · prefix · none</text><text x="324" y="88" fill="#1f4fd6">reachableFrom()</text>
+    <rect x="488" y="36" width="140" height="64" rx="5" fill="#fff" stroke="#9aa3b0"/>
+    <text x="496" y="55" font-weight="700" fill="#15171c">Engine</text><text x="496" y="72" fill="#3f4550">runs the command</text><text x="496" y="88" fill="#3f4550">on release only</text>
+    <rect x="316" y="118" width="140" height="60" rx="5" fill="#fff" stroke="#9aa3b0"/>
+    <text x="324" y="136" font-weight="700" fill="#15171c">Context resolver</text><text x="324" y="152" fill="#3f4550">selection &gt; image &gt;</text><text x="324" y="168" fill="#3f4550">link &gt; page, at press</text>
+    <rect x="488" y="118" width="140" height="60" rx="5" fill="#fff" stroke="#1f4fd6" stroke-width="1.6"/>
+    <text x="496" y="136" font-weight="700" fill="#15171c">Guide + pruner</text><text x="496" y="152" fill="#3f4550">blooms after 250 ms still</text><text x="496" y="168" fill="#3f4550">redrawn on every token</text>
+    <text x="14" y="136" font-style="italic" fill="#6b7380">Pure, deterministic modules: the same</text>
+    <text x="14" y="152" font-style="italic" fill="#6b7380">code runs in the Node tests, the replay</text>
+    <text x="14" y="168" font-style="italic" fill="#6b7380">harness and the browser.</text>
+  </g>
+  <g stroke="#3f4550" stroke-width="1.4" fill="none" marker-end="url(#a)">
+    <path d="M140 68 H170"/><path d="M284 68 H314"/><path d="M456 68 H486"/>
+    <path d="M386 118 V102"/><path d="M456 92 C 472 92, 470 148, 486 148"/>
+  </g>
+  <g stroke="#3f4550" stroke-width="1.4" fill="none" marker-end="url(#a)"><path d="M158 190 V212"/><path d="M482 190 V212"/></g>
+  <g font-size="10" fill="#6b7380"><text x="166" y="206">imported, never copied</text><text x="490" y="206">imported, never copied</text></g>
+  <rect x="1" y="216" width="314" height="122" rx="8" fill="#fff" stroke="#9aa3b0"/>
+  <rect x="325" y="216" width="314" height="122" rx="8" fill="#fff" stroke="#9aa3b0"/>
+  <g font-size="10.8">
+    <text x="12" y="236" font-weight="700" fill="#15171c">Study testbed: local web app, no network</text>
+    <text x="12" y="254" fill="#3f4550">• conditions A–D, switched without reload</text>
+    <text x="12" y="270" fill="#3f4550">• one prompt at a time; never says right/wrong</text>
+    <text x="12" y="286" fill="#3f4550">• 14-field trial log; NASA-RTLX and SUS</text>
+    <text x="12" y="302" fill="#3f4550">• Williams-square order; consent gate</text>
+    <text x="12" y="318" fill="#3f4550">• JSON export after every block</text>
+    <text x="336" y="236" font-weight="700" fill="#15171c">Chrome extension (MV3), Chrome Web Store</text>
+    <text x="336" y="254" fill="#3f4550">• any http(s) page: shadow DOM, overlays,</text>
+    <text x="336" y="270" fill="#3f4550">  text fields; strokes survive iframes</text>
+    <text x="336" y="286" fill="#3f4550">• service worker runs tab and window commands</text>
+    <text x="336" y="302" fill="#3f4550">• custom gestures with a collision warning</text>
+    <text x="336" y="318" fill="#3f4550">• trackpad mode, larger strokes, site off-switch</text>
+  </g>
+</svg>
+  <figcaption><b>Figure 3. One engine, two deployments.</b> The recognition modules and the guide exist once and are imported at run time by both the study testbed and the extension, so the product runs the same code the study validates. Blue outlines mark the two parts that make the guide exact: the tries answer what is still reachable, and the guide draws exactly that.</figcaption>
+</figure>
+
+<h3>3.5&nbsp;&nbsp;Two deployments, one engine</h3>
+<p><b>The study testbed</b> (Figure 4) is a static web app served from the study machine; it makes no network request. Its article page carries at least five targets of every context (8 links, 6 images, 9 selectable passages and 9 body-text regions). An experimenter panel switches between the four study conditions without reloading. A trial engine shows one prompt at a time, naming the command and the kind of target to start on, and advances on any complete gesture or on an abandoned stroke; it never tells the participant whether a trial was right. Every trial is logged as a 14-field record: participant and condition, trial number and phase (practice or test), prompted command, resolved context, emitted tokens, executed command, correctness, the raw path, timestamps for capture start, release and guide onset, and the guide trigger kind. NASA-RTLX [11, 12] follows each block and the System Usability Scale (SUS) [4] ends the session. A consent gate covers the page until consent is given, the only identifier is an opaque code (P-01 to P-16), and the data leaves the browser only as a local JSON download after every block. Four commands a web page cannot perform on itself (close tab, new tab, bookmark link, save image) are <em>simulated</em> with an equivalent visible effect. This does not bias the comparison: the study measures which command a person selects, not what the browser then does, and the simulation is identical in all four conditions.</p>
+<figure>
+  <img src="figures/fig4-testbed.png" alt="The study testbed: prompt bar, article with targets, the guide showing six page commands, and the collapsed experimenter panel">
+  <figcaption><b>Figure 4. The study testbed during a practice trial.</b> The prompt bar (top) names the command and where to start the stroke; the experimenter panel (right) stays collapsed during a block. The guide here shows the six page commands of the study vocabulary.</figcaption>
+</figure>
+<p><b>The Chrome extension</b> carries the technique onto real websites. Its manifest sits at the project’s source root so that the engine and the guide are imported at run time as the very files the study runs. A copy step was possible and was rejected, because a copied engine can drift from the validated one. A service worker performs the commands a page cannot, such as background tabs, new windows, bookmarks, closing and reopening tabs, incognito windows and image downloads. Users can record their own direction sequences and bind them to commands, and the options page warns when a new sequence equals, prefixes or extends an existing one in the same context, which a trie makes cheap to detect. Settings add a trackpad mode (Alt with a left-button drag acts as a right-drag), a larger-stroke option (20 px to arm and 60 px per token instead of 10 and 34), and a per-site off switch.</p>
+<p>Real websites required work the testbed never needed. Pages built from web components hide links inside shadow roots, galleries lay transparent elements over pictures, text-field selections are invisible to the page’s selection API, cross-site iframes steal the pointer mid-stroke, and apps such as Gmail scroll a nested list rather than the window. The extension resolves context through the event’s composed path and the elements under the press point, never reads password fields, disables pointer events on frames for the length of a stroke and restores them afterwards, and scrolls the nearest scrollable container while reporting what actually moved. It cannot run on Chrome’s own pages, the Web Store or the new tab page, which Chrome forbids for every extension. Its only outbound requests are those a user’s own command makes, such as opening a link or looking up a selected word. The extension was submitted to the Chrome Web Store on 2026-09-23 and approved on 2026-09-27; version 1.0.2 is public, and version 1.1.1, which adds the three commands in Table 2 and the settings, has been under review since 2026-11-17.</p>
+<p><b>Size and constraints.</b> The system is about 23,000 lines of JavaScript, CSS and HTML (engine 2,000; testbed 9,600; extension 9,000) with zero runtime dependencies and no build step: the browser loads the source as written.</p>
+
+<h2>4&nbsp;&nbsp;Validation</h2>
+<p>Following the guidelines’ menu of validation approaches, I report four kinds of evidence: a model-based prediction of efficiency (§4.1), performance and coverage testing of the system, including on live websites (§4.2), the design of the controlled user study (§4.3), and a pilot that checked that study’s procedure (§4.4). The controlled study itself is outstanding (§4.5).</p>
+
+<h3>4.1&nbsp;&nbsp;Predicted efficiency (Keystroke-Level Model)</h3>
+<p>The KLM [5] predicts an expert’s error-free time by summing standard operator times; I used the values tabulated by Kieras [13]: mental preparation M = 1.35 s, pointing P = 1.10 s, a button press or release B = 0.10 s, a keystroke K = 0.28 s and a hand move H = 0.40 s. The scenario is the one gestures are designed for: the pointer is already on the target and the hand is on the mouse. Figure 5 shows the result. A gesture is M + B + F + B = 1.55 s plus the flick time F, which the study measures. It beats the menu (2.85 s) when F is under 1.30 s, a keyboard shortcut reached from the mouse (2.71 s) when F is under 1.16 s, and the toolbar Back button (2.65 s) when F is under 1.10 s. A 50–60 px flick needs no aiming, so it is expected to be well under the 1.10 s of an aimed pointing movement, but that is a prediction to check. Two caveats: the KLM models experts, not novices using the guide; and the menu figure leaves out visual search in the menu, so it flatters the menu (with one more M it is 4.20 s).</p>
+<figure>
+<svg viewBox="0 0 680 196" width="100%" role="img" aria-label="Predicted time per command: right-click menu 2.85 s, keyboard shortcut 2.71 s, gesture 1.55 s plus flick.">
+  <defs>
+    <pattern id="h" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#eef2fd"/><line x1="0" y1="0" x2="0" y2="8" stroke="#8fa7ea" stroke-width="2"/></pattern>
+  </defs>
+  <!-- 1 s = 160 px, origin x = 150 -->
+  <g font-size="11" fill="#15171c">
+    <text x="0" y="30" font-weight="600">Right-click menu</text><text x="0" y="44" fill="#6b7380" font-size="9.5">M + BB + P + BB</text>
+    <text x="0" y="86" font-weight="600">Keyboard shortcut</text><text x="0" y="100" fill="#6b7380" font-size="9.5">M + H + K + K + H</text>
+    <text x="0" y="142" font-weight="600">PRISM gesture</text><text x="0" y="156" fill="#6b7380" font-size="9.5">M + B + F + B</text>
+  </g>
+  <g>
+    <rect x="150" y="18" width="215" height="28" fill="#6b7380"/><rect x="366" y="18" width="31" height="28" fill="#6b7380"/><rect x="398" y="18" width="175" height="28" fill="#c0392b"/><rect x="574" y="18" width="32" height="28" fill="#6b7380"/>
+    <rect x="150" y="74" width="215" height="28" fill="#6b7380"/><rect x="366" y="74" width="63" height="28" fill="#c0392b"/><rect x="430" y="74" width="89" height="28" fill="#6b7380"/><rect x="520" y="74" width="63" height="28" fill="#c0392b"/>
+    <rect x="150" y="130" width="215" height="28" fill="#6b7380"/><rect x="366" y="130" width="15" height="28" fill="#1f4fd6"/><rect x="382" y="130" width="80" height="28" fill="url(#h)" stroke="#1f4fd6" stroke-dasharray="4 3"/><rect x="463" y="130" width="15" height="28" fill="#1f4fd6"/>
+  </g>
+  <g font-size="9.5" fill="#fff" font-weight="600"><text x="158" y="36">think (M) 1.35 s</text><text x="406" y="36">aim at the item (P) 1.10 s</text><text x="158" y="92">think (M) 1.35 s</text><text x="370" y="92">hand</text><text x="438" y="92">2 keys</text><text x="524" y="92">hand</text><text x="158" y="148">think (M) 1.35 s</text></g>
+  <text x="422" y="149" font-size="11" font-weight="700" fill="#1f4fd6" text-anchor="middle">F ?</text>
+  <g font-size="12.5" font-weight="700" fill="#15171c"><text x="614" y="37">2.85 s</text><text x="591" y="93">2.71 s</text><text x="486" y="149">1.55 s + F</text></g>
+  <g font-size="9.5" fill="#3f4550">
+    <rect x="150" y="174" width="10" height="10" fill="#c0392b"/><text x="165" y="183">aiming and hand moves: what a gesture skips</text>
+    <rect x="400" y="174" width="10" height="10" fill="#6b7380"/><text x="415" y="183">thinking, clicks, keys</text>
+    <rect x="530" y="174" width="10" height="10" fill="url(#h)" stroke="#1f4fd6"/><text x="545" y="183">flick F: measured in the study</text>
+  </g>
+</svg>
+  <figcaption><b>Figure 5. Predicted expert time per command (KLM [5], operator times from Kieras [13]).</b> Copying or opening a link through the right-click menu, closing a tab with Ctrl+W starting from the mouse, and the same command as a PRISM gesture. These are model predictions, not measurements.</figcaption>
+</figure>
+
+<h3>4.2&nbsp;&nbsp;System validation</h3>
+<p>Table 3 summarizes the evidence that the system does what §3 says, on the code as it stands at the time of writing (2026-11-25). Two results deserve comment. First, the live-web check exercises the extension where users actually meet it: on each of twelve popular sites, a throwaway Chrome profile loads the unpacked build and checks that PRISM starts, that a downward stroke on the page scrolls it, that the guide blooms with the eight page commands, that a downward stroke on a link opens it in a background tab while the page stays in front, and that a 4 px right-click leaves the native menu alone. All 51 applicable checks passed with no failures. YouTube’s home page has nothing to scroll (the extension said so), and Reddit and Medium answered with bot checks, which the harness detects and never interacts with. Second, the latency figures come from a harness: they bound the cost of PRISM’s own JavaScript and exclude the browser’s layout and paint, so they are not end-to-end latency.</p>
+<div class="tbl">
+<table>
+  <caption><b>Table 3.</b> System validation. All rows were re-run on 2026-11-25 except where a date is given.</caption>
+  <thead><tr><th style="width:26%">What</th><th style="width:44%">How</th><th>Result</th></tr></thead>
+  <tbody>
+    <tr><td>Correctness</td><td>Unit and integration tests (Node’s built-in test runner)</td><td>1,005 of 1,005 pass</td></tr>
+    <tr><td>Engine coverage</td><td>Line and branch coverage of the five engine modules</td><td>99.2% lines, 94.3% branches</td></tr>
+    <tr><td>Determinism</td><td>Replay of 200 strokes (28 recorded, 84 recorded and re-contextualized, 88 synthetic) through the engine</td><td>200 match, 0 diverge</td></tr>
+    <tr><td>Guide update latency</td><td>100 token emissions through the real pruner and renderer (Node with a DOM shim)</td><td>95th percentile 0.033 ms (budget 50 ms)</td></tr>
+    <tr><td>Execution latency</td><td>50 scripted gestures through the real trigger, tokenizer, trie and engine</td><td>max 0.214 ms (budget 100 ms); 0.003 ms per event</td></tr>
+    <tr><td>Privacy of the testbed</td><td>Network capture of a complete session (2026-09-22); audit with nine network APIs trapped</td><td>20 of 20 requests to localhost; 0 network attempts, 0 consent bypasses, 0 personal-data fields</td></tr>
+    <tr><td>Accessibility of the testbed</td><td>Static checker (120 contrast pairs, 86 controls); human pass with keyboard, 400% zoom, a high-contrast theme and Narrator (2026-10-10)</td><td>302 pass, 25 warnings, 0 fail; 29 of 29 human rows pass</td></tr>
+    <tr><td>Live websites</td><td>12 sites, Chrome 158 headless, throwaway profile, 5 checks per site</td><td>51 pass, 0 fail, 1 not applicable; 2 sites’ bot checks not touched</td></tr>
+    <tr><td>Extension by hand</td><td>22-step operator script in Chrome on Windows 11 (2026-09-22), including a browser restart</td><td>Custom gestures persist; collision warnings correct; ≤ 10 px right-click keeps the menu</td></tr>
+    <tr><td>Distribution</td><td>Chrome Web Store review</td><td>Approved 2026-09-27; version 1.0.2 public</td></tr>
+  </tbody>
+</table>
+</div>
+<p>What is <em>not</em> validated also matters. The compatibility requirement (21 checks in each of six Windows browser and device combinations, 126 checks) has not been executed, and with no macOS machine available, WebKit and Safari are untested. The study is scoped to Chrome, so this limits how far results generalize, not their validity.</p>
+
+<h3>4.3&nbsp;&nbsp;The controlled study</h3>
+<p><b>Design.</b> A 2 × 2 within-subjects design crosses <em>vocabulary</em> (fixed, contextual) with <em>guidance</em> (absent, present). Every cell has a real-world counterpart (Table 4), and each participant runs all four in one session of about 34 minutes. N = 16 participants recruited on campus with informed consent.</p>
+<div class="tbl">
+<table>
+  <caption><b>Table 4.</b> The four conditions, each with the existing kind of system it stands for, and the predicted pattern.</caption>
+  <thead><tr><th></th><th>Guide absent</th><th>Guide present</th></tr></thead>
+  <tbody>
+    <tr><td><b>Fixed vocabulary</b> (page column everywhere)</td><td><b>A</b>: like Opera’s gestures. Memorizable; expected to work.</td><td><b>B</b>: like OctoPocus. Expected to help somewhat.</td></tr>
+    <tr><td><b>Contextual vocabulary</b> (all 16 commands)</td><td><b>C</b>: like crxMouse. <b>Predicted to fail.</b></td><td class="cellD"><b>D</b>: PRISM. Predicted to restore performance.</td></tr>
+  </tbody>
+</table>
+</div>
+<p><b>Procedure.</b> After consent, the experimenter reads a fixed five-minute familiarization script that explains the trigger, says that a short right-click still opens the menu, and demonstrates one single-direction and one two-direction stroke without naming any mapping. Each block then runs four practice trials (excluded from analysis) and 24 logged trials, for 96 logged trials per participant. In the fixed conditions a block is a complete crossing of the six page commands with the four kinds of start target; in the contextual conditions it is balanced at six trials per context. Trial order is pseudo-random (no command twice in a row; the target context changes at least every three trials) and is generated and frozen per participant before the first session. Block order follows a 4 × 4 Williams square [17], which balances position and first-order carryover; participant <i>P</i> takes row ((<i>P</i> − 1) mod 4) + 1. NASA-RTLX follows every block, SUS ends the session, and the data are exported after every block.</p>
+<p><b>Measures.</b> Command accuracy (the executed command equals the prompted one); selection time (release minus capture start, on correct trials); error type, separated into wrong-vocabulary and wrong-direction errors using the logged tokens; workload (unweighted RTLX, six scales); satisfaction (SUS); and how often and when the guide was called up (press-hold or mid-stroke). An abandoned trial counts as incorrect for accuracy and is excluded from selection time, and the abandonment rate is reported on its own so the exclusion is visible.</p>
+<p><b>Success criteria, fixed in the requirements before any data.</b> In condition D, mean accuracy of at least 80% in the first session after at most five minutes of familiarization; in the guided conditions, a mean selection time of at most 4.0 s in the final block; a mean SUS of at least 68, the average score across published studies [16] (see also [2]); and a mean RTLX of at most 50 out of 100 in condition D.</p>
+<p><b>Hypothesis and analysis.</b> The hypothesis is the interaction: the cost of removing the guide (B − A for fixed, D − C for contextual) is larger for the contextual vocabulary. Each measure is analyzed with a 2 × 2 repeated-measures ANOVA in which the vocabulary × guidance interaction is the effect of interest. What would count against the claim is fixed in advance. A significant interaction driven by a disproportionate drop in C supports it. A main effect of guidance with no interaction supports only the weaker reading, that a guide is a general helper. No effect of vocabulary means the contextual vocabulary was not harder in the first place, and the premise fails.</p>
+
+<h3>4.4&nbsp;&nbsp;Pilot: checking the procedure</h3>
+<p>Five pilot sessions (P-01 to P-05) ran on 2026-11-24 and 2026-11-25 on the study machine, with a mouse, through a pilot console that drove the testbed, checked each export and wrote a record per session. Between them they covered all four block orders. By rule, pilot data are never analyzed as results and no piloter counts toward the sixteen, so this section reports only what the pilot says about the procedure. Two departures from the study protocol were made for the pilot and limit what it can say: the familiarization script and demonstration were left out, and the guide-off blocks (A and C) could be skipped. Four piloters skipped both, so only one ran all four blocks and answered the SUS.</p>
+<ul>
+  <li><b>Completeness:</b> 336 trial records across the five sessions, none incomplete; every block that ran had its own 4 + 24 trials.</li>
+  <li><b>Privacy:</b> every session made 21 requests, all to the local server, with no console errors.</li>
+  <li><b>The 10–34 px dead band.</b> A press that moves more than 10 px loses the context menu, but a direction needs more than 34 px, so a press that stops in between loses the menu and runs nothing. The engineering sessions had landed there in 9 of 32 deliberate test presses. The pilot saw 1 of 348 presses. The thresholds are unchanged.</li>
+  <li><b>Device:</b> in a device-swap probe, 38 of 40 trackpad strokes worked the first time and 2 on a retry; the study keeps the protocol’s mouse.</li>
+  <li><b>Similar names</b> (<i>Copy</i>, <i>Copy link</i>, <i>Copy image</i>): one confusion across the five sessions.</li>
+  <li><b>Procedure defects found and fixed:</b> one block ran its practice twice and the next started without practice, while the totals still matched. The console now checks every block’s shape and locks practice. Records were dated in UTC and are now dated locally. Not yet guarded: three practice blocks finished in about a second without running the prompted commands.</li>
+</ul>
+<p>The pilot also showed its own limits. Most sessions lasted 3.5 to 10.4 minutes because of the skips, so session timing against the 35-minute budget remains untested. The debrief questions went largely unanswered. Whether each piloter was new to PRISM was not recorded, and in three sessions the two-direction strokes were drawn without a pause, so the guide never appeared and that check was not exercised.</p>
+
+<h3>4.5&nbsp;&nbsp;Status of the study</h3>
+<div class="callout"><p>The controlled study has <b>not been run</b> at the time of writing. Nothing in this report is a study result, and the success criteria above are stated so that the eventual results can be judged against targets set in advance. Before the first participant, three items remain: the student’s rulings on the thresholds and the study device in light of the pilot, the compatibility checks, and recruitment of sixteen participants.</p></div>
+
+<h2>5&nbsp;&nbsp;Discussion and future work</h2>
+<p><b>Lessons.</b> <em>Discoverability is a validity problem, not only a usability one.</em> The guide originally needed movement before the dwell counted, and the first person to look for it, its own author, pressed, waited and concluded it did not exist. In the study the same trap would have quietly turned guided trials into unguided ones and weakened the very effect being tested; the lesson is to test the first thing a novice does. <em>Thresholds interact.</em> Two sensible values, 10 px to protect right-clicks and 34 px for a reliable direction, create a band where a press loses the menu and gains nothing. It was easy to hit in engineering sessions and rare in the pilot, and it stays on watch. <em>Exactness is worth a restriction.</em> Limiting strokes to four directions gave up the expressiveness of template recognizers, and in return the guide is exactly right at every point of the stroke, which is what a guide for a changing vocabulary needs. <em>The real web is hostile to gestures.</em> Shadow DOM, overlays, iframes, nested scrolling and pseudo-links each needed a fix in the extension. The controlled testbed avoids all of them, which is one reason the study runs there.</p>
+<p><b>Strengths and weaknesses.</b> The study instrument and the public product run the same deterministic, heavily tested engine, and the testbed is private by construction. Against that: the gap in prior work is a pairing of three properties that each exist elsewhere; the vocabulary was designed by me rather than elicited from users, so results speak to this vocabulary; the study has a single session, so it cannot say whether a contextual vocabulary becomes memorizable with sustained use; latency was measured in a harness; compatibility beyond Chrome on Windows is unverified; and the decisive experiment has not yet been run.</p>
+<p><b>Future work.</b> The first step is to run the study and measure the flick time F, which completes the KLM comparison. Beyond it: a multi-session study of whether experts stop needing the guide in the contextual case; vocabularies elicited from users; macOS and Safari; and pen or touch input, where right-drag does not exist and the trigger must change.</p>
+
+<h2>6&nbsp;&nbsp;Conclusion</h2>
+<p>PRISM lets one stroke mean different things on a page, a link, an image and selected text, and pairs that context-dependent vocabulary with a guide that appears when the user hesitates and prunes exactly as the stroke advances. The technique runs in an instrumented testbed and in a published Chrome extension that share one engine, and it holds up in testing on twelve live websites. The takeaway is a sharper question than “do guides help?”: whether feedforward is what makes context usable. The study designed to answer it predicts an interaction, sets its success criteria in advance, and is ready to run.</p>
+
+<h2>Acknowledgements</h2>
+<p>I thank Prof. Xiaojun Bi for the course and its guidance, and the pilot volunteers for their time. The screenshots in Figures 1 and 2 show PRISM over Jon Yablonski’s <i>Laws of UX</i> page on Fitts’s law [19].</p>
+
+<section class="ai">
+  <h2>AI Usage Statement</h2>
+  <p>I used Anthropic’s Claude, through the Claude Code command-line tool (including Claude Opus models), throughout this project. It helped write and test most of the code (the recognition engine, the study testbed, the Chrome extension and the testing, audit and pilot tools), drafted the project documents, the talk slides and this report, and checked the citations against their publishers’ records. I set the research question and the study design, made every design ruling recorded in the project’s decision log, ran the operator, accessibility and extension checks in a real browser, ran the pilot sessions, and submitted the extension to the Chrome Web Store. AI-generated code was accepted only after it passed the project’s automated tests and audits, and the documents were checked against the project’s own records, with every number traced to a source file; I reviewed and revised the text before submission.</p>
+</section>
+
+<h2>References</h2>
+<ol class="refs">
+  <li>Caroline Appert and Shumin Zhai. 2009. Using strokes as command shortcuts: cognitive benefits and toolkit support. In <i>Proceedings of the SIGCHI Conference on Human Factors in Computing Systems (CHI ’09)</i>. ACM, 2289–2298. https://doi.org/10.1145/1518701.1519052</li>
+  <li>Aaron Bangor, Philip T. Kortum, and James T. Miller. 2008. An empirical evaluation of the System Usability Scale. <i>International Journal of Human–Computer Interaction</i> 24, 6, 574–594. https://doi.org/10.1080/10447310802205776</li>
+  <li>Olivier Bau and Wendy E. Mackay. 2008. OctoPocus: a dynamic guide for learning gesture-based command sets. In <i>Proceedings of the 21st Annual ACM Symposium on User Interface Software and Technology (UIST ’08)</i>. ACM, 37–46. https://doi.org/10.1145/1449715.1449724</li>
+  <li>John Brooke. 1996. SUS: a “quick and dirty” usability scale. In P. W. Jordan, B. Thomas, B. A. Weerdmeester, and I. L. McClelland (Eds.), <i>Usability Evaluation in Industry</i>. Taylor &amp; Francis, London, 189–194.</li>
+  <li>Stuart K. Card, Thomas P. Moran, and Allen Newell. 1980. The keystroke-level model for user performance time with interactive systems. <i>Communications of the ACM</i> 23, 7, 396–410. https://doi.org/10.1145/358886.358895</li>
+  <li>Circle Mouse Gestures. Browser extension, project repository. <a href="https://github.com/emvaized/circle-mouse-gestures">https://github.com/emvaized/circle-mouse-gestures</a> (checked 2026-09-19).</li>
+  <li>crxMouse Gestures. Chrome Web Store listing. <a href="https://chromewebstore.google.com/detail/crxmouse-mouse-gestures/jlgkpaicikihijadgifklkbpdajbkhjo">https://chromewebstore.google.com/detail/crxmouse-mouse-gestures/jlgkpaicikihijadgifklkbpdajbkhjo</a> (checked 2026-09-19).</li>
+  <li>easyGestures N. Browser extension, project repository. <a href="https://github.com/ngdeleito/easyGestures">https://github.com/ngdeleito/easyGestures</a> (checked 2026-09-19).</li>
+  <li>Tovi Grossman, Pierre Dragicevic, and Ravin Balakrishnan. 2007. Strategies for accelerating on-line learning of hotkeys. In <i>Proceedings of the SIGCHI Conference on Human Factors in Computing Systems (CHI ’07)</i>. ACM, 1591–1600. https://doi.org/10.1145/1240624.1240865</li>
+  <li>HandWiki. History of the Opera web browser. <a href="https://handwiki.org/wiki/Software:History_of_the_Opera_web_browser">https://handwiki.org/wiki/Software:History_of_the_Opera_web_browser</a> (checked 2026-11-25). Secondary source for Opera 5.10 (2001) as the first Opera version with mouse gestures.</li>
+  <li>Sandra G. Hart. 2006. NASA-Task Load Index (NASA-TLX); 20 years later. In <i>Proceedings of the Human Factors and Ergonomics Society Annual Meeting</i> 50, 9, 904–908. https://doi.org/10.1177/154193120605000909</li>
+  <li>Sandra G. Hart and Lowell E. Staveland. 1988. Development of NASA-TLX (Task Load Index): results of empirical and theoretical research. In P. A. Hancock and N. Meshkati (Eds.), <i>Human Mental Workload</i> (Advances in Psychology, Vol. 52). North-Holland, Amsterdam, 139–183. https://doi.org/10.1016/S0166-4115(08)62386-9</li>
+  <li>David Kieras. 2001. <i>Using the Keystroke-Level Model to Estimate Execution Times</i>. Unpublished manuscript, University of Michigan. <a href="https://web.eecs.umich.edu/~kieras/docs/GOMS/KLM.pdf">https://web.eecs.umich.edu/~kieras/docs/GOMS/KLM.pdf</a></li>
+  <li>Gordon Kurtenbach and William Buxton. 1993. The limits of expert performance using hierarchic marking menus. In <i>Proceedings of INTERCHI ’93 (CHI ’93)</i>. ACM, 482–487. https://doi.org/10.1145/169059.169426</li>
+  <li>Gordon Kurtenbach and William Buxton. 1994. User learning and performance with marking menus. In <i>Proceedings of the SIGCHI Conference on Human Factors in Computing Systems (CHI ’94)</i>. ACM, 258–264. https://doi.org/10.1145/191666.191759</li>
+  <li>Jeff Sauro. 2011. <i>A Practical Guide to the System Usability Scale: Background, Benchmarks &amp; Best Practices</i>. Measuring Usability LLC, Denver, CO.</li>
+  <li>E. J. Williams. 1949. Experimental designs balanced for the estimation of residual effects of treatments. <i>Australian Journal of Scientific Research, Series A: Physical Sciences</i> 2, 2, 149–168. https://doi.org/10.1071/CH9490149</li>
+  <li>Jacob O. Wobbrock, Andrew D. Wilson, and Yang Li. 2007. Gestures without libraries, toolkits or training: a $1 recognizer for user interface prototypes. In <i>Proceedings of the 20th Annual ACM Symposium on User Interface Software and Technology (UIST ’07)</i>. ACM, 159–168. https://doi.org/10.1145/1294211.1294238</li>
+  <li>Jon Yablonski. Laws of UX: Fitts’s Law. <a href="https://lawsofux.com/fittss-law/">https://lawsofux.com/fittss-law/</a> (accessed 2026-11-25).</li>
+</ol>
+
+</body>
+</html>
