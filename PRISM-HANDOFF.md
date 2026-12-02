@@ -1356,3 +1356,21 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
 - Every new number was recomputed from `data/pilot/` exports (scratchpad scripts, not committed). The PDF is 18 pages.
 - Not done: TAs in the acknowledgments (unknown) and in-browser end-to-end latency (would need a new measurement).
 - Later on 2026-12-01: the student made the repository public and gave their Stony Brook email, now in the page-1 author's-address line. The §3.6 repository link is live.
+
+## 2026-12-02 — submission check (due 2026-12-09)
+
+- The course asks for four things: a 3-minute video, the GitHub link with a README that explains the code, the revised slides, and the report. `presentation/` holds them.
+- **README.md rewritten.** It still described Phase 1 ("no engine, testbed or extension code exists yet"). It now explains every folder and module, how the extension shares the engine and guide, and how to run each part.
+- **Re-run today:** `npm run verify` 1,005/1,005 pass; `npm run coverage` engine 99.23% lines, 94.31% branches (the report's 99.2% / 94.3%).
+- **Report fact-check** against `data/pilot/`, the code and `docs/pipeline/`. Every study number recomputed exactly. Corrected:
+  - six simulated testbed commands, not four;
+  - line counts by part (testbed 11,600, extension 9,600, with CSS and HTML);
+  - the latency rows dated 2026-09-19;
+  - "every criterion" narrowed to the criteria five sessions can judge (SUS rests on P-02's one questionnaire);
+  - the debrief wording;
+  - the flick time F, which the study does not measure;
+  - "three kinds of evidence";
+  - smaller wording fixes.
+  The PDF is still 18 pages.
+- **Slide 3:** the time now reads 1.07 s, PRISM's (condition D) own mean, because the block is headed "With PRISM". 0.97 s is the final-block mean, and two of those final blocks were B. The slide's alt text described the planned 16-person study and was replaced.
+- **Version 1.1.1** has been public on the Chrome Web Store since 2026-11-18, per the listing's "Updated" date; the 2026-11-17 entry above predates the approval.
