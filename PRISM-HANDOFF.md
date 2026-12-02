@@ -1403,4 +1403,4 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   - the three targets met, guide use (three trials in four, against half with fixed gestures) and the no-guide drop to 67%;
   - the takeaway (with a guide, changing commands costs almost nothing), then the demo.
   - The demo closes with "Same stroke, different target, different command." Demo actions are unchanged.
-  - Updated in  and the deck's speaker notes; the slide images are unchanged. The talk is now 416 spoken words, up from 378, so about 15 s longer.
+  - Updated in `presentation/SCRIPT.pdf` and the deck's speaker notes; the slide images are unchanged. The talk is now 416 spoken words, up from 378, so about 15 s longer.
