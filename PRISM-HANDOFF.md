@@ -1374,15 +1374,9 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   The PDF is still 18 pages.
 - **Slide 3:** the time now reads 1.07 s, PRISM's (condition D) own mean, because the block is headed "With PRISM". 0.97 s is the final-block mean, and two of those final blocks were B. The slide's alt text described the planned 16-person study and was replaced.
 - **Version 1.1.1** has been public on the Chrome Web Store since 2026-11-18, per the listing's "Updated" date; the 2026-11-17 entry above predates the approval.
-- **Demo video added:** `presentation/PRISM-demo.webm`, 2 min 47 s, 1920×1080, WebM (VP8), captioned with no sound. It covers:
-  - title, "how it works" and study cards in the deck's style;
-  - live Wikipedia (`en.wikipedia.org/wiki/Google`): the page guide, pruning, release Scroll to bottom, an expert flick, link → background tab, image → Copy image, selection → Define (Wiktionary), and cancel;
-  - the options page: trackpad mode, sensitivity, the off-site list and a custom gesture's collision warning;
-  - three practice trials in the testbed (condition D);
-  - results and end cards.
-
-  Production notes:
-  - It was recorded with Playwright's screencast in Chromium, with the unpacked extension (1.1.1) loaded from `src/`.
-  - A script moved a drawn pointer, which the end card discloses. Wikipedia's own hover previews were hidden in the recording browser.
-  - The recorder scripts stayed in the session scratchpad; they depend on local Playwright paths and are not committed.
-  - MP4 or narration would need ffmpeg, which is not installed.
+- **Demo video: the student records it.** A captioned, silent screencast I made was added in 8af1d6b and removed the same day at the student's request. The student will narrate and demonstrate PRISM live in Chrome themself.
+  - `presentation/VIDEO-SCRIPT.pdf` (6 pp.) holds the setup, a timed script of about 2:50, a strokes table, the recording steps (Snipping Tool with the microphone, MP4) and how to reset after a rehearsal.
+  - The script runs: Wikipedia (guide, pruning, flick, image, selection with Define, close tab, link, cancel) → options page (settings, off-sites with localhost, a custom gesture) → testbed practice in condition D → Table 6 of the report.
+  - Its numbers are checked against Table 6, Table 4 and the extension's code.
+- **Finding while writing the script:** a custom gesture saved on the options page does not reach a tab that is already open until that tab is reloaded. Built-in strokes and the settings are not affected. Checked in Chromium with 1.1.1: selection R → Search this did nothing before F5 and opened DuckDuckGo after it. The script includes the F5. It has not been fixed.
+- **Report length:** the guidelines (Prof. Bi's slides) give approximate section lengths and no hard limit, roughly 7–11 pages plus references; last year's full-marks report is 14 pages. PRISM's report is 18 pages. The extra length is almost all in §4 Validation: about 5.5 pages, against "~1–2 pages" in the guidelines and 2 in the exemplar.
