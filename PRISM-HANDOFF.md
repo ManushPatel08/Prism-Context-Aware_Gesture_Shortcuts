@@ -1404,3 +1404,4 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   - the takeaway (with a guide, changing commands costs almost nothing), then the demo.
   - The demo closes with "Same stroke, different target, different command." Demo actions are unchanged.
   - Updated in `presentation/SCRIPT.pdf` and the deck's speaker notes; the slide images are unchanged. The talk is now 416 spoken words, up from 378, so about 15 s longer.
+  - At the student's request, the demo's expert flick now says "once you've learned a stroke, you don't need the guide at all", then "I just flick, and I'm back at the top". The talk is now 428 words, about 20 s longer than the 378-word version.
