@@ -1398,3 +1398,9 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   - The §4.2 lead-in, the §4.3 procedure, the debrief and the procedure checks were tightened.
   - No result or number was changed. Validation is now about 4.5 pages.
   - Further cuts would remove the listing, the parameters table, the KLM figure or the testbed screenshot, so they were not made.
+- **Slide 3 talk wording smoothed** (the student asked for it to flow as a talk). The words now follow the slide in order:
+  - the grid's two questions and the three existing boxes (Opera, OctoPocus, crxMouse), then PRISM in the empty box and the prediction;
+  - the three targets met, guide use (three trials in four, against half with fixed gestures) and the no-guide drop to 67%;
+  - the takeaway (with a guide, changing commands costs almost nothing), then the demo.
+  - The demo closes with "Same stroke, different target, different command." Demo actions are unchanged.
+  - Updated in  and the deck's speaker notes; the slide images are unchanged. The talk is now 416 spoken words, up from 378, so about 15 s longer.
