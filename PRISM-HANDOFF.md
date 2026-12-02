@@ -1392,3 +1392,9 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   - The Alt-release ⋮ check is still not done by hand, so the script says to press Esc if the menu button lights up.
 - **Finding while writing the script:** a custom gesture saved on the options page does not reach a tab that is already open until that tab is reloaded. Built-in strokes and the settings are not affected. Checked in Chromium with 1.1.1: selection R → Search this did nothing before F5 and opened DuckDuckGo after it. The script includes the F5. It has not been fixed.
 - **Report length:** the guidelines (Prof. Bi's slides) give approximate section lengths and no hard limit, roughly 7–11 pages plus references; last year's full-marks report is 14 pages. PRISM's report is 18 pages. The extra length is almost all in §4 Validation: about 5.5 pages, against "~1–2 pages" in the guidelines and 2 in the exemplar.
+- **Report shortened to 17 pages** (the student left it to my judgement). In §4:
+  - Fig. 7 was removed: it plotted the same numbers as Table 7, which stays.
+  - Table 8 (RTLX by scale) was removed; its key values (effort 14 vs 24, mental demand 15 vs 24, performance 28 vs 25) stay in the text.
+  - The §4.2 lead-in, the §4.3 procedure, the debrief and the procedure checks were tightened.
+  - No result or number was changed. Validation is now about 4.5 pages.
+  - Further cuts would remove the listing, the parameters table, the KLM figure or the testbed screenshot, so they were not made.

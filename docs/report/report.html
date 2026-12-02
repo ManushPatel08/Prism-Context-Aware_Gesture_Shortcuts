@@ -409,7 +409,7 @@
 </figure>
 
 <h3>4.2&nbsp;&nbsp;System validation</h3>
-<p>Table 4 summarizes the evidence that the system does what §3 says, on the code as it stands at the time of writing (2026-11-25). Two results deserve comment. First, the live-web check exercises the extension where users actually meet it: on each of twelve popular sites, a throwaway Chrome profile loads the unpacked build and checks that PRISM starts, that a downward stroke on the page scrolls it, that the guide blooms with the eight page commands, that a downward stroke on a link opens it in a background tab while the page stays in front, and that a 4 px right-click leaves the native menu alone. All 51 applicable checks passed with no failures. YouTube’s home page has nothing to scroll (the extension said so), and Reddit and Medium answered with bot checks, which the harness detects and never interacts with. Second, the latency figures come from a harness: they bound the cost of PRISM’s own JavaScript and exclude the browser’s layout and paint, so they are not end-to-end latency.</p>
+<p>Table 4 summarizes the evidence that the system does what §3 says. The live-web check tests the extension where users meet it: on each of twelve popular sites, a throwaway Chrome profile checks that PRISM starts, that a downward stroke scrolls the page, that the guide blooms with the eight page commands, that a downward stroke on a link opens a background tab, and that a 4 px right-click keeps the native menu. All 51 applicable checks passed; YouTube’s home page has nothing to scroll, and the bot checks of Reddit and Medium were detected and never touched. The latency figures come from a harness: they bound PRISM’s own JavaScript and exclude layout and paint, so they are not end-to-end latency.</p>
 <div class="tbl">
 <table>
   <caption><b>Table 4.</b> System validation. All rows were re-run on 2026-11-25 except where a date is given.</caption>
@@ -428,7 +428,7 @@
   </tbody>
 </table>
 </div>
-<p>What is <em>not</em> validated also matters. The compatibility requirement (21 checks in each of six Windows browser and device combinations, 126 checks) has not been executed, and with no macOS machine available, WebKit and Safari are untested. The study is scoped to Chrome, so this limits how far results generalize, not their validity.</p>
+<p>Not validated: the compatibility requirement (126 checks across six Windows browser and device combinations) has not been run, and with no macOS machine, WebKit and Safari are untested. The study is scoped to Chrome, so this limits how far results generalize, not their validity.</p>
 
 <h3>4.3&nbsp;&nbsp;User study</h3>
 <p><b>Design.</b> The study crosses <em>vocabulary</em> (fixed, contextual) with <em>guidance</em> (absent, present) within subjects, and every cell has a real-world counterpart (Table 5). I ran it with five participants (P-01 to P-05) on 2026-11-24 and 2026-11-25, on the study machine with a mouse. All five ran both guided conditions (B and D). To keep sessions short, the unguided conditions (A and C) were optional, and one participant ran all four. Together the sessions covered all four block orders of the Williams square [17] that sets each participant’s order.</p>
@@ -442,7 +442,7 @@
   </tbody>
 </table>
 </div>
-<p><b>Procedure.</b> After consent, each block ran four practice trials (excluded from analysis) and 24 logged trials. Participants received no familiarization script or demonstration: before each block they heard only a one-line announcement of the vocabulary and of whether the guide was on, so they learned the strokes from the guide alone in guided blocks and by trying in unguided ones. In the fixed conditions a block crosses the six page commands with the four kinds of start target; in the contextual conditions it is balanced at six trials per context. Trial order is pseudo-random (no command twice in a row; the target context changes at least every three trials). NASA-RTLX followed every block and SUS followed the fourth. A session console drove the testbed, checked every export and kept all data on the local machine. Sessions lasted 3.5 to 10.4 minutes from consent to the last export.</p>
+<p><b>Procedure.</b> After consent, each block ran four practice trials (excluded from analysis) and 24 logged trials. There was no familiarization script or demonstration: before each block participants heard only a one-line announcement of the vocabulary and of whether the guide was on, so they learned the strokes from the guide in guided blocks and by trying in unguided ones. A fixed-vocabulary block crosses the six page commands with the four kinds of start target; a contextual block has six trials per context; order is pseudo-random (no command twice in a row). NASA-RTLX followed every block and SUS the fourth. A session console drove the testbed, checked every export and kept all data on the machine; sessions lasted 3.5 to 10.4 minutes.</p>
 <p><b>Measures.</b> For participant <i>j</i> in one condition, with logged trials <i>i</i> = 1, …, <i>N</i> (<i>N</i> = 24), executed command <i>e</i><sub><i>i</i></sub>, prompted command <i>c</i><sub><i>i</i></sub>, and <i>C</i><sub><i>j</i></sub> the set of correct trials, command accuracy and selection time are</p>
 <div class="eq"><span>Acc<sub><i>j</i></sub> = (1/<i>N</i>) Σ<sub><i>i</i></sub> [<i>e</i><sub><i>i</i></sub> = <i>c</i><sub><i>i</i></sub>]</span><span class="n">(5)</span></div>
 <div class="eq"><span><i>T</i><sub><i>j</i></sub> = (1/|<i>C</i><sub><i>j</i></sub>|) Σ<sub><i>i</i> ∈ <i>C</i><sub><i>j</i></sub></sub> (<i>t</i><sub>release, <i>i</i></sub> − <i>t</i><sub>capture, <i>i</i></sub>)</span><span class="n">(6)</span></div>
@@ -467,7 +467,7 @@
 <p><b>Against the success criteria.</b> PRISM met all three criteria the data can judge. Accuracy in condition D was 99.2%, and every participant was between 95.8% and 100%, against a target of at least 80%, with no familiarization at all. Mean selection time in each participant’s final block, which was always a guided block, was 0.97 s against at most 4.0 s. Workload in D was 16.8 against at most 50. The usability criterion rests on one questionnaire: that participant’s SUS score was 77.5, above the target of 68.</p>
 <p><b>Context costs little when the guide is on.</b> With the guide, the context-aware vocabulary was as accurate as the fixed one (99.2% against 96.7%) and was rated lower in workload (16.8 against 23.0), at a cost of about 0.2 s per command (1.07 s against 0.85 s). Participants leaned on the guide more when the commands changed with the target: it appeared on 77% of PRISM trials against 50% of fixed-vocabulary trials. They also asked for it <em>before</em> starting rather than after getting stuck: in condition D, 91 of the 92 guide appearances were press-holds and one was a mid-stroke pause (in B, 53 of 60 were press-holds). Guide use showed no steady decline within a block (75%, 85% and 70% of D trials in its first, second and last eight trials), so a single session shows no weaning from the guide; whether that comes with longer use is a question for a multi-session study.</p>
 
-<p><b>Participant by participant.</b> Table 7 and Figure 7 show that the averages are not carried by one person. Every participant was at 91.7% accuracy or above in both guided conditions, and at 95.8% or above with PRISM. Four of the five were slower with the context-aware vocabulary, by 0.10 to 0.62 s, and one (P-02) was faster. Part of that cost is the dwell itself, since a trial on which the guide appears includes at least 250 ms of holding still. The gap in guide use comes from three participants: P-03, P-04 and P-05 used the guide on 17–29% of fixed-vocabulary trials but on 50–88% of PRISM trials, while P-01 and P-02 used it on more than 80% of trials in both.</p>
+<p><b>Participant by participant.</b> Table 7 shows that the averages are not carried by one person. Every participant was at 91.7% accuracy or above in both guided conditions, and at 95.8% or above with PRISM. Four of the five were slower with the context-aware vocabulary, by 0.10 to 0.62 s, and one (P-02) was faster. Part of that cost is the dwell itself, since a trial on which the guide appears includes at least 250 ms of holding still. The gap in guide use comes from three participants: P-03, P-04 and P-05 used the guide on 17–29% of fixed-vocabulary trials but on 50–88% of PRISM trials, while P-01 and P-02 used it on more than 80% of trials in both.</p>
 <div class="tbl">
 <table>
   <caption><b>Table 7.</b> Results by participant in the two guided conditions. Order is the order in which the participant’s blocks ran. Time is the mean selection time on correct trials, Eq. (6); guide is the share of the 24 logged trials on which the guide appeared; RTLX is 0–100, lower is better.</caption>
@@ -489,62 +489,8 @@
 
 <p><b>Without the guide.</b> The participant who ran all four conditions was at 100% in both guided conditions. Without the guide, their accuracy fell to 87.5% with the fixed vocabulary and to 66.7% with the context-aware one, where three trials were abandoned. The drop is larger for the context-aware vocabulary, as the hypothesis predicts, but it comes from a single participant.</p>
 
-<p><b>Workload, scale by scale.</b> Table 8 breaks the RTLX score into its six scales. With the context-aware vocabulary, participants rated the block lower on five of the six, most of all on effort (14 against 24) and mental demand (15 against 24). The exception is performance, where 0 means perfect: they rated their own success slightly lower in D (28 against 25), although their measured accuracy there was higher. Only one participant answered the debrief questions, so the reasons behind the ratings are not known.</p>
-<figure>
-<svg viewBox="0 0 680 226" width="100%" role="img" aria-label="Per-participant selection time and guide use in conditions B and D. Time, B then D: P-01 1.43 and 1.53 s; P-02 1.18 and 1.01; P-03 0.56 and 0.75; P-04 0.52 and 0.87; P-05 0.58 and 1.20; mean 0.85 and 1.07. Guide shown, B then D: P-01 96 and 92 percent; P-02 88 and 83; P-03 29 and 50; P-04 21 and 71; P-05 17 and 88; mean 50 and 77.">
-  <g font-size="12" font-weight="700" fill="#15171c"><text x="52" y="13">Selection time, s (correct trials)</text><text x="382" y="13">Guide shown, % of logged trials</text></g>
-  <!-- grid -->
-  <g stroke="#e3e6ea" stroke-width="1">
-    <path d="M52 26 V170"/><path d="M119.5 26 V170"/><path d="M187 26 V170"/><path d="M254.5 26 V170"/><path d="M322 26 V170"/>
-    <path d="M382 26 V170"/><path d="M449.5 26 V170"/><path d="M517 26 V170"/><path d="M584.5 26 V170"/><path d="M652 26 V170"/>
-  </g>
-  <g stroke="#9aa0aa" stroke-width="1"><path d="M52 170 H322"/><path d="M382 170 H652"/><path d="M0 145 H322"/><path d="M382 145 H652"/></g>
-  <g font-size="11" fill="#6b7380" text-anchor="middle">
-    <text x="52" y="184">0</text><text x="119.5" y="184">0.5</text><text x="187" y="184">1.0</text><text x="254.5" y="184">1.5</text><text x="322" y="184">2.0</text>
-    <text x="382" y="184">0</text><text x="449.5" y="184">25</text><text x="517" y="184">50</text><text x="584.5" y="184">75</text><text x="652" y="184">100</text>
-  </g>
-  <g font-size="12" fill="#15171c"><text x="0" y="42">P-01</text><text x="0" y="64">P-02</text><text x="0" y="86">P-03</text><text x="0" y="108">P-04</text><text x="0" y="130">P-05</text><text x="0" y="163" font-weight="700">Mean</text></g>
-  <!-- connectors -->
-  <g stroke="#c4c9d1" stroke-width="2.5" stroke-linecap="round">
-    <path d="M245.1 38 H258.6"/><path d="M188.4 60 H211.3"/><path d="M127.6 82 H153.3"/><path d="M122.2 104 H169.5"/><path d="M130.3 126 H214"/><path d="M166.8 159 H196.5"/>
-    <path d="M629.5 38 H640.7"/><path d="M607 60 H618.3"/><path d="M460.8 82 H517"/><path d="M438.3 104 H573.3"/><path d="M427 126 H618.3"/><path d="M517 159 H589"/>
-  </g>
-  <!-- B: hollow orange rings -->
-  <g fill="#fff" stroke="#d97a1f" stroke-width="2">
-    <circle cx="245.1" cy="38" r="4.5"/><circle cx="211.3" cy="60" r="4.5"/><circle cx="127.6" cy="82" r="4.5"/><circle cx="122.2" cy="104" r="4.5"/><circle cx="130.3" cy="126" r="4.5"/><circle cx="166.8" cy="159" r="5.5"/>
-    <circle cx="640.7" cy="38" r="4.5"/><circle cx="618.3" cy="60" r="4.5"/><circle cx="460.8" cy="82" r="4.5"/><circle cx="438.3" cy="104" r="4.5"/><circle cx="427" cy="126" r="4.5"/><circle cx="517" cy="159" r="5.5"/>
-  </g>
-  <!-- D: filled blue dots with a surface ring -->
-  <g fill="#1f4fd6" stroke="#fff" stroke-width="1.5">
-    <circle cx="258.6" cy="38" r="5"/><circle cx="188.4" cy="60" r="5"/><circle cx="153.3" cy="82" r="5"/><circle cx="169.5" cy="104" r="5"/><circle cx="214" cy="126" r="5"/><circle cx="196.5" cy="159" r="6"/>
-    <circle cx="629.5" cy="38" r="5"/><circle cx="607" cy="60" r="5"/><circle cx="517" cy="82" r="5"/><circle cx="573.3" cy="104" r="5"/><circle cx="618.3" cy="126" r="5"/><circle cx="589" cy="159" r="6"/>
-  </g>
-  <g font-size="11.5" fill="#15171c" font-weight="700"><text x="208" y="163">0.85 → 1.07 s</text><text x="508" y="163" text-anchor="end">50% → 77%</text></g>
-  <!-- legend -->
-  <g font-size="12" fill="#15171c">
-    <circle cx="58" cy="210" r="4.5" fill="#fff" stroke="#d97a1f" stroke-width="2"/><text x="68" y="214">B: fixed vocabulary + guide</text>
-    <circle cx="278" cy="210" r="5" fill="#1f4fd6" stroke="#fff" stroke-width="1.5"/><text x="288" y="214">D: PRISM (context-aware vocabulary + guide)</text>
-  </g>
-</svg>
-  <figcaption><b>Fig. 7. Each participant in the two guided conditions.</b> Left: mean selection time on correct trials. Right: the share of logged trials on which the guide appeared. Each row joins a participant’s fixed-vocabulary block (ring) to their PRISM block (dot); the bottom row is the mean of the five. Accuracy is left out because it was 91.7–100% everywhere (Table 7).</figcaption>
-</figure>
-<div class="tbl">
-<table style="width:72%">
-  <caption><b>Table 8.</b> NASA-RTLX by scale in the guided conditions (mean of five participants; 0–100, lower is better on every scale; for performance, 0 is “perfect” and 100 “failure”).</caption>
-  <thead><tr><th>Scale</th><th class="r">B: fixed + guide</th><th class="r">D: PRISM</th><th class="r">D − B</th></tr></thead>
-  <tbody>
-    <tr><td>Mental demand</td><td class="r">24.0</td><td class="r">15.0</td><td class="r">−9.0</td></tr>
-    <tr><td>Physical demand</td><td class="r">24.0</td><td class="r">16.0</td><td class="r">−8.0</td></tr>
-    <tr><td>Temporal demand</td><td class="r">22.0</td><td class="r">17.0</td><td class="r">−5.0</td></tr>
-    <tr><td>Performance</td><td class="r">25.0</td><td class="r">28.0</td><td class="r">+3.0</td></tr>
-    <tr><td>Effort</td><td class="r">24.0</td><td class="r">14.0</td><td class="r">−10.0</td></tr>
-    <tr><td>Frustration</td><td class="r">19.0</td><td class="r">11.0</td><td class="r">−8.0</td></tr>
-    <tr class="mean"><td>Overall (unweighted mean)</td><td class="r">23.0</td><td class="r">16.8</td><td class="r">−6.2</td></tr>
-  </tbody>
-</table>
-</div>
-<p><b>Debrief.</b> The session ended with seven debrief questions, which only P-01 answered, briefly (six of the seven were recorded). They did not notice any press that did nothing; they said the simulated commands (closing a tab, saving an image) felt as if they had worked and that they did not treat them less carefully; they found <i>Copy</i>, <i>Copy link</i> and <i>Copy image</i> distinct enough; they preferred the mouse to the trackpad; and they named nothing they would change. The second and third answers support the testbed’s use of simulated commands (§3.5).</p>
-<p><b>Procedure checks.</b> Every session’s network traffic stayed on the local machine. The 10–34 px band, where a press loses the context menu but runs nothing, caught 1 of 348 presses (against 9 of 32 deliberate presses in the engineering sessions). In a device check, 38 of 40 trackpad strokes worked the first time. The similar names <i>Copy</i>, <i>Copy link</i> and <i>Copy image</i> caused one confusion in total. Two defects in the session console were found and fixed during the study: a block whose practice ran twice and another with none (both in P-01’s session), while the totals still matched, are now caught by a per-block check, and records are now dated in local time rather than UTC.</p>
+<p><b>Workload, scale by scale.</b> With the context-aware vocabulary, participants rated the block lower on five of the six RTLX scales, most of all on effort (14 against 24) and mental demand (15 against 24). The exception is performance, where 0 means perfect: they rated their own success slightly lower in D (28 against 25), although their measured accuracy there was higher.</p>
+<p><b>Debrief and procedure checks.</b> Only P-01 answered the debrief, briefly: they noticed no press that did nothing, the simulated commands (closing a tab, saving an image) felt as if they had worked, which supports the testbed’s simulations (§3.5), and <i>Copy</i>, <i>Copy link</i> and <i>Copy image</i> were distinct enough. Every session’s network traffic stayed on the local machine. The 10–34 px band, where a press loses the context menu but runs nothing, caught 1 of 348 presses (against 9 of 32 deliberate presses in the engineering sessions); in a device check, 38 of 40 trackpad strokes worked the first time; and the three <i>Copy</i> commands caused one confusion in total. Two session-console defects were found and fixed during the study: a practice that ran twice in one of P-01’s blocks and not at all in another, now caught by a per-block check, and records dated in UTC rather than local time.</p>
 
 <h3>4.5&nbsp;&nbsp;Threats to validity</h3>
 <p>Five participants is a small sample, so the results are descriptive and would carry wide confidence intervals. The comparison at the heart of the research question, guide off against guide on for each vocabulary, rests on one participant, so the interaction is suggested, not established. Because four participants skipped the unguided conditions, block order was not fully balanced (three ran B before D, two ran D before B). Whether participants had seen PRISM before was not recorded, and in three blocks the four practice strokes were finished in about a second, mostly without running the prompted commands, so practice was not always used as intended. Only one participant completed the SUS, and only one answered the debrief. Finally, the study ran in Chrome on Windows with a mouse only.</p>
