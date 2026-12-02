@@ -1376,7 +1376,19 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
 - **Version 1.1.1** has been public on the Chrome Web Store since 2026-11-18, per the listing's "Updated" date; the 2026-11-17 entry above predates the approval.
 - **Demo video: the student records it.** A captioned, silent screencast I made was added in 8af1d6b and removed the same day at the student's request. The student will narrate and demonstrate PRISM live in Chrome themself.
   - `presentation/VIDEO-SCRIPT.pdf` (6 pp.) holds the setup, a timed script of about 2:50, a strokes table, the recording steps (Snipping Tool with the microphone, MP4) and how to reset after a rehearsal.
-  - The script runs: Wikipedia (guide, pruning, flick, image, selection with Define, close tab, link, cancel) → options page (settings, off-sites with localhost, a custom gesture) → testbed practice in condition D → Table 6 of the report.
-  - Its numbers are checked against Table 6, Table 4 and the extension's code.
+  - The student chose to show functionality only. There is no testbed and no study results; those are in the report and the slides.
+  - The script covers, all on Wikipedia's "Google" article and the options page:
+    - the guide, pruning and an expert flick;
+    - Back;
+    - Save image;
+    - Define;
+    - close tab and reopen closed tab;
+    - a link opened in a background tab;
+    - cancel, and the plain right-click menu;
+    - trackpad mode used live;
+    - a custom gesture (selection R → Search this);
+    - the collision warning.
+  - Every step was checked in Chromium with 1.1.1: Back after a link click; the image saved to Downloads; trackpad mode reaching an open tab with right-drag still working; Define; close; reopen.
+  - The Alt-release ⋮ check is still not done by hand, so the script says to press Esc if the menu button lights up.
 - **Finding while writing the script:** a custom gesture saved on the options page does not reach a tab that is already open until that tab is reloaded. Built-in strokes and the settings are not affected. Checked in Chromium with 1.1.1: selection R → Search this did nothing before F5 and opened DuckDuckGo after it. The script includes the F5. It has not been fixed.
 - **Report length:** the guidelines (Prof. Bi's slides) give approximate section lengths and no hard limit, roughly 7–11 pages plus references; last year's full-marks report is 14 pages. PRISM's report is 18 pages. The extra length is almost all in §4 Validation: about 5.5 pages, against "~1–2 pages" in the guidelines and 2 in the exemplar.
