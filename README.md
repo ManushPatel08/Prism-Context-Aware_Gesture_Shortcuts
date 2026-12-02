@@ -10,6 +10,8 @@ advances. An expert who does not pause never sees it.
 CSE 518 Foundations of Human-Computer Interaction, Stony Brook University, Fall 2026 (instructor:
 Prof. Xiaojun Bi). Author: Manush Patel.
 
+- **Watch it:** [`presentation/PRISM-demo.webm`](presentation/PRISM-demo.webm), a 2 min 47 s captioned demo
+  (no sound) on a live Wikipedia article, the options page and the study testbed
 - **Install it:** [PRISM on the Chrome Web Store](https://chromewebstore.google.com/detail/dffefhigobgkdlfhgcogefngbkffkphn) (version 1.1.1)
 - **Read about it:** [`presentation/PRISM-report.pdf`](presentation/PRISM-report.pdf), the project report
   (technique, system, user study and results)
@@ -67,7 +69,7 @@ src/
 tests/            1,005 automated tests (Node's built-in test runner), one file per module
 tools/            development and study tools: server, replay, live-site check, audits, session console
 docs/             requirements, study protocol, design notes, decision log, report source
-presentation/     the report, the slides and the talk script
+presentation/     the report, the slides, the talk script and the demo video
 store-assets/     Chrome Web Store screenshots and promo images
 ```
 
