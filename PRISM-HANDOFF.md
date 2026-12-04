@@ -1405,3 +1405,13 @@ tooling and talk preparation. **Talk: 2026-12-01 on Zoom, 3 min, ≤ 3 slides.**
   - The demo closes with "Same stroke, different target, different command." Demo actions are unchanged.
   - Updated in `presentation/SCRIPT.pdf` and the deck's speaker notes; the slide images are unchanged. The talk is now 416 spoken words, up from 378, so about 15 s longer.
   - At the student's request, the demo's expert flick now says "once you've learned a stroke, you don't need the guide at all", then "I just flick, and I'm back at the top". The talk is now 428 words, about 20 s longer than the 378-word version.
+- **Video script re-timed (2026-12-04)** after the student asked whether it fits "a 3-minute video showing how the system works".
+  - Direction: yes. It walks the whole system live: the guide and pruning, the expert flick, all four contexts, a two-part stroke, cancel, settings, and a custom gesture.
+  - Problem: the opening and guide sections held more words than their time slots. At about 150 words a minute, plus page loads and clicks, the old version ran about 3:10–3:15.
+  - Fix:
+    - two lines tightened, and the expert line now matches the talk ("once you've learned a stroke, you don't need the guide");
+    - "reopen closed tab" dropped;
+    - the clash warning moved to an optional extra, for takes that end before 2:45;
+    - the time markers moved to realistic values.
+  - Now 340 spoken words, about 2:50 in all.
+  - Section 4 also gives the OBS settings (base 2560x1600, output 1920x1200, Fit to screen), because the student records with OBS and the 16:9 canvas was cutting off Chrome's tabs.
