@@ -190,7 +190,7 @@ opens the normal menu.
 ## Data and privacy
 
 - No participant data is in this repository. Study sessions are saved to `data/`, which `.gitignore`
-  excludes; participants are identified only by codes (P-01 to P-16).
+  excludes; participants are identified only by codes (the study's five participants are P-01 to P-05).
 - The testbed makes no network requests; the privacy audit and a recorded network capture
   (`docs/pipeline/nfr07-capture-2026-09-22.har`) show only local file loads.
 - The extension sends nothing anywhere. Its only network traffic is what a user's own command does,
